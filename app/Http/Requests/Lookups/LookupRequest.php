@@ -32,6 +32,12 @@ class LookupRequest extends BaseFormRequest
                 'integer',
                 'min:1',
             ],
+            'customerId' => [
+                Rule::requiredIf(fn (): bool => $this->kind()->requiresCustomer()),
+                'nullable',
+                'integer',
+                'min:1',
+            ],
         ];
     }
 
@@ -42,6 +48,7 @@ class LookupRequest extends BaseFormRequest
     {
         return [
             'branchId.required' => 'Choose a branch first.',
+            'customerId.required' => 'Choose a customer first.',
         ];
     }
 
@@ -58,6 +65,7 @@ class LookupRequest extends BaseFormRequest
             search: $this->validatedString('search'),
             page: $this->validatedInt('page') ?? 1,
             branchId: $this->validatedInt('branchId'),
+            customerId: $this->validatedInt('customerId'),
         );
     }
 }

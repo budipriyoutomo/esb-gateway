@@ -22,6 +22,7 @@ import {
     Truck,
     Factory,
     Combine,
+    ShoppingBag,
     Landmark,
     BadgeDollarSign,
     BadgePercent,
@@ -34,6 +35,9 @@ import {
     NotebookText,
     Scale,
     HandCoins,
+    PiggyBank,
+    Receipt,
+    ArrowRightLeft,
     PlugZap,
     ServerCog,
     ReceiptText,
@@ -110,6 +114,12 @@ import {
     index as disbursementsIndex,
     show as disbursementShow,
 } from '@/routes/disbursements';
+import { index as cashReceivedIndex } from '@/routes/cash-received';
+import { index as receiptsIndex, show as receiptShow } from '@/routes/receipts';
+import {
+    index as intercashIndex,
+    show as intercashShow,
+} from '@/routes/intercash';
 import { index as generalJournalsIndex } from '@/routes/general-journals';
 import { index as generalLedgerIndex } from '@/routes/general-ledger';
 import {
@@ -120,6 +130,10 @@ import {
     index as simpleManufacturingIndex,
     show as simpleManufacturingShow,
 } from '@/routes/simple-manufacturing';
+import {
+    index as simpleSalesIndex,
+    show as simpleSaleShow,
+} from '@/routes/simple-sales';
 import { index as supplierCategoriesIndex } from '@/routes/supplier-categories';
 import { index as suppliersIndex } from '@/routes/suppliers';
 import { index as unitsIndex } from '@/routes/units';
@@ -324,6 +338,24 @@ export const mainNavigation: GatedNavEntry[] = [
         icon: Banknote,
         items: [
             {
+                title: 'Cash received',
+                href: cashReceivedIndex(),
+                icon: PiggyBank,
+                permission: 'esb.invoke',
+            },
+            {
+                title: 'Receipts',
+                href: receiptsIndex(),
+                icon: Receipt,
+                permission: 'esb.invoke',
+            },
+            {
+                title: 'Intercash',
+                href: intercashIndex(),
+                icon: ArrowRightLeft,
+                permission: 'esb.invoke',
+            },
+            {
                 title: 'Disbursements',
                 href: disbursementsIndex(),
                 icon: HandCoins,
@@ -383,6 +415,12 @@ export const mainNavigation: GatedNavEntry[] = [
         title: 'Sales',
         icon: Store,
         items: [
+            {
+                title: 'Simple sales',
+                href: simpleSalesIndex(),
+                icon: ShoppingBag,
+                permission: 'esb.invoke',
+            },
             {
                 title: 'Sales pushes',
                 href: salesPushesIndex(),
@@ -536,6 +574,21 @@ export const documentTargets: DocumentTarget[] = [
         title: 'Simple manufacturing',
         permission: 'esb.invoke',
         href: (number) => simpleManufacturingShow.url(number),
+    },
+    {
+        title: 'Simple sales',
+        permission: 'esb.invoke',
+        href: (number) => simpleSaleShow.url(number),
+    },
+    {
+        title: 'Receipts',
+        permission: 'esb.invoke',
+        href: (number) => receiptShow.url(number),
+    },
+    {
+        title: 'Intercash',
+        permission: 'esb.invoke',
+        href: (number) => intercashShow.url(number),
     },
     {
         title: 'Disbursements',

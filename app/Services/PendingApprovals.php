@@ -8,11 +8,13 @@ use App\Domain\Canonical\InventoryDocumentQuery;
 use App\Domain\Canonical\InventoryKind;
 use App\Domain\Canonical\MemorialJournalQuery;
 use App\Domain\Canonical\Pagination;
+use App\Domain\Canonical\ReceiptQuery;
 use App\Domain\Canonical\TempPricelistQuery;
 use App\Integrations\Contracts\DisbursementSource;
 use App\Integrations\Contracts\InventoryDocumentSource;
 use App\Integrations\Contracts\MemorialJournalSource;
 use App\Integrations\Contracts\PricelistSource;
+use App\Integrations\Contracts\ReceiptSource;
 use App\Integrations\ESB\Exceptions\EsbException;
 use App\Models\User;
 use Closure;
@@ -22,8 +24,9 @@ use Closure;
  * (TODO-modules.md UI-4).
  *
  * Only modules whose list filters by the documented status 38 (Waiting For
- * Approval) are counted: disbursements, memorial journals, item journals and
- * proposed prices. Purchasing documents are left out -- their lists take no
+ * Approval) are counted: disbursements, receipts, memorial journals, item
+ * journals and proposed prices. Intercash is left out: its list documents
+ * only New and Authorized. Purchasing documents are left out -- their lists take no
  * status filter, and which status is "waiting" for them is not documented.
  *
  * Each count is one read of a one-row page; the ERP's own total is the count.
@@ -39,6 +42,7 @@ final readonly class PendingApprovals
         private MemorialJournalSource $memorialJournals,
         private InventoryDocumentSource $inventory,
         private PricelistSource $pricelists,
+        private ReceiptSource $receipts,
     ) {}
 
     /**
@@ -62,6 +66,15 @@ final readonly class PendingApprovals
                 'route' => 'disbursements.index',
                 'read' => fn (): ?Pagination => $this->disbursements
                     ->listDisbursements(new DisbursementQuery(limit: 1, statusId: $waiting))
+                    ->pagination,
+            ],
+            [
+                'key' => 'receipts',
+                'title' => 'Receipts',
+                'permission' => Permission::ApproveReceipts,
+                'route' => 'receipts.index',
+                'read' => fn (): ?Pagination => $this->receipts
+                    ->listReceipts(new ReceiptQuery(limit: 1, statusId: $waiting))
                     ->pagination,
             ],
             [

@@ -32,6 +32,8 @@ class ImportMasterDataRequest extends BaseFormRequest
             MasterDataImport::SimpleTransfers => Permission::ManageSimpleTransfers,
             MasterDataImport::Disbursements => Permission::ManageDisbursements,
             MasterDataImport::SimpleManufacturing => Permission::ManageSimpleManufacturing,
+            MasterDataImport::SimpleSales => Permission::ManageSimpleSales,
+            MasterDataImport::Receipts => Permission::ManageReceipts,
         };
     }
 

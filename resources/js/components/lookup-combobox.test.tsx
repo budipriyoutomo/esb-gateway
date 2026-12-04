@@ -43,7 +43,7 @@ describe('LookupCombobox', () => {
 
         expect(fetchLookup).toHaveBeenCalledWith(
             'locations',
-            { search: '', page: 1, branchId: 1 },
+            { search: '', page: 1, branchId: 1, customerId: null },
             expect.any(AbortSignal),
         );
         // The full option, meta included, reaches the form.
@@ -72,5 +72,61 @@ describe('LookupCombobox', () => {
         await userEvent.click(input);
 
         expect(fetchLookup).not.toHaveBeenCalled();
+    });
+
+    it('waits for a customer when its kind needs one', async () => {
+        const fetchLookup = vi.spyOn(lookups, 'fetchLookup');
+
+        render(
+            <LookupCombobox
+                id="customer-branch"
+                label="Customer branch"
+                kind="customer-branches"
+                customerId={null}
+                value={null}
+                onChange={() => {}}
+            />,
+        );
+
+        const input = screen.getByRole('combobox', { name: 'Customer branch' });
+
+        expect(input).toBeDisabled();
+        expect(input).toHaveAttribute('placeholder', 'Choose a customer first');
+
+        await userEvent.click(input);
+
+        expect(fetchLookup).not.toHaveBeenCalled();
+    });
+
+    it('loads a customer-bound kind for the given customer', async () => {
+        const fetchLookup = vi.spyOn(lookups, 'fetchLookup').mockResolvedValue({
+            options: [
+                { value: '7', label: 'Cabang Kemang', code: null, meta: {} },
+            ],
+            hasMore: false,
+        });
+
+        render(
+            <LookupCombobox
+                id="customer-branch"
+                label="Customer branch"
+                kind="customer-branches"
+                customerId={41}
+                value={null}
+                onChange={() => {}}
+                debounceMs={0}
+            />,
+        );
+
+        await userEvent.click(
+            screen.getByRole('combobox', { name: 'Customer branch' }),
+        );
+        await screen.findByRole('option', { name: 'Cabang Kemang' });
+
+        expect(fetchLookup).toHaveBeenCalledWith(
+            'customer-branches',
+            { search: '', page: 1, branchId: null, customerId: 41 },
+            expect.any(AbortSignal),
+        );
     });
 });

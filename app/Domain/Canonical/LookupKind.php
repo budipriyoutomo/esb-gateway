@@ -27,6 +27,11 @@ enum LookupKind: string
     case Purposes = 'purposes';
     case BillsOfMaterial = 'bills-of-material';
 
+    /** For simple sales ([ESB-060]). Customer branches belong to one customer. */
+    case Customers = 'customers';
+    case CustomerBranches = 'customer-branches';
+    case SalesRepresentatives = 'sales-representatives';
+
     /** ESB OMS, for promotions ([ESB-050]): paged by the ESB, searched per page. */
     case MenuCategories = 'menu-categories';
     case MenuCategoryDetails = 'menu-category-details';
@@ -38,6 +43,15 @@ enum LookupKind: string
     public function requiresBranch(): bool
     {
         return $this === self::TransferProducts;
+    }
+
+    /**
+     * Whether the list belongs to one customer and cannot be asked for
+     * without it.
+     */
+    public function requiresCustomer(): bool
+    {
+        return $this === self::CustomerBranches;
     }
 
     /**

@@ -224,6 +224,73 @@ Actual Costing. Adakah endpoint untuk membaca setting itu, agar form tidak perlu
 **7.5 [B] Template upload.** Adakah endpoint untuk mengunduh template Excel
 `/production/simple-manufacturing/upload`?
 
+## 8. Sales — Simple Sales
+
+**8.1 [B] Total dan pajak.** `POST/PUT /sales/simple-product-sales` menandai `total`,
+`vatTotal`, `vatValue` dan `taxRate` per baris sebagai opsional. Gateway hanya mengirim
+`taxID` (ERP yang menghitung). Apakah ERP menghitung total baris, PPN, dan total dokumen
+sendiri bila field itu tidak dikirim? Bila tidak, rumus apa yang harus dipakai (diskon
+sebelum/sesudah pajak, pembulatan)?
+
+**8.2 [B] Status yang boleh dihapus.** `DELETE /sales/simple-product-sales/{num}` tidak
+menyebut status. Apakah dokumen Authorized boleh dihapus? Rejected?
+
+**8.3 [B] Update menghapus field?** `PUT` "replaces the header and items". Bila
+`customerBranchID` / `salesRepID` tidak dikirim, apakah nilainya dikosongkan? Bila
+`simpleProductSalesVat` tidak dikirim, apakah data fasilitas PPN terhapus? (Gateway
+mengirim balik data PPN milik dokumen.)
+
+**8.4 [B] Payment ID.** `paymentID` hanya didokumentasikan "Allowed values: 1, 2". Kami
+memakai arti dari master customer (1 = cash, 2 = credit). Benar?
+
+**8.5 [B] Template upload.** Adakah endpoint untuk mengunduh template Excel
+`/sales/simple-product-sales/upload`?
+
+---
+
+## 9. Finance — Receipt & Intercash
+
+Ditambahkan 4 Desember 2026, dari dokumen OpenAPI ESB Core. Belum dicoba di staging.
+
+**9.1 [B] Receipt — status.** Filter list `/receipt` mendokumentasikan 1 New, 2 Rejected,
+3 Authorized, 38 Waiting For Approval, 53 Approved. Status mana yang menerima
+`authorize`, `reject`, `PUT` (edit), dan `DELETE`? Apa beda Approved (53) dengan
+Authorized (3)?
+
+**9.2 [C] Receipt — detail tanpa nama status / branch.** `GET /receipt/{num}` hanya
+mengirim `statusID` dan `branchID` (list mengirim `statusName` dan `branchName`). Apakah
+bisa ditambahkan? Sementara gateway memakai tabel status di atas dan lookup branch.
+
+**9.3 [B] Receipt — update.** `PUT /receipt/{num}`: baris tidak punya ID, jadi kami anggap
+semua baris diganti. Bila `additionalInfo` / `reference` / `customerID` tidak dikirim,
+apakah nilainya dikosongkan?
+
+**9.4 [C] Receipt — amount baris.** `receiptDetail[].amount` tidak ditandai wajib. Apakah
+baris tanpa amount, amount 0, atau amount negatif diterima?
+
+**9.5 [B] Receipt — attachment.** `POST /receipt/{num}/attachment`: format field
+`existing` (satu field per URL, atau daftar JSON?). Apakah upload tanpa `existing`
+mengganti semua lampiran lama? Tidak ada operasi hapus lampiran.
+
+**9.6 [B] Receipt — template import.** Adakah endpoint untuk mengunduh template Excel
+`POST /receipt/import`?
+
+**9.7 [B] Intercash — status.** Filter list hanya mendokumentasikan 1 New dan 3 Authorized.
+Status apa yang diberikan `reject`? Status mana yang menerima `PUT` dan `DELETE`?
+
+**9.8 [B] Intercash — biaya lain dan mata uang.** `amount` dalam mata uang sumber? Apakah
+`otherExpenses` mengurangi jumlah yang diterima tujuan atau ditambahkan ke sumber? Apakah
+`otherExpensesCoaNo` wajib bila `otherExpenses` > 0? Bagaimana `destinationTotal` dihitung
+dari `amount`, `sourceRate`, `destinationRate`?
+
+**9.9 [C] Intercash — akun.** Apakah `sourceCoaNo` / `destinationCoaNo` harus akun kas/bank
+(`/accounting/coa/cash-bank`) milik branch tersebut? Apakah akun sumber boleh sama dengan
+akun tujuan?
+
+**9.10 [B] Intercash — attachment.** `PATCH /intercash/{num}/attachment`: `existing`
+didokumentasikan sebagai "file IDs", tetapi detail hanya mengirim `imageUrls`. ID apa yang
+dimaksud?
+
 ---
 
 Terima kasih. Kontak teknis: Budi Priyo Utomo.

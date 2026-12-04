@@ -5,6 +5,7 @@ namespace App\Exports;
 use App\Domain\Canonical\CoaAccountSummary;
 use App\Domain\Canonical\DisbursementSummary;
 use App\Domain\Canonical\GeneralJournalEntry;
+use App\Domain\Canonical\IntercashSummary;
 use App\Domain\Canonical\LedgerEntry;
 use App\Domain\Canonical\LedgerSummaryRow;
 use App\Domain\Canonical\MemorialJournalSummary;
@@ -13,7 +14,9 @@ use App\Domain\Canonical\PricelistEntry;
 use App\Domain\Canonical\Product;
 use App\Domain\Canonical\ProductCategorySummary;
 use App\Domain\Canonical\ProductSubCategorySummary;
+use App\Domain\Canonical\ReceiptSummary;
 use App\Domain\Canonical\SimpleManufacturingSummary;
+use App\Domain\Canonical\SimpleSaleSummary;
 use App\Domain\Canonical\SupplierSummary;
 use App\Domain\Canonical\UnitOfMeasureSummary;
 use Closure;
@@ -179,6 +182,53 @@ final class ListColumns
             'Branch' => fn (SimpleManufacturingSummary $e) => $e->branchName,
             'Qty' => fn (SimpleManufacturingSummary $e) => $e->qty,
             'Status' => fn (SimpleManufacturingSummary $e) => $e->statusName,
+        ];
+    }
+
+    /** @return array<string, Closure(ReceiptSummary): (string|int|float|bool|null)> */
+    public static function receipts(): array
+    {
+        return [
+            'Number' => fn (ReceiptSummary $r) => $r->number,
+            'Date' => fn (ReceiptSummary $r) => $r->date,
+            'Branch' => fn (ReceiptSummary $r) => $r->branchName,
+            'Customer' => fn (ReceiptSummary $r) => $r->customerName,
+            'Payment' => fn (ReceiptSummary $r) => $r->paymentName,
+            'Total' => fn (ReceiptSummary $r) => $r->total,
+            'Status' => fn (ReceiptSummary $r) => $r->statusName,
+            'Notes' => fn (ReceiptSummary $r) => $r->notes,
+        ];
+    }
+
+    /** @return array<string, Closure(IntercashSummary): (string|int|float|bool|null)> */
+    public static function intercash(): array
+    {
+        return [
+            'Number' => fn (IntercashSummary $t) => $t->number,
+            'Date' => fn (IntercashSummary $t) => $t->date,
+            'From branch' => fn (IntercashSummary $t) => $t->sourceBranchName,
+            'From account' => fn (IntercashSummary $t) => $t->sourceAccountNumber,
+            'To branch' => fn (IntercashSummary $t) => $t->destinationBranchName,
+            'To account' => fn (IntercashSummary $t) => $t->destinationAccountNumber,
+            'Amount' => fn (IntercashSummary $t) => $t->sourceTotal,
+            'Status' => fn (IntercashSummary $t) => $t->statusName,
+            'Notes' => fn (IntercashSummary $t) => $t->notes,
+        ];
+    }
+
+    /** @return array<string, Closure(SimpleSaleSummary): (string|int|float|bool|null)> */
+    public static function simpleSales(): array
+    {
+        return [
+            'Number' => fn (SimpleSaleSummary $s) => $s->number,
+            'Date' => fn (SimpleSaleSummary $s) => $s->date,
+            'Branch' => fn (SimpleSaleSummary $s) => $s->branchName,
+            'Customer' => fn (SimpleSaleSummary $s) => $s->customerName,
+            'Payment' => fn (SimpleSaleSummary $s) => $s->paymentName,
+            'VAT invoice' => fn (SimpleSaleSummary $s) => $s->vatInvoiceNumber,
+            'Total' => fn (SimpleSaleSummary $s) => $s->total,
+            'Status' => fn (SimpleSaleSummary $s) => $s->statusName,
+            'Notes' => fn (SimpleSaleSummary $s) => $s->notes,
         ];
     }
 

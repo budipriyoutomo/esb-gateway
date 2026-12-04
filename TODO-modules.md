@@ -16,7 +16,7 @@ jawaban ESB/bisnis).
 
 1. **Dokumentasi kontrak dulu.** Baca operasi di `docs/esb/esb-core-endpoints.md` /
    `esb-oms-endpoints.md` + halaman vendor. Tulis entri `[ESB-0xx]` di
-   `docs/05-api-integration.md` (nomor berikutnya: **`[ESB-053]`**). Jangan mengarang
+   `docs/05-api-integration.md` (nomor berikutnya: **`[ESB-062]`**). Jangan mengarang
    field yang tidak terdokumentasi — tandai sebagai asumsi/TBD.
 2. **Fixture** `tests/Fixtures/Core<Module>.php` dari contoh respons vendor.
 3. **Tulis test yang gagal (RED)**, jalankan, pastikan gagal karena alasan yang benar:
@@ -104,6 +104,14 @@ memberi usulan pesan commit.
 | P31 | §2.11 Branch S1 `[ESB-051]` (list + detail ESB Core) + §2.12 Visit Purpose master lokal `[ESB-052]` (CRUD + audit, nama dari recap yang belum terdaftar) | `[x]` siap commit (paging vendor `/branch/list`, `flagActive=0`, list ESB visit purpose `[!]`) |
 | P32 | Laporan PR Outstanding `[ESB-053]`, ADR-034: item PR belum di-PO (request monitoring), PO terbuka belum / sebagian diterima, diterima tidak sesuai permintaan; umur & overdue; export CSV | `[x]` siap commit (arti `sumQty` = sisa belum di-PO, `requestProcessID` 1/2/3, status PO terbuka 3/4 — diamati di staging, konfirmasi ESB `[!]`) |
 | P33 | Production: Simple Manufacturing S1–S4 `[ESB-054]`–`[ESB-057]` (list/detail/stock-check + filter branch + export CSV, authorize/reject/delete, create/update standard **dan** actual costing × assembly/disassembly, import Excel) | `[x]` siap commit (bentuk nomor `SM… - n`, create multi-BOM, BOM type list vs SM `[!]`) |
+| P34 | Sales: Simple Sales S1–S4 `[ESB-058]`–`[ESB-061]` (list/detail + filter customer/branch/payment/VAT invoice + export CSV, authorize/reject/delete, create/update tunai/kredit dengan item + biaya tambahan, import Excel) + lookup customers / customer-branches / sales-representatives | `[x]` siap commit (total & pajak dihitung ERP — belum dicoba di staging, status yang boleh dihapus, update mengosongkan field, template upload `[!]`) |
+
+| P35 | Finance §4.0 persiapan: kontrak `/receipt` & `/intercash` → `[ESB-062]`–`[ESB-069]` di `docs/05-api-integration.md`, pertanyaan ESB `docs/esb/open-questions.md` §9, usulan menu Cash Received = Receipt dengan payment Cash terkunci, tanpa ADR (bentuk berbeda) | `[x]` siap commit (dokumen saja; usulan menu Cash Received `[!]` konfirmasi user; status, update, attachment `existing` `[!]` ESB) |
+| P36 | Finance S1 (read-only) `[ESB-062]`, `[ESB-066]`: Cash Received + Receipts (`/receipt`), Intercash — list, detail, export CSV, navigasi Finance (esb.invoke; permission `.approve`/`.manage` di P37) | `[x]` siap commit |
+| P37 | Finance S2 `[ESB-063]`, `[ESB-067]`: authorize / reject / delete Receipt (alasan opsional) & Intercash (tanpa alasan), permission `receipts.*` / `intercash.*` | `[x]` siap commit (status yang boleh hapus `[!]` ESB §9.1, §9.7) |
+| P38 | Finance S3 batch 1 `[ESB-064]`: Receipt create / update (+ form Cash received terkunci Cash) | `[x]` siap commit (status yang boleh diedit, update mengosongkan field, amount 0 `[!]` ESB §9.1, §9.3, §9.4) |
+| P39 | Finance S3 batch 2 `[ESB-068]`: Intercash create / update | `[x]` siap commit (cara mengosongkan biaya lain saat update, arti biaya lain & kurs `[!]` ESB §9.8, §9.9) |
+| P40 | Finance S4 `[ESB-065]`, `[ESB-069]`: import Excel Receipt, lampiran Receipt / Intercash, Receipts di kartu Pending approvals dashboard | `[x]` siap commit (format `existing`, template import `[!]` ESB §9.5, §9.6, §9.10) |
 
 Item `[!]` (butuh jawaban ESB/bisnis) dilewati dalam phase-nya dan tidak memblokir
 commit phase tersebut.
@@ -657,6 +665,146 @@ bill of material.
 Permissions simple-manufacturing.approve / .manage (Super Admin only).
 ```
 
+Usulan pesan commit P34:
+
+```
+feat: simple sales (sales)
+
+[ESB-058]-[ESB-061]. ESB Core simple product sales under the Sales
+menu: goods or services sold to a customer and paid in cash or on
+credit in one document.
+
+- S1: list (number, date, branch, customer, payment, VAT invoice,
+  status) with a CSV export (ADR-031) and detail with items and
+  additional costs;
+- S2: authorize / reject (the vendor takes no reason) / delete, on
+  DocumentWrites: one attempt, one lock per sale, audited;
+- S3: create / update with items and additional costs. The gateway
+  sends the tax id only: totals and taxes are the ERP's. A cash sale
+  names its cash / bank account; an update sends back the sale's own
+  VAT facility data, which the form does not edit;
+- S4: Excel upload through the shared import screen.
+
+New lookups: customers, customer branches (per customer) and sales
+representatives. Permissions simple-sales.approve / .manage (Super
+Admin only).
+```
+
+Usulan pesan commit P35:
+
+```
+docs: plan finance receipt and intercash
+
+[ESB-062]-[ESB-069], read from the ESB Core OpenAPI document. Records
+the /receipt and /intercash contracts and the decisions for P36-P40:
+Cash Received and Receipt are one /receipt module (Cash Received locks
+payment to cash); intercash is its own module with full CRUD; the two
+shapes differ, so no shared canonical shape and no ADR. Cash Payment is
+deferred. Open questions for the ESB team in open-questions.md §9.
+```
+
+Usulan pesan commit P36:
+
+```
+feat: finance receipts, cash received and intercash (read)
+
+[ESB-062], [ESB-066]. Three new items under Finance, before
+Disbursements, read live from ESB Core:
+
+- Receipts (/receipts): every receipt, cash and credit, with filters
+  for number, date, branch, customer, payment and status, a CSV export
+  (ADR-031) and a detail with the account lines and attachments. The
+  vendor's detail names neither the receipt, its status nor its
+  branches: the number is the one asked for, the status is named from
+  the documented ids and the branch names come from the branch lookup,
+  which never fails the page.
+- Cash received (/cash-received): the same list and export locked to
+  paymentID 1 on the server; no payment filter or column.
+- Intercash (/intercash): transfers between the company's own cash and
+  bank accounts, with source / destination filters, CSV export and a
+  detail showing both sides and any other expenses.
+
+Reading needs esb.invoke only; decisions and writes follow in P37+.
+```
+
+Usulan pesan commit P37:
+
+```
+feat: authorize, reject and delete receipts and intercash
+
+[ESB-063], [ESB-067]. On DocumentWrites: one attempt, one lock per
+document, audited with the person.
+
+- Receipts (and Cash received, the same documents): authorize / reject
+  with an optional reason (gateway ceiling 500) / delete. Decisions are
+  offered on New and Waiting For Approval; delete on every status, the
+  ERP refusing what it does not accept.
+- Intercash: authorize / reject (the vendor takes no reason) / delete.
+  Decisions on New; delete on every status.
+
+New permissions receipts.approve / .manage and intercash.approve /
+.manage (Super Admin only), audit actions receipt.* and intercash.*.
+```
+
+Usulan pesan commit P38:
+
+```
+feat: create and edit receipts
+
+[ESB-064]. New receipt from Receipts (cash or credit) and new cash
+receipt from Cash received (payment locked to cash on the page); edit
+on a New receipt.
+
+- Cash names the cash / bank account and may name a customer; credit
+  names the customer and a credit term (1-99999 days) and may carry a
+  reference. What the vendor says "must not be set" is never sent.
+- Account lines: branch, account, description (<= 100), amount (> 0,
+  the gateway's rule). No total is sent: it is the ERP's.
+- An update replaces the receipt; cleared texts are sent as "".
+- One attempt, create locked per person and update on the receipt's
+  write lock, unconfirmed writes audited; the ERP's field errors come
+  back on the form (ADR-021).
+```
+
+Usulan pesan commit P39:
+
+```
+feat: create and edit intercash transfers
+
+[ESB-068]. New transfer from the Intercash list; edit on a New transfer.
+
+- Both sides: branch, cash / bank account (per branch), currency and
+  rate; the amount; optional other expenses with their account; notes.
+- The gateway's rules on top of the vendor's: the destination account
+  differs from the source, rates and amount above 0, other expenses
+  together with their account. Each side's total is the ERP's.
+- An update replaces the transfer: empty notes are sent as "", other
+  expenses taken away as 0 (to be confirmed by ESB).
+- One attempt, create locked per person and update on the transfer's
+  write lock, unconfirmed writes audited (branches and accounts, never
+  amounts); the ERP's field errors come back on the form (ADR-021).
+```
+
+Usulan pesan commit P40:
+
+```
+feat: receipt import, finance attachments and dashboard count
+
+[ESB-065], [ESB-069].
+
+- Receipts: Excel upload through the shared import screen (queued by
+  the ERP), linked from the Receipts list; attach up to five files
+  (2 MB each) with POST, only while the receipt has none -- the vendor
+  keeps only the "existing" attachments it is sent and cannot remove
+  any.
+- Intercash: attach files (PATCH) while there are none, or remove
+  every attachment (DELETE).
+- Both on the document's write lock, audited with each file's name,
+  size and SHA-256.
+- The dashboard's "waiting for approval" card counts receipts in status
+  38 for receipts.approve holders.
+```
+
 ---
 
 ## 1. Fondasi sebelum batch modul (kerjakan PERTAMA)
@@ -954,6 +1102,98 @@ Semua dokumen transaksional: pola PO/Simple Purchase berlaku penuh (S1–S4).
 - [x] Pemisahan tugas: **pembuat boleh mengotorisasi** (keputusan bisnis 2026-10-22). Cukup
       permission `.approve`; audit gateway mencatat orangnya.
 
+### 4.0 Ekspansi Finance — Cash Received, Receipt, Cash Payment, Intercash (P35–P40)
+
+Rencana (2026-12-04). Menu Finance di sidebar saat ini hanya Disbursements. Empat menu baru
+diminta: **Cash Received**, **Receipt**, **Cash Payment**, **Intercash List**.
+
+**P35 selesai (2026-12-04)**: kontrak dibaca dari OpenAPI ESB Core, didokumentasikan sebagai
+`[ESB-062]`–`[ESB-069]` di `docs/05-api-integration.md` (bagian "Finance — Receipt and
+Intercash"). Pertanyaan ESB ada di `docs/esb/open-questions.md` §9. Belum dicoba di staging.
+
+Pemetaan menu → endpoint ESB Core (keputusan user 2026-12-04):
+
+| Menu | Sumber ESB Core | Status |
+| --- | --- | --- |
+| Cash Received | `/receipt` dengan `paymentID = 1` (Cash) terkunci di list & form | diputuskan (user 2026-12-04) |
+| Receipt | `/receipt` semua (Cash + Credit), filter payment bebas | diputuskan (user 2026-12-04) |
+| Intercash List | `/intercash` — **full CRUD** | diputuskan |
+| Cash Payment | **ditunda**; kandidat: Disbursement terfilter cash atau `/purchase/purchase-payments` | ditunda |
+
+Dasar usulan: kontrak `/receipt` sendiri mendokumentasikan `paymentID` 1 = Cash, 2 = Credit
+(filter list, body, detail). Receipt cash wajib `receiptCoa` (akun kas/bank), credit wajib
+customer + `creditTerm`.
+
+Prinsip:
+
+- Pola referensi: Disbursement §4.1 (paling mirip: akun kas/bank, baris COA, cash/credit,
+  attachment, import). Write lewat `DocumentWrites` (satu percobaan, satu lock per dokumen,
+  audit). Export CSV dari gateway (ADR-031). Gateway tidak menghitung total.
+- Cash Received dan Receipt memakai **satu modul** `/receipt` (satu client, mapper,
+  controller, permission); menu Cash Received = list + form yang sama dengan payment
+  terkunci Cash.
+- **Tidak ada bentuk kanonik bersama, tidak ada ADR** (diputuskan di P35): Receipt = header +
+  baris akun; Intercash = satu transfer akun → akun tanpa baris. Bentuknya berbeda.
+- Permission baru Super Admin saja: `receipts.approve` / `.manage` (dipakai Cash Received
+  dan Receipt), `intercash.approve` / `.manage`.
+- Lookup yang dibutuhkan **sudah ada semua**: branches, currencies, cash-bank-accounts,
+  coa-accounts, customers.
+
+### 4.2 Cash Received + Receipt (`/receipt`, `[ESB-062]`–`[ESB-065]`)
+
+- [x] S1 (2026-12-04, `[ESB-062]`, P36): list `/receipts` (semua) dan `/cash-received`
+      (`paymentID=1` terkunci di server, termasuk export; tanpa filter & kolom payment) —
+      nomor, tanggal, customer, branch, payment, total, status; filter nomor / tanggal /
+      branch / customer / payment / status + detail `/receipts/{number}` (header, akun
+      kas/bank, customer, credit term, jatuh tempo, currency/rate, referensi, baris akun,
+      lampiran sebagai tautan) + export CSV. Detail vendor **tanpa `receiptNum`,
+      `statusName` & `branchName`** → nomor dari URL, nama status dari tabel id
+      (1/38/53/3/2), nama branch dari lookup `branches` (gagal → "Branch #id", halaman
+      tetap tampil).
+- [x] S2 (2026-12-04, `[ESB-063]`, P37): authorize / reject (**alasan opsional**, ≤ 500) /
+      delete di `DocumentWrites` (lock `receipt-write:{num}`, audit); keputusan di New &
+      Waiting For Approval, delete di semua status (ERP yang menolak). Permission
+      `receipts.approve` / `.manage` (Super Admin saja), berlaku juga untuk Cash received.
+- [x] S3 (2026-12-04, `[ESB-064]`, P38): create / update (`/receipts/create`,
+      `/cash-received/create` dengan payment terkunci Cash, edit di status New); cash →
+      akun kas/bank wajib, customer opsional, tanpa `creditTerm` / `reference`; credit →
+      customer + `creditTerm` (1–99999) wajib, reference ≤ 100, tanpa akun kas. Baris
+      (branch, COA, deskripsi ≤ 100, amount > 0 — aturan gateway). Tanpa total (ERP).
+      Update mengganti semua baris; teks kosong dikirim `""`. Tidak ada `/validate`.
+      Error per-field ERP kembali ke form (ADR-021).
+- [x] S4 (2026-12-04, `[ESB-065]`, P40): import Excel lewat layar import bersama
+      (`/imports/receipts`, link di menu Receipts), lampiran (`POST`, ≤ 5 file × 2 MB, hanya
+      saat belum ada lampiran; vendor tidak punya hapus). Tile dashboard: jumlah receipt
+      Waiting For Approval di kartu "Pending approvals".
+- [!] Format `existing` (menambah lampiran tanpa menghapus yang lama), template import
+      (ESB §9.5, §9.6).
+- [x] Menu (P36): "Cash received", "Receipts", "Intercash" di grup Finance sebelum
+      Disbursements; Receipts & Intercash di command palette (buka per nomor).
+
+### 4.3 Intercash List (`/intercash`, `[ESB-066]`–`[ESB-069]`) — full CRUD
+
+- [x] S1 (2026-12-04, `[ESB-066]`, P36): list `/intercash` (nomor, tanggal, branch & akun
+      asal → branch & akun tujuan, jumlah sumber, status; filter nomor / tanggal / branch
+      asal / branch tujuan / status) + detail (bagian From / To: branch, akun, rate, total;
+      biaya lain + akun bila ada; lampiran; creator/editor/authorizer) + export CSV.
+- [x] S2 (2026-12-04, `[ESB-067]`, P37): authorize / reject (**tanpa alasan**) / delete di
+      `DocumentWrites` (lock `intercash-write:{num}`, audit); keputusan di New, delete di
+      semua status. Permission `intercash.approve` / `.manage` (Super Admin saja).
+- [x] S3 (2026-12-04, `[ESB-068]`, P39): create / update (`/intercash/create`, edit di
+      status New): tanggal, branch / akun kas-bank / currency / rate asal & tujuan, amount,
+      biaya lain + akun opsional, catatan. Aturan gateway: akun asal ≠ tujuan; rate &
+      amount > 0; biaya lain (> 0) dan akunnya diisi bersama. Total sumber/tujuan dari ERP.
+      Update: catatan kosong `""`, biaya lain dihapus → `otherExpenses: 0` (`[!]` ESB §9.8).
+- [x] S4 (2026-12-04, `[ESB-069]`, P40): lampiran upload (`PATCH`, hanya saat belum ada
+      lampiran) / hapus semua (`DELETE`). Tidak ada import Excel di kontrak. Intercash tidak
+      masuk kartu dashboard (tidak ada status 38).
+- [!] Arti `existing` "file IDs" (ESB §9.10).
+
+### 4.4 Cash Payment — ditunda
+
+- [ ] Ditunda (keputusan user 2026-12-04). Kandidat sumber bila dilanjutkan: Disbursement
+      terfilter cash (§4.1, tanpa endpoint baru) atau `/purchase/purchase-payments`.
+
 ---
 
 ## 5. Kelompok Accounting
@@ -1079,6 +1319,31 @@ Master Menu (token FnB, parsing `EC0110`).
 - [!] `bomTypeID` di list BOM (contoh `3`) vs simple manufacturing (1/2): picker BOM tidak
       difilter per tipe; ERP yang menolak BOM yang tidak cocok.
 - [!] Template Excel upload: tidak ada endpoint download template yang terdokumentasi.
+
+---
+
+## 6B. Kelompok Sales
+
+### 6B.1 Simple Sales (`/simple-sales`)
+
+- [x] S1 (2026-12-04, `[ESB-058]`, P34): list (nomor, tanggal, customer, branch, payment,
+      total, status; filter nomor / customer / branch / payment / VAT invoice / status /
+      tanggal) + detail (customer, lokasi, sales rep, akun kas, item, biaya tambahan) +
+      export CSV dari gateway (ADR-031).
+- [x] S2 (2026-12-04, `[ESB-059]`): authorize / reject (tanpa alasan) / delete; keputusan &
+      edit hanya saat New, delete ditawarkan di semua status (ERP yang menolak).
+- [x] S3 (2026-12-04, `[ESB-060]`): create / update goods/services × cash/credit, item
+      (product detail, qty, harga, diskon/diskon %, pajak, luxury, catatan) + biaya tambahan
+      (akun COA). Gateway tidak menghitung total/pajak. Update mengirim balik data fasilitas
+      PPN dokumen. Lookup baru: customers, customer-branches (per customer),
+      sales-representatives.
+- [x] S4 (2026-12-04, `[ESB-061]`): import Excel lewat layar import bersama (di-queue ERP).
+- [!] ERP menghitung total & PPN bila `total`/`vatTotal` tidak dikirim? (open-questions §8.1)
+- [!] Status yang boleh dihapus; apakah update mengosongkan customer branch / sales rep /
+      data PPN yang tidak dikirim (§8.2, §8.3).
+- [!] Arti `paymentID` 1/2 diambil dari master customer (§8.4); template upload (§8.5).
+- [ ] Belum dibangun: asset images (`/asset-images`), pre-check `/validate`, edit data
+      fasilitas PPN (e-Faktur), export CSV/XLSX/XML vendor, tile dashboard.
 
 ---
 
@@ -1235,7 +1500,7 @@ Semua di `resources/js/components/` / `resources/js/hooks/`, test di sebelah fil
    COA → Product (perluasan) → Pricelist → Payment Method.
 3. Inventory: Goods Transfer Request → Goods Delivery → Goods Receipt → Simple
    Transfer → Item Journal.
-4. Finance: Disbursement.
+4. Finance: Disbursement → (P35–P40) Cash Received / Receipt → Intercash. Cash Payment ditunda.
 5. Accounting: General Journal → General Ledger → Memorial Journal.
 6. POS: Menu Category → Promotion → Menu (gabung Core + OMS) → Menu Extra (setelah
    klarifikasi ESB). Notes tidak dibangun.
@@ -1285,4 +1550,10 @@ nilai read-only cepat terlihat dan kontrak ESB tervalidasi lebih awal.
 - [x] Bisnis: warna brand — **tetap netral** (2026-10-22).
 - [ ] ESB: simple manufacturing — bentuk nomor (`SM… - n`?), create dengan beberapa BOM
       menghasilkan berapa dokumen, arti `bomTypeID` BOM vs simple manufacturing.
+- [x] Bisnis: Cash Received = `/receipt`; Cash Payment ditunda; Intercash full CRUD
+      (2026-12-04).
+- [x] Bisnis: menu Cash Received = Receipt dengan payment Cash terkunci, Receipt = semua
+      (2026-12-04).
+- [ ] ESB: Receipt & Intercash — status, update, amount baris, attachment `existing`, template
+      import, biaya lain & mata uang intercash (`docs/esb/open-questions.md` §9.1–§9.10).
 - [ ] ESB: semua pertanyaan di atas dikirim lewat `docs/esb/open-questions.md`.

@@ -78,6 +78,31 @@ Rules that the implementation enforces:
   reject (with a reason), `simple-purchases.manage` + `esb.invoke` to delete. Not
   implied by any other purchasing permission. No role holds either yet. Audited as
   `simple-purchase.authorized` / `.rejected` / `.deleted` / `.write-unconfirmed`.
+- Simple sales have their own permissions (2026-12-04, `[ESB-058]`–`[ESB-061]`).
+  Reading needs `esb.invoke`. Authorizing or rejecting one (no reason: the vendor takes
+  none) needs `simple-sales.approve` **and** `esb.invoke`: authorizing books the sale.
+  Creating, editing, deleting and importing need `simple-sales.manage` **and**
+  `esb.invoke`. Not implied by any purchasing permission. No role holds either yet, so
+  only Super Admin can use them until the business decides. Audited as
+  `simple-sale.authorized` / `.rejected` / `.deleted` / `.created` / `.updated` /
+  `.write-unconfirmed`.
+- Receipts and Cash received share their permissions (2026-12-04, `[ESB-062]`,
+  `[ESB-063]`): Cash received is the receipt list locked to cash. Reading needs
+  `esb.invoke`. Authorizing or rejecting one (with an optional reason) needs
+  `receipts.approve` **and** `esb.invoke`: authorizing books the money. Deleting needs
+  `receipts.manage` **and** `esb.invoke`, as do creating, editing, attaching files and
+  the Excel import (P38/P40).
+  No role holds either yet, so only Super Admin can use them until the business
+  decides. Audited as `receipt.authorized` / `.rejected` / `.deleted` /
+  `.write-unconfirmed`.
+- Intercash transfers have their own permissions (2026-12-04, `[ESB-066]`,
+  `[ESB-067]`). Reading needs `esb.invoke`. Authorizing or rejecting one (no reason:
+  the vendor takes none) needs `intercash.approve` **and** `esb.invoke`: authorizing
+  moves money between cash / bank accounts. Deleting needs `intercash.manage` **and**
+  `esb.invoke`, as do creating and editing one and attaching or removing its files
+  (P39/P40). No role holds either
+  yet. Audited as `intercash.authorized` / `.rejected` / `.deleted` /
+  `.write-unconfirmed`.
 - Document templates (2026-10-15, `[ESB-016]`). Reading them needs `esb.invoke`.
   Creating one needs `document-templates.manage` **and** `esb.invoke`: a template
   decides which products every branch it is assigned to can request. No role holds

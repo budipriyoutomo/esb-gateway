@@ -404,6 +404,98 @@ enum AuditAction: string
     case SimpleManufacturingWriteUnconfirmed = 'simple-manufacturing.write-unconfirmed';
 
     /**
+     * A simple sale was authorized, rejected or deleted through the gateway
+     * ([ESB-059]). The ERP records the shared service credential, so this
+     * row is the record of the person.
+     */
+    case SimpleSaleAuthorized = 'simple-sale.authorized';
+
+    case SimpleSaleRejected = 'simple-sale.rejected';
+
+    case SimpleSaleDeleted = 'simple-sale.deleted';
+
+    /**
+     * A simple sale was created or replaced through the gateway ([ESB-060]).
+     * The metadata carries the number (when the ERP gave one), the type, the
+     * payment, the customer and how many lines and costs -- never prices or
+     * amounts.
+     */
+    case SimpleSaleCreated = 'simple-sale.created';
+
+    case SimpleSaleUpdated = 'simple-sale.updated';
+
+    /**
+     * A simple sale write the ERP did not confirm either way, with its
+     * correlation id.
+     */
+    case SimpleSaleWriteUnconfirmed = 'simple-sale.write-unconfirmed';
+
+    /**
+     * A receipt was authorized, rejected (with the reason, when given) or
+     * deleted through the gateway ([ESB-063]). The ERP records the shared
+     * service credential, so this row is the record of the person.
+     */
+    case ReceiptAuthorized = 'receipt.authorized';
+
+    case ReceiptRejected = 'receipt.rejected';
+
+    case ReceiptDeleted = 'receipt.deleted';
+
+    /**
+     * A receipt was created or replaced through the gateway ([ESB-064]). The
+     * metadata carries the number (when the ERP gave one), the payment, the
+     * customer and how many lines -- never amounts.
+     */
+    case ReceiptCreated = 'receipt.created';
+
+    case ReceiptUpdated = 'receipt.updated';
+
+    /**
+     * Files were attached to a receipt through the gateway ([ESB-065]); the
+     * metadata names each file with its size and SHA-256.
+     */
+    case ReceiptAttachmentsUploaded = 'receipt.attachments-uploaded';
+
+    /**
+     * A receipt write the ERP did not confirm either way, with its
+     * correlation id.
+     */
+    case ReceiptWriteUnconfirmed = 'receipt.write-unconfirmed';
+
+    /**
+     * An intercash transfer was authorized, rejected or deleted through the
+     * gateway ([ESB-067]).
+     */
+    case IntercashAuthorized = 'intercash.authorized';
+
+    case IntercashRejected = 'intercash.rejected';
+
+    case IntercashDeleted = 'intercash.deleted';
+
+    /**
+     * An intercash transfer was created or replaced through the gateway
+     * ([ESB-068]). The metadata carries the number (when the ERP gave one)
+     * and both branches and accounts -- never amounts.
+     */
+    case IntercashCreated = 'intercash.created';
+
+    case IntercashUpdated = 'intercash.updated';
+
+    /**
+     * Files were attached to an intercash transfer, or every attachment
+     * removed, through the gateway ([ESB-069]).
+     */
+    case IntercashAttachmentsUploaded = 'intercash.attachments-uploaded';
+
+    case IntercashAttachmentsDeleted = 'intercash.attachments-deleted';
+
+    /**
+     * An intercash write the ERP did not confirm either way, with its
+     * correlation id.
+     */
+    case IntercashWriteUnconfirmed = 'intercash.write-unconfirmed';
+
+    /**
      * A POS menu category was created or replaced through the gateway
      * ([ESB-048]); the metadata carries its id (when the ERP gave one) and
      * name.

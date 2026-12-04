@@ -64,6 +64,18 @@ class LookupMapper
                     $row['bomCode'] ?? null,
                     ['productName' => $this->text($row['productName'] ?? null), 'uomName' => $this->text($row['uomName'] ?? null)],
                 ),
+                LookupKind::Customers => $this->inactive($row) ? null : $this->option(
+                    $this->id($row['customerID'] ?? null),
+                    $row['customerName'] ?? null,
+                    $row['customerCode'] ?? null,
+                    [
+                        'address' => $this->text($row['address'] ?? null),
+                        // 0 days is "not set" in the vendor's zero-valued examples.
+                        'paymentDueDays' => ($days = $this->intOrNull($row['paymentDueDays'] ?? null)) !== null && $days > 0 ? $days : null,
+                    ],
+                ),
+                LookupKind::CustomerBranches => $this->inactive($row) ? null : $this->option($this->id($row['customerBranchID'] ?? null), $row['branchName'] ?? null),
+                LookupKind::SalesRepresentatives => $this->inactive($row) ? null : $this->option($this->id($row['salesRepID'] ?? null), $row['salesRepName'] ?? null, $row['salesRepCode'] ?? null),
                 LookupKind::TransferProducts => $this->option(
                     $this->id($row['productDetailID'] ?? null),
                     $row['productName'] ?? null,

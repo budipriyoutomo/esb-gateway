@@ -29,6 +29,14 @@ use App\Http\Controllers\Endpoints\EndpointCatalogController;
 use App\Http\Controllers\EsbConnections\EsbConnectionController;
 use App\Http\Controllers\EsbConnections\EsbConnectionProbeController;
 use App\Http\Controllers\Exports\ListExportController;
+use App\Http\Controllers\Finance\IntercashAttachmentController;
+use App\Http\Controllers\Finance\IntercashController;
+use App\Http\Controllers\Finance\IntercashFormController;
+use App\Http\Controllers\Finance\IntercashWriteController;
+use App\Http\Controllers\Finance\ReceiptAttachmentController;
+use App\Http\Controllers\Finance\ReceiptController;
+use App\Http\Controllers\Finance\ReceiptFormController;
+use App\Http\Controllers\Finance\ReceiptWriteController;
 use App\Http\Controllers\Health\HealthController;
 use App\Http\Controllers\IntegrationLogs\IntegrationLogController;
 use App\Http\Controllers\Inventory\InventoryAttachmentController;
@@ -69,6 +77,9 @@ use App\Http\Controllers\PurchaseRequests\PurchaseRequestDecisionController;
 use App\Http\Controllers\PurchaseRequests\PurchaseRequestFormController;
 use App\Http\Controllers\PurchaseRequests\PurchaseRequestImportController;
 use App\Http\Controllers\Purposes\PurposeController;
+use App\Http\Controllers\Sales\SimpleSaleController;
+use App\Http\Controllers\Sales\SimpleSaleFormController;
+use App\Http\Controllers\Sales\SimpleSaleWriteController;
 use App\Http\Controllers\SalesPushes\SalesPushController;
 use App\Http\Controllers\SalesPushes\SalesPushRetryController;
 use App\Http\Controllers\SimplePurchases\SimplePurchaseController;
@@ -120,9 +131,13 @@ Route::middleware('auth')->group(function () {
         Route::get('coa-accounts/export', [ListExportController::class, 'coaAccounts'])->name('coa-accounts.export');
         Route::get('suppliers/export', [ListExportController::class, 'suppliers'])->name('suppliers.export');
         Route::get('disbursements/export', [ListExportController::class, 'disbursements'])->name('disbursements.export');
+        Route::get('receipts/export', [ListExportController::class, 'receipts'])->name('receipts.export');
+        Route::get('cash-received/export', [ListExportController::class, 'cashReceived'])->name('cash-received.export');
+        Route::get('intercash/export', [ListExportController::class, 'intercash'])->name('intercash.export');
         Route::get('general-journals/export', [ListExportController::class, 'generalJournals'])->name('general-journals.export');
         Route::get('memorial-journals/export', [ListExportController::class, 'memorialJournals'])->name('memorial-journals.export');
         Route::get('simple-manufacturing/export', [ListExportController::class, 'simpleManufacturing'])->name('simple-manufacturing.export');
+        Route::get('simple-sales/export', [ListExportController::class, 'simpleSales'])->name('simple-sales.export');
         Route::get('general-ledger/export', [ListExportController::class, 'ledgerEntries'])->name('general-ledger.export');
         Route::get('general-ledger/summary/export', [ListExportController::class, 'ledgerSummary'])->name('general-ledger.summary.export');
         Route::get('pr-outstanding/export', [ListExportController::class, 'outstandingRequests'])->name('pr-outstanding.export');
@@ -509,6 +524,87 @@ Route::middleware('auth')->group(function () {
             ->middleware($manageDisbursements)
             ->name('disbursements.attachments.store');
 
+        // Receipts and Cash Received ([ESB-062], [ESB-063]), intercash
+        // ([ESB-066], [ESB-067]). Reading needs esb.invoke (on the form
+        // request for the lists, the route for the details); decisions need
+        // receipts.approve / intercash.approve (checked by the form request);
+        // delete receipts.manage / intercash.manage. Cash Received is the
+        // receipt list locked to cash; its rows open the receipt detail. The
+        // controllers require a digit in the number (/receipt/import shares
+        // the upstream segment).
+        $manageReceipts = ['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManageReceipts->value];
+        $manageIntercash = ['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManageIntercash->value];
+        // The form routes come first: "create" would match the number pattern.
+        Route::get('receipts/create', [ReceiptFormController::class, 'create'])
+            ->middleware($manageReceipts)
+            ->name('receipts.create');
+        Route::get('cash-received/create', [ReceiptFormController::class, 'createCash'])
+            ->middleware($manageReceipts)
+            ->name('cash-received.create');
+        Route::post('receipts', [ReceiptFormController::class, 'store'])
+            ->name('receipts.store');
+        Route::get('receipts', [ReceiptController::class, 'index'])
+            ->name('receipts.index');
+        Route::get('cash-received', [ReceiptController::class, 'index'])
+            ->name('cash-received.index');
+        Route::get('receipts/{number}', [ReceiptController::class, 'show'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->middleware('can:'.Permission::InvokeEsbOperations->value)
+            ->name('receipts.show');
+        Route::get('receipts/{number}/edit', [ReceiptFormController::class, 'edit'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->middleware($manageReceipts)
+            ->name('receipts.edit');
+        Route::put('receipts/{number}', [ReceiptFormController::class, 'update'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->name('receipts.update');
+        Route::post('receipts/{number}/decisions', [ReceiptWriteController::class, 'decide'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->name('receipts.decisions.store');
+        Route::delete('receipts/{number}', [ReceiptWriteController::class, 'destroy'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->middleware($manageReceipts)
+            ->name('receipts.destroy');
+        // POST, not PATCH: PHP parses multipart bodies only on POST. The
+        // vendor cannot remove receipt attachments.
+        Route::post('receipts/{number}/attachments', [ReceiptAttachmentController::class, 'store'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->middleware($manageReceipts)
+            ->name('receipts.attachments.store');
+        Route::get('intercash/create', [IntercashFormController::class, 'create'])
+            ->middleware($manageIntercash)
+            ->name('intercash.create');
+        Route::post('intercash', [IntercashFormController::class, 'store'])
+            ->name('intercash.store');
+        Route::get('intercash', [IntercashController::class, 'index'])
+            ->name('intercash.index');
+        Route::get('intercash/{number}', [IntercashController::class, 'show'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->middleware('can:'.Permission::InvokeEsbOperations->value)
+            ->name('intercash.show');
+        Route::get('intercash/{number}/edit', [IntercashFormController::class, 'edit'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->middleware($manageIntercash)
+            ->name('intercash.edit');
+        Route::put('intercash/{number}', [IntercashFormController::class, 'update'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->name('intercash.update');
+        Route::post('intercash/{number}/decisions', [IntercashWriteController::class, 'decide'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->name('intercash.decisions.store');
+        Route::delete('intercash/{number}', [IntercashWriteController::class, 'destroy'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->middleware($manageIntercash)
+            ->name('intercash.destroy');
+        Route::post('intercash/{number}/attachments', [IntercashAttachmentController::class, 'store'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->middleware($manageIntercash)
+            ->name('intercash.attachments.store');
+        Route::delete('intercash/{number}/attachments', [IntercashAttachmentController::class, 'destroy'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->middleware($manageIntercash)
+            ->name('intercash.attachments.destroy');
+
         // Accounting reads ([ESB-041]–[ESB-043], S1). Authorization
         // (esb.invoke) is on the form requests, and on the route for the
         // memorial journal detail. A journal head id is a positive integer; a
@@ -591,6 +687,39 @@ Route::middleware('auth')->group(function () {
             ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
             ->middleware($manageSimpleManufacturing)
             ->name('simple-manufacturing.destroy');
+
+        // Simple sales ([ESB-058]–[ESB-061]). Reading needs esb.invoke (on the
+        // form request for the list, the route for the detail); decisions need
+        // simple-sales.approve (checked by the form request); everything else
+        // simple-sales.manage. The controller requires a digit in the number
+        // (/upload, /export-csv... share the upstream segment). The form
+        // routes come first: "create" would match the number pattern.
+        $manageSimpleSales = ['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManageSimpleSales->value];
+        Route::get('simple-sales/create', [SimpleSaleFormController::class, 'create'])
+            ->middleware($manageSimpleSales)
+            ->name('simple-sales.create');
+        Route::post('simple-sales', [SimpleSaleFormController::class, 'store'])
+            ->name('simple-sales.store');
+        Route::get('simple-sales', [SimpleSaleController::class, 'index'])
+            ->name('simple-sales.index');
+        Route::get('simple-sales/{number}', [SimpleSaleController::class, 'show'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->middleware('can:'.Permission::InvokeEsbOperations->value)
+            ->name('simple-sales.show');
+        Route::get('simple-sales/{number}/edit', [SimpleSaleFormController::class, 'edit'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->middleware($manageSimpleSales)
+            ->name('simple-sales.edit');
+        Route::put('simple-sales/{number}', [SimpleSaleFormController::class, 'update'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->name('simple-sales.update');
+        Route::post('simple-sales/{number}/decisions', [SimpleSaleWriteController::class, 'decide'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->name('simple-sales.decisions.store');
+        Route::delete('simple-sales/{number}', [SimpleSaleWriteController::class, 'destroy'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->middleware($manageSimpleSales)
+            ->name('simple-sales.destroy');
 
         // Master data spreadsheet imports ([ESB-032], S4). esb.invoke here;
         // the module's own manage permission is checked per kind by the

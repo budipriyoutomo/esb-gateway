@@ -3,8 +3,8 @@
 namespace App\Domain\Canonical;
 
 /**
- * What a picker asks for: optional search text, a page, and a branch for
- * lists that belong to one.
+ * What a picker asks for: optional search text, a page, and a branch or a
+ * customer for lists that belong to one.
  */
 readonly class LookupQuery
 {
@@ -17,5 +17,6 @@ readonly class LookupQuery
         public int $page = 1,
         public ?int $branchId = null,
         public int $limit = self::LIMIT,
+        public ?int $customerId = null,
     ) {}
 }

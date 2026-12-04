@@ -239,6 +239,48 @@ enum Permission: string
     case ManageSimpleManufacturing = 'simple-manufacturing.manage';
 
     /**
+     * Permission to authorize or reject a simple sale in the ERP
+     * ([ESB-059], S2). Authorizing books the sale and moves stock, so it is
+     * kept apart from esb.invoke and from managing. No role holds it yet;
+     * only Super Admin can use it (docs/06).
+     */
+    case ApproveSimpleSales = 'simple-sales.approve';
+
+    /**
+     * Permission to create, edit and delete simple sales and import them
+     * ([ESB-059]-[ESB-061]). No role holds it yet (docs/06).
+     */
+    case ManageSimpleSales = 'simple-sales.manage';
+
+    /**
+     * Permission to authorize or reject a receipt -- Receipts and Cash
+     * received -- in the ERP ([ESB-063], S2). Authorizing books the money,
+     * so it is kept apart from esb.invoke and from managing. No role holds it
+     * yet; only Super Admin can use it (docs/06).
+     */
+    case ApproveReceipts = 'receipts.approve';
+
+    /**
+     * Permission to delete receipts, and later create, edit and import them
+     * ([ESB-063]-[ESB-065]). No role holds it yet (docs/06).
+     */
+    case ManageReceipts = 'receipts.manage';
+
+    /**
+     * Permission to authorize or reject an intercash transfer in the ERP
+     * ([ESB-067], S2): authorizing moves money between cash / bank
+     * accounts. No role holds it yet; only Super Admin can use it (docs/06).
+     */
+    case ApproveIntercash = 'intercash.approve';
+
+    /**
+     * Permission to delete intercash transfers, and later create, edit and
+     * attach files to them ([ESB-067]-[ESB-069]). No role holds it yet
+     * (docs/06).
+     */
+    case ManageIntercash = 'intercash.manage';
+
+    /**
      * Permission to create and edit POS menu categories in the ERP
      * (TODO-modules.md §6.1, S3). No role holds it yet (docs/06).
      */

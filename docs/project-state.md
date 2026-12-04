@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-11-19
+2026-12-04
 
 ## Current Phase
 
@@ -2608,3 +2608,274 @@ against **our own contract revision 3 proposal** (TBD, not yet confirmed by sync
   errors.
 - `vp test` 76 files / 441 tests pass; `tsc --noEmit` pass; `vp check` pass;
   `npm run build` pass.
+
+## Update 2026-12-04 — P34: Sales → Simple Sales (`[ESB-058]`–`[ESB-061]`)
+
+**Selesai**
+- New item "Simple sales" (`/simple-sales`) first in the existing **Sales** menu group,
+  ESB Core `/sales/simple-product-sales`, on the Simple Manufacturing pattern:
+  - S1: `SimpleSaleSource` / `SimpleSaleClient` / `SimpleSaleMapper`, canonical
+    `SimpleSale{,Summary,Line,Cost,Vat,Page,Query,Type,Payment}`,
+    `Sales\SimpleSaleController`, `ListSimpleSalesRequest`; CSV export
+    `GET /simple-sales/export` (`ListExportController::simpleSales`, `ListColumns::simpleSales`).
+  - S2: `Actions\SimpleSales\{SimpleSales, DecideSimpleSale, DeleteSimpleSale}` on
+    `DocumentWrites` (lock `simple-sale-write:{num}`), `SimpleSaleWriteController`,
+    `DecideSimpleSaleRequest` (no reason).
+  - S3: `SimpleSaleForms` (GuardedEsbWrite), `SaveSimpleSaleRequest`,
+    `SimpleSaleFormController`, `SimpleSaleDraft{,Line,Cost}`. No totals/taxes sent (only
+    `taxID`); update reads the sale first and sends back its `simpleProductSalesVat`.
+  - S4: `MasterDataImport::SimpleSales` → `POST /sales/simple-product-sales/upload`.
+- New lookups `customers` (`GET /customer`, paged), `customer-branches`
+  (`GET /customer/list/branch`, needs `customerId` — new `LookupQuery::$customerId`,
+  `LookupKind::requiresCustomer()`, `LookupCombobox` prop `customerId`) and
+  `sales-representatives` (`GET /sales-representative/list`).
+- Permissions `simple-sales.approve` / `.manage` (Super Admin only), audit actions
+  `simple-sale.{authorized,rejected,deleted,created,updated,write-unconfirmed}`.
+- Pages `resources/js/pages/simple-sales/{index,show,form}.tsx` + tests, types
+  `resources/js/types/sales.ts`, nav item + command-palette target.
+- Docs: `[ESB-058]`–`[ESB-061]` (+ `[ESB-019]` kinds) in `docs/05-api-integration.md`,
+  `docs/06` permissions, `TODO-modules.md` §6B.1 + P34 row + commit message,
+  `docs/esb/open-questions.md` §8.
+
+**Tersisa**
+- ESB answers to `docs/esb/open-questions.md` §8 (business/vendor, not local).
+- Not built: asset images, `/validate` pre-check, editing VAT facility (e-Faktur) data,
+  vendor export-csv/xlsx/xml, dashboard tile.
+
+**Known issues**
+- None found. Not tried against staging (no writes were sent to ESB).
+
+**Assumptions / TBD**
+- ERP computes line totals / VAT / sale total when `total`, `vatTotal` are absent —
+  `SimpleSaleClient::body()`.
+- `paymentID` 1 = cash, 2 = credit (from the customer master) — `SimpleSalePayment`.
+- Delete offered on every status (ERP judges) — `pages/simple-sales/show.tsx`.
+- On update, empty texts sent as `""`; empty customer branch / sales rep omitted —
+  `SimpleSaleClient::body()`.
+- Gateway bounds (200 rows, discount % ≤ 100, due ≤ 999 days, text lengths) —
+  `SaveSimpleSaleRequest`.
+
+**Checks dijalankan**
+- TDD: mapper, feature (S1/S2/S3/lookups/import/export) tests shown red first, then green.
+- `php artisan test`: 1962 tests, 1936 passed, 26 skipped, 0 failures. Pint pass, PHPStan 0
+  errors.
+- `vp test` 78 files / 462 tests pass; `tsc --noEmit` pass; `vp check` pass;
+  `npm run build` pass.
+
+## Update 2026-12-04 — P35: Finance plan, Receipt & Intercash (`[ESB-062]`–`[ESB-069]`)
+
+**Selesai** (dokumen saja, tanpa kode)
+- Kontrak ESB Core `/receipt` (9 operasi) dan `/intercash` (9 operasi) dibaca dari
+  `openapi.json` vendor dan dicatat sebagai `[ESB-062]`–`[ESB-069]` di
+  `docs/05-api-integration.md` (bagian "Finance — Receipt and Intercash (planned, P35)").
+- Keputusan user: Cash Received = `/receipt`; Intercash full CRUD; Cash Payment ditunda.
+- Keputusan P35: Receipt (header + baris akun, cash/credit) dan Intercash (satu transfer
+  akun → akun) berbeda bentuk → dua modul terpisah, tanpa bentuk kanonik bersama, tanpa ADR.
+- `TODO-modules.md` §4.0–§4.4 + baris P35–P40 + pesan commit P35;
+  `docs/esb/open-questions.md` §9.1–§9.10.
+
+**Tersisa**
+- P36–P40 (S1 → S4) untuk Receipt dan Intercash.
+- Konfirmasi user: menu Cash Received = Receipt dengan payment Cash (`paymentID = 1`)
+  terkunci, menu Receipt = semua (usulan).
+- Jawaban ESB §9 (status yang boleh edit/hapus, update mengosongkan field, attachment
+  `existing`, biaya lain & kurs intercash).
+
+**Known issues**
+- Detail receipt vendor tidak mengirim `statusName` / `branchName` (list mengirim) —
+  ditangani di mapper P36.
+
+**Checks dijalankan**
+- Tidak ada (perubahan dokumen saja). Kontrak belum dicoba di staging.
+
+## Update 2026-12-04 — P36: Finance S1 — Receipts, Cash received, Intercash (`[ESB-062]`, `[ESB-066]`)
+
+**Selesai**
+- Keputusan user: menu Cash received = list Receipt dengan `paymentID = 1` terkunci; menu
+  Receipts = semua receipt.
+- Receipts (`/receipts`) + Cash received (`/cash-received`), ESB Core `/receipt`:
+  `ReceiptSource` / `ReceiptClient` / `ReceiptMapper`, canonical
+  `Receipt{,Summary,Line,Page,Query,Payment}`, `Finance\ReceiptController`,
+  `Finance\ListReceiptsRequest` (`cashOnly()` = route `cash-received.*` → paymentID 1, tanpa
+  echo filter payment). Detail `/receipts/{number}`: nomor dari URL (vendor tidak
+  mengirim), nama status dari `ReceiptQuery::STATUSES`, nama branch lewat
+  `LookupSource` (`branches`) sebagai prop `branchNames` — gagal → kosong, halaman tetap.
+- Intercash (`/intercash`), ESB Core `/intercash`: `IntercashSource` / `IntercashClient` /
+  `IntercashMapper`, canonical `Intercash` (extends `IntercashSummary`), `IntercashPage`,
+  `IntercashQuery`, `Finance\IntercashController`, `Finance\ListIntercashRequest`.
+- CSV export: `receipts.export`, `cash-received.export`, `intercash.export`
+  (`ListExportController`, `ListColumns::receipts()` / `intercash()`).
+- Frontend: `pages/receipts/{index,show}.tsx`, `pages/intercash/{index,show}.tsx`,
+  `types/finance.ts`, komponen `attachment-links.tsx`, navigasi Finance (Cash received,
+  Receipts, Intercash, Disbursements) + target command palette.
+- Docs: `[ESB-062]` / `[ESB-066]` di `docs/05-api-integration.md`, `TODO-modules.md` §4.0
+  / §4.2 / §4.3 + baris P36 + pesan commit.
+
+**Tersisa**
+- P37 (authorize/reject/delete + permission `receipts.*` / `intercash.*`), P38–P40.
+- Jawaban ESB `docs/esb/open-questions.md` §9.
+
+**Known issues**
+- Tidak ada. Belum dicoba ke staging (hanya baca; tidak ada write ke ESB).
+
+**Assumptions / TBD**
+- Branch nonaktif di detail receipt tampil "Branch #id" (lookup hanya branch aktif) —
+  `ReceiptController::branchNames()`.
+- Filter branch/customer di list receipt dinamai dari baris pertama (baris vendor tidak
+  membawa id) — `pages/receipts/index.tsx`.
+
+**Checks dijalankan**
+- TDD: mapper, feature (Receipt, Cash received, Intercash, export) dan test halaman /
+  navigasi ditulis dulu dan terlihat merah, lalu hijau.
+- `php artisan test`: 1997 tests, 1971 passed, 26 skipped, 0 failures. Pint pass, PHPStan 0
+  errors.
+- `vp test` 80 files / 478 tests pass; `tsc --noEmit` pass; `vp check` pass;
+  `npm run build` pass.
+
+## Update 2026-12-04 — P37: Finance S2 — authorize / reject / delete (`[ESB-063]`, `[ESB-067]`)
+
+**Selesai**
+- Receipts (berlaku juga dari Cash received): `Actions\Receipts\{Receipts, DecideReceipt,
+  DeleteReceipt}` di `DocumentWrites` (lock `receipt-write:{num}`),
+  `Finance\ReceiptWriteController`, `Finance\DecideReceiptRequest` (alasan reject opsional,
+  ≤ 500). `ReceiptSource::decideReceipt()` / `deleteReceipt()`.
+- Intercash: `Actions\Intercash\{IntercashTransfers, DecideIntercash, DeleteIntercash}`
+  (lock `intercash-write:{num}`), `Finance\IntercashWriteController`,
+  `Finance\DecideIntercashRequest` (tanpa alasan). `IntercashSource::decideTransfer()` /
+  `deleteTransfer()`.
+- Route `POST /receipts/{number}/decisions`, `DELETE /receipts/{number}`,
+  `POST /intercash/{number}/decisions`, `DELETE /intercash/{number}`.
+- Permission `receipts.approve` / `.manage`, `intercash.approve` / `.manage` (Super Admin
+  saja), audit `receipt.*` / `intercash.*` (authorized, rejected, deleted,
+  write-unconfirmed).
+- UI: `ApprovalActions` di detail receipt (keputusan di New / Waiting For Approval, alasan
+  opsional) dan intercash (keputusan di New, tanpa alasan); delete di semua status.
+- Docs: `[ESB-063]` / `[ESB-067]` di docs/05, docs/06 permission, `TODO-modules.md` §4.2 /
+  §4.3 + baris P37 + pesan commit.
+
+**Tersisa**
+- P38 (create/update Receipt), P39 (create/update Intercash), P40 (import, lampiran).
+- Jawaban ESB §9.1 / §9.7 (status yang boleh dihapus / diputuskan).
+
+**Known issues**
+- Tidak ada. Belum dicoba ke staging (tidak ada write ke ESB).
+
+**Assumptions / TBD**
+- Delete ditawarkan di semua status (ERP yang menilai) — `pages/receipts/show.tsx`,
+  `pages/intercash/show.tsx`.
+- Batas alasan reject 500 karakter (gateway, vendor tidak mendokumentasikan) —
+  `DecideReceiptRequest::REASON_MAX`.
+
+**Checks dijalankan**
+- TDD: test feature write + test halaman ditulis dulu dan terlihat merah (22 PHP, 5 UI),
+  lalu hijau.
+- `php artisan test`: 2019 tests, 1993 passed, 26 skipped, 0 failures.
+- Pint pass, PHPStan 0 errors; `vp test` 80 files / 483 tests pass; `tsc --noEmit` pass;
+  `vp check` pass; `npm run build` pass.
+
+## Update 2026-12-04 — P38: Finance S3 — create / edit Receipt (`[ESB-064]`)
+
+**Selesai**
+- `Actions\Receipts\ReceiptForms` (GuardedEsbWrite: create lock `receipt-create:{user}`,
+  update `receipt-write:{num}`), `Domain\Canonical\{ReceiptDraft, ReceiptDraftLine}`,
+  `ReceiptSource::createReceipt()` / `updateReceipt()` (body cash/credit sesuai aturan
+  "must not be set" vendor; update mengirim `""` untuk teks kosong),
+  `Finance\ReceiptFormController`, `Finance\SaveReceiptRequest`.
+- Route `GET /receipts/create`, `GET /cash-received/create`, `POST /receipts`,
+  `GET /receipts/{number}/edit`, `PUT /receipts/{number}`.
+- Audit `receipt.created` / `.updated` (payment, customer id, jumlah baris — tanpa nominal).
+- UI: `pages/receipts/form.tsx` (payment terkunci Cash dari Cash received), tombol
+  "New receipt" / "New cash receipt" di list, "Edit" di detail (status New).
+- Docs: `[ESB-064]` di docs/05, `TODO-modules.md` §4.2 + baris P38 + pesan commit.
+
+**Tersisa**
+- P39 (create/update Intercash), P40 (import Receipt, lampiran Receipt/Intercash, tile).
+- Jawaban ESB §9.1, §9.3, §9.4.
+
+**Known issues**
+- Tidak ada. Belum dicoba ke staging.
+
+**Assumptions / TBD**
+- Amount baris wajib > 0 (aturan gateway) — `SaveReceiptRequest`.
+- Edit hanya ditawarkan di status New — `pages/receipts/show.tsx`.
+- Update mengirim `additionalInfo` / `reference` (credit) `""` untuk mengosongkan —
+  `ReceiptClient::body()`.
+
+**Checks dijalankan**
+- TDD: `ReceiptFormTest` (14) + test halaman ditulis dulu dan terlihat merah, lalu hijau.
+- `php artisan test`: 2033 tests, 2007 passed, 26 skipped, 0 failures.
+- Pint pass, PHPStan 0 errors; `vp test` 81 files / 490 tests pass; `tsc --noEmit` pass;
+  `vp check` pass; `npm run build` pass.
+
+## Update 2026-12-04 — P39: Finance S3 — create / edit Intercash (`[ESB-068]`)
+
+**Selesai**
+- `Actions\Intercash\IntercashForms` (GuardedEsbWrite: create lock
+  `intercash-create:{user}`, update `intercash-write:{num}`),
+  `Domain\Canonical\IntercashDraft`, `IntercashSource::createTransfer()` /
+  `updateTransfer()`, `Finance\IntercashFormController`, `Finance\SaveIntercashRequest`.
+- Route `GET /intercash/create`, `POST /intercash`, `GET /intercash/{number}/edit`,
+  `PUT /intercash/{number}`.
+- Audit `intercash.created` / `.updated` (branch & akun kedua sisi — tanpa nominal).
+- UI: `pages/intercash/form.tsx` (bagian From / To), tombol "New transfer" di list,
+  "Edit" di detail (status New).
+- Docs: `[ESB-068]` di docs/05, docs/06, `TODO-modules.md` §4.3 + baris P39 + pesan commit.
+
+**Tersisa**
+- P40 (import Excel Receipt, lampiran Receipt / Intercash, tile dashboard Finance).
+- Jawaban ESB §9.8, §9.9.
+
+**Known issues**
+- Tidak ada. Belum dicoba ke staging.
+
+**Assumptions / TBD**
+- Update tanpa biaya lain mengirim `otherExpenses: 0` tanpa akun —
+  `IntercashClient::body()`.
+- Akun asal ≠ tujuan, rate & amount > 0, biaya lain bersama akunnya (aturan gateway) —
+  `SaveIntercashRequest`.
+
+**Checks dijalankan**
+- TDD: `IntercashFormTest` (13) + test halaman ditulis dulu dan terlihat merah, lalu hijau.
+- `php artisan test`: 2046 tests, 2020 passed, 26 skipped, 0 failures.
+- Pint pass, PHPStan 0 errors; `vp test` 82 files / 494 tests pass; `tsc --noEmit` pass;
+  `vp check` pass; `npm run build` pass.
+
+## Update 2026-12-04 — P40: Finance S4 — import, lampiran, dashboard (`[ESB-065]`, `[ESB-069]`)
+
+**Selesai**
+- Import Excel Receipt: `MasterDataImport::Receipts` → `POST /receipt/import` (layar import
+  bersama, `/imports/receipts`, permission `receipts.manage`); link "Import" di menu
+  Receipts.
+- Lampiran Receipt: `Actions\Receipts\ReceiptAttachments`,
+  `Finance\ReceiptAttachmentController`, `Finance\AttachReceiptFilesRequest`,
+  `ReceiptSource::attachFiles()` (POST). Hanya saat belum ada lampiran; tidak ada hapus.
+- Lampiran Intercash: `Actions\Intercash\IntercashAttachments` (attach / delete),
+  `Finance\IntercashAttachmentController`, `Finance\AttachIntercashFilesRequest`,
+  `IntercashSource::attachFiles()` (PATCH) / `deleteAttachments()` (DELETE semua).
+- Audit `receipt.attachments-uploaded`, `intercash.attachments-uploaded` / `-deleted`.
+- Dashboard: `PendingApprovals` menghitung receipt status 38 (`receipts.approve`).
+- UI: `AttachmentActions` + daftar tautan (`AttachmentLinks` tanpa judul) di detail
+  Receipt & Intercash.
+- Docs: `[ESB-065]` / `[ESB-069]` di docs/05, docs/06, `TODO-modules.md` §4.2 / §4.3 +
+  baris P40 + pesan commit. Modul Finance (P35–P40) selesai; Cash Payment ditunda.
+
+**Tersisa**
+- Jawaban ESB `docs/esb/open-questions.md` §9 (format `existing`, template import, status,
+  biaya lain intercash).
+- Cash Payment (ditunda keputusan user).
+
+**Known issues**
+- Tidak ada. Belum dicoba ke staging.
+
+**Assumptions / TBD**
+- Lampiran hanya dikirim saat dokumen belum punya lampiran (format `existing` belum
+  jelas) — `ReceiptAttachmentController`, `IntercashAttachmentController`.
+- Jenis file lampiran intercash memakai daftar receipt (vendor tidak menyebut) —
+  `AttachIntercashFilesRequest::EXTENSIONS`.
+
+**Checks dijalankan**
+- TDD: test lampiran, import, dashboard, dan halaman ditulis dulu dan terlihat merah,
+  lalu hijau.
+- `php artisan test`: 2062 tests, 2036 passed, 26 skipped, 0 failures.
+- Pint pass, PHPStan 0 errors; `vp test` 82 files / 497 tests pass; `tsc --noEmit` pass;
+  `vp check` pass; `npm run build` pass.

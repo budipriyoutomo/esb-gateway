@@ -44,6 +44,15 @@ describe('fetchLookup', () => {
         );
     });
 
+    it('sends the customer of a customer-bound lookup', async () => {
+        const fetch = stubFetch(200, { options: [], hasMore: false });
+
+        await fetchLookup('customer-branches', { page: 1, customerId: 41 });
+
+        const [url] = fetch.mock.calls[0] as unknown as [string];
+        expect(url).toBe('/lookups/customer-branches?page=1&customerId=41');
+    });
+
     it('leaves out empty parameters', async () => {
         const fetch = stubFetch(200, { options: [], hasMore: false });
 

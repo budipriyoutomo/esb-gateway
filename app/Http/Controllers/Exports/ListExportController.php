@@ -17,24 +17,30 @@ use App\Http\Requests\Accounting\ListLedgerSummaryRequest;
 use App\Http\Requests\Accounting\ListMemorialJournalsRequest;
 use App\Http\Requests\CoaAccounts\ListCoaAccountsRequest;
 use App\Http\Requests\Disbursements\ListDisbursementsRequest;
+use App\Http\Requests\Finance\ListIntercashRequest;
+use App\Http\Requests\Finance\ListReceiptsRequest;
 use App\Http\Requests\Pricelists\ListPricelistsRequest;
 use App\Http\Requests\ProductCategories\ListProductCategoriesRequest;
 use App\Http\Requests\Production\ListSimpleManufacturingRequest;
 use App\Http\Requests\Products\ListProductsRequest;
 use App\Http\Requests\ProductSubCategories\ListProductSubCategoriesRequest;
 use App\Http\Requests\PurchaseRequests\ListOutstandingRequestsRequest;
+use App\Http\Requests\Sales\ListSimpleSalesRequest;
 use App\Http\Requests\Suppliers\ListSuppliersRequest;
 use App\Http\Requests\Units\ListUnitsRequest;
 use App\Integrations\Contracts\CoaAccountSource;
 use App\Integrations\Contracts\DisbursementSource;
 use App\Integrations\Contracts\GeneralJournalSource;
 use App\Integrations\Contracts\GeneralLedgerSource;
+use App\Integrations\Contracts\IntercashSource;
 use App\Integrations\Contracts\MemorialJournalSource;
 use App\Integrations\Contracts\PricelistSource;
 use App\Integrations\Contracts\ProductCategorySource;
 use App\Integrations\Contracts\ProductSource;
 use App\Integrations\Contracts\ProductSubCategorySource;
+use App\Integrations\Contracts\ReceiptSource;
 use App\Integrations\Contracts\SimpleManufacturingSource;
+use App\Integrations\Contracts\SimpleSaleSource;
 use App\Integrations\Contracts\SupplierSource;
 use App\Integrations\Contracts\UnitOfMeasureSource;
 use App\Models\AuditLog;
@@ -155,6 +161,37 @@ class ListExportController extends Controller
         });
     }
 
+    public function receipts(ListReceiptsRequest $request, ReceiptSource $receipts): Response|RedirectResponse
+    {
+        return $this->exportReceipts('receipts', 'receipts.index', $request, $receipts);
+    }
+
+    /**
+     * The receipt export locked to cash (ListReceiptsRequest::cashOnly()).
+     */
+    public function cashReceived(ListReceiptsRequest $request, ReceiptSource $receipts): Response|RedirectResponse
+    {
+        return $this->exportReceipts('cash-received', 'cash-received.index', $request, $receipts);
+    }
+
+    public function intercash(ListIntercashRequest $request, IntercashSource $transfers): Response|RedirectResponse
+    {
+        return $this->export('intercash', 'intercash.index', $request->validatedFilters(), ListColumns::intercash(), function (int $page) use ($request, $transfers): array {
+            $result = $transfers->listTransfers(PagedQuery::at($request->toQuery(), $page));
+
+            return [$result->transfers, $result->pagination];
+        });
+    }
+
+    public function simpleSales(ListSimpleSalesRequest $request, SimpleSaleSource $sales): Response|RedirectResponse
+    {
+        return $this->export('simple-sales', 'simple-sales.index', $request->validatedFilters(), ListColumns::simpleSales(), function (int $page) use ($request, $sales): array {
+            $result = $sales->listSales(PagedQuery::at($request->toQuery(), $page));
+
+            return [$result->sales, $result->pagination];
+        });
+    }
+
     public function ledgerEntries(ListLedgerEntriesRequest $request, GeneralLedgerSource $ledger): Response|RedirectResponse
     {
         $query = $request->toQuery();
@@ -239,6 +276,15 @@ class ListExportController extends Controller
             'Content-Disposition' => sprintf('attachment; filename="%s-%s.csv"', $list, now()->format('Ymd-His')),
             'Cache-Control' => 'no-store',
         ]);
+    }
+
+    private function exportReceipts(string $list, string $indexRoute, ListReceiptsRequest $request, ReceiptSource $receipts): Response|RedirectResponse
+    {
+        return $this->export($list, $indexRoute, $request->validatedFilters(), ListColumns::receipts(), function (int $page) use ($request, $receipts): array {
+            $result = $receipts->listReceipts(PagedQuery::at($request->toQuery(), $page));
+
+            return [$result->receipts, $result->pagination];
+        });
     }
 
     private function refuse(string $indexRoute, string $message): RedirectResponse

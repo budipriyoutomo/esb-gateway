@@ -4,8 +4,9 @@ namespace App\Domain\Canonical;
 
 /**
  * The spreadsheets the ERP can import: master data ([ESB-032], S4) and,
- * through the same screen, simple transfers ([ESB-036]) and disbursements
- * ([ESB-040]). The value is the route segment of /imports/{kind}.
+ * through the same screen, simple transfers ([ESB-036]), disbursements
+ * ([ESB-040]), simple manufacturing ([ESB-057]), simple sales ([ESB-061])
+ * and receipts ([ESB-065]). The value is the route segment of /imports/{kind}.
  */
 enum MasterDataImport: string
 {
@@ -21,6 +22,8 @@ enum MasterDataImport: string
     case SimpleTransfers = 'simple-transfers';
     case Disbursements = 'disbursements';
     case SimpleManufacturing = 'simple-manufacturing';
+    case SimpleSales = 'simple-sales';
+    case Receipts = 'receipts';
 
     /** For headings and messages, e.g. "units". */
     public function label(): string
@@ -38,6 +41,8 @@ enum MasterDataImport: string
             self::SimpleTransfers => 'simple transfers',
             self::Disbursements => 'disbursements',
             self::SimpleManufacturing => 'simple manufacturing entries',
+            self::SimpleSales => 'simple sales',
+            self::Receipts => 'receipts',
         };
     }
 

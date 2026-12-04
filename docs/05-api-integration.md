@@ -1370,12 +1370,14 @@ Laravel Adapter: App\Integrations\ESB\Clients\LookupClient
 Contract:        App\Integrations\Contracts\LookupSource
 DTOs:            App\Domain\Canonical\LookupKind, LookupQuery, LookupOption, LookupPage
 Mapper:          App\Integrations\ESB\Mappers\LookupMapper
-Routes:          GET /lookups/{kind}?search=&page=&branchId=   (JSON)
+Routes:          GET /lookups/{kind}?search=&page=&branchId=&customerId=   (JSON)
                  kind = branches | suppliers | locations | coa-accounts |
                         cash-bank-accounts | statuses | transfer-products |
                         metrics | category-types | taxes | product-categories |
                         product-sub-categories | units | currencies | product-details |
-                        purposes ([ESB-035])
+                        purposes ([ESB-035]) | customers | customer-branches |
+                        sales-representatives ([ESB-060]; customer-branches needs
+                        customerId)
 Permissions:     esb.invoke; throttle:esb (per user)
 Log operations:  lookup.branches, .suppliers, .locations, .coa-accounts,
                  .cash-bank-accounts, .statuses, .transfer-products, .metrics,
@@ -3335,6 +3337,515 @@ Decisions and open points:
 
 - .xlsx and .xls, as the vendor documents. The template's headers are the vendor's
   (`[!]` no template download endpoint is documented).
+
+### [ESB-058] Simple Sales, S1 (list, detail, CSV export)
+
+```
+Purpose:         Read the ERP's simple product sales -- goods or services sold to a
+                 customer and paid in cash or on credit in one document (TODO-modules.md
+                 §6B.1, S1).
+Family:          Core
+Method / Path:   GET /sales/simple-product-sales
+                 GET /sales/simple-product-sales/{simpleProductSalesNum}
+Query (list):    simpleProductSalesNum, dateFrom, dateTo (YYYY-MM-DD), branchID,
+                 customerID, paymentID, vatInvoiceNum, statusID (1 New, 2 Rejected,
+                 3 Authorized), page, limit. Not offered: customerBranchID,
+                 simpleProductSalesTotal, additionalInfo, sort (vendor default
+                 -simpleProductSalesNum).
+Response:        list {count, data[{simpleProductSalesNum, simpleProductSalesDate,
+                 branchID, branchName, customerID, customerName, customerBranchID,
+                 customerAddress, paymentID, paymentName, currencySign,
+                 simpleProductSalesTotal, vatInvoiceNum, additionalInfo, statusID,
+                 statusName}], ...paging}
+                 detail {the list fields, productSalesTypeID/Name (1 Goods, 2 Services),
+                 locationID/Name, customerBranchName, customerPicName/Phone,
+                 salesRepID/Name, coaNo/coaName (cash account), dueDate (days),
+                 currencyID, rate, externalSalesNumber, footNote, costTotal,
+                 simpleProductSalesVat{statusCode, transactionTypeCode, additionalInfoID,
+                 facilityStampID}, creator/editor/authorizer{fullName, username} +
+                 created*/edited*/authorized*,
+                 simpleProductSalesDetails[{ID, productDetailID, productCode,
+                 productName, uomName, qty, price, discount, discountPercent, taxID,
+                 taxName, taxRate, vatAmount, dppValue, total, flagLuxuryItem, notes,
+                 stock, hpp, last/pricelist prices...}],
+                 simpleProductSalesCosts[{ID, coaNo, description, amount, notes}],
+                 image[...], printData{...}}
+Errors:          EC03100004 -> 404 (detail)
+Retry Policy:    reads -- the GET policy
+Laravel:         Integrations\Contracts\SimpleSaleSource; ESB\Clients\SimpleSaleClient;
+                 ESB\Mappers\SimpleSaleMapper; Domain\Canonical\{SimpleSale,
+                 SimpleSaleSummary, SimpleSalePage, SimpleSaleQuery, SimpleSaleLine,
+                 SimpleSaleCost, SimpleSaleVat, SimpleSaleType, SimpleSalePayment};
+                 Http\Controllers\Sales\SimpleSaleController
+Routes:          GET /simple-sales, GET /simple-sales/{number},
+                 GET /simple-sales/export (CSV, ADR-031: the list's filters, read page by
+                 page by the gateway)
+Permissions:     esb.invoke
+Tests:           tests/Unit/Integrations/ESB/SimpleSaleMapperTest.php,
+                 tests/Feature/Sales/SimpleSaleTest.php, pages/simple-sales/show.test.tsx
+```
+
+Decisions and open points:
+
+- **A number must contain a digit**: `/upload` and the `/export-*` operations share the
+  detail's segment. Shape `[A-Za-z0-9_-]`, 64 characters, as for other documents.
+- **Payment** `1 = cash, 2 = credit` is documented on the customer master
+  (`POST /customer`), not on the sale itself; the gateway reads it from there.
+- Prices, discounts, taxes, line totals and the sale total are the ERP's figures, shown
+  as sent. Costs without an account number (the vendor's zero-valued placeholder) and a
+  VAT block missing either code are dropped.
+- **Customer / branch filters**: the list rows carry the names, so the page names a
+  chosen customer or branch from a row (otherwise "Customer #id").
+- **CSV export** (ADR-031): Number, Date, Branch, Customer, Payment, VAT invoice, Total,
+  Status, Notes -- with the same filters as the list, audited as `list.exported`. The
+  vendor's own export-csv/xlsx/xml operations are not used.
+- Not shown: `image[]` (asset images are not built), `printData`, HPP and the last /
+  pricelist prices.
+
+### [ESB-059] Simple Sales, S2 (authorize, reject, delete)
+
+```
+Purpose:         Change a simple sale's state (TODO-modules.md §6B.1, S2).
+Family:          Core
+Method / Path:   PATCH  /sales/simple-product-sales/{simpleProductSalesNum}/authorize  (no body)
+                 PATCH  /sales/simple-product-sales/{simpleProductSalesNum}/reject     (no body)
+                 DELETE /sales/simple-product-sales/{simpleProductSalesNum}
+Response:        result null; ignored
+Statuses:        authorize -> Authorized; reject -> Rejected; delete "deletes the
+                 document and its items" -- which statuses are accepted is not documented
+Errors:          400 with errors[] -> the ERP's message in the toast; EC03100004 -> 404
+Retry Policy:    writes -- exactly one attempt, never retried
+Idempotency:     none documented; an unknown outcome is audited as
+                 simple-sale.write-unconfirmed and the person re-reads the sale
+Laravel:         App\Actions\SimpleSales\{SimpleSales, DecideSimpleSale, DeleteSimpleSale}
+                 on DocumentWrites (lock simple-sale-write:{num});
+                 Http\Controllers\Sales\SimpleSaleWriteController;
+                 Http\Requests\Sales\DecideSimpleSaleRequest
+Routes:          POST /simple-sales/{number}/decisions, DELETE /simple-sales/{number}
+Permissions:     esb.invoke + simple-sales.approve (decisions) / simple-sales.manage
+                 (delete) -- Super Admin only (docs/06)
+Audit:           simple-sale.authorized / .rejected / .deleted;
+                 simple-sale.write-unconfirmed (operation, correlation id)
+Tests:           tests/Feature/Sales/SimpleSaleWriteTest.php
+```
+
+Decisions and open points:
+
+- **The vendor's reject takes no reason**; none is sent, and the page does not ask.
+- Decisions and edit are offered on New only. **Delete is offered on every status**
+  (as for simple purchases, [ESB-018]): the vendor does not say which statuses it deletes,
+  so the ERP refuses one it does not accept (`[!]` asked of the ESB team).
+- `POST .../{num}/validate` (customer status, bank reconciliation, closed period) is not
+  called: the write itself is refused with the same rules.
+
+### [ESB-060] Simple Sales, S3 (create, update) + customer / sales rep lookups
+
+```
+Purpose:         Create or replace a simple sale (TODO-modules.md §6B.1, S3).
+Family:          Core
+Method / Path:   POST /sales/simple-product-sales
+                 PUT  /sales/simple-product-sales/{simpleProductSalesNum}
+Body:            {simpleProductSalesDate, productSalesTypeID (1|2), branchID, locationID,
+                 customerID, customerBranchID?, salesRepID?, paymentID (1|2), coaNo
+                 (cash only; "required when paymentID = 1"), dueDate?, currencyID, rate
+                 (>= 0), customerAddress? (<= 200), vatInvoiceNum?, externalSalesNumber?,
+                 footNote?, additionalInfo? (<= 1000),
+                 simpleProductSalesDetails[{ID?, productDetailID (unique), qty (> 0),
+                 price (>= 0), discount? (>= 0), discountPercent? (>= 0), taxID?,
+                 flagLuxuryItem (0|1), notes? (<= 100)}] (min 1),
+                 simpleProductSalesCosts[{ID?, coaNo (<= 20), amount, notes (<= 200)}]}
+                 update: + simpleProductSalesNum, simpleProductSalesVat (the sale's own)
+Not sent:        line total, vatTotal, vatValue, taxRate (vendor: optional) -- the ERP
+                 computes totals and taxes; simpleProductSalesVat on a create
+Response:        create {simpleProductSalesNum}; update result null
+Errors:          400 with errors[] -> per-field on the form (ADR-021); EC03100004 -> 404
+Retry Policy:    writes -- exactly one attempt, never retried
+Lookups:         GET /lookups/customers -> GET /customer (paged; customerName,
+                 flagActive=1, sort=customerName; meta address, paymentDueDays)
+                 GET /lookups/customer-branches?customerId= -> GET /customer/list/branch
+                 (customerID, flagActive=1; customerId required)
+                 GET /lookups/sales-representatives -> GET /sales-representative/list
+                 (whole list; inactive rows dropped in the gateway)
+Laravel:         Actions\SimpleSales\SimpleSaleForms (GuardedEsbWrite);
+                 Domain\Canonical\{SimpleSaleDraft, SimpleSaleDraftLine,
+                 SimpleSaleDraftCost}; Http\Controllers\Sales\SimpleSaleFormController;
+                 Http\Requests\Sales\SaveSimpleSaleRequest; LookupKind::{Customers,
+                 CustomerBranches, SalesRepresentatives}, LookupQuery::$customerId
+Routes:          GET /simple-sales/create, POST /simple-sales,
+                 GET /simple-sales/{number}/edit, PUT /simple-sales/{number}
+Permissions:     esb.invoke + simple-sales.manage
+Audit:           simple-sale.created / .updated (type, payment, customer id, line and
+                 cost counts -- never prices or amounts); .write-unconfirmed
+Tests:           tests/Feature/Sales/SimpleSaleFormTest.php,
+                 tests/Feature/Lookups/LookupTest.php, pages/simple-sales/form.test.tsx
+```
+
+Decisions and open points:
+
+- **No totals or taxes from the gateway** (TODO-modules.md §0.3): the vendor marks the
+  line `total`, `vatTotal`, `vatValue` and `taxRate` optional; only `taxID` is sent.
+  `[!]` Confirm the ERP computes them when absent (not tried on staging).
+- **The update replaces the whole document**: empty texts are sent as `""` (cleared),
+  costs as `[]` when none, and the sale's own `simpleProductSalesVat` is read first and
+  sent back, because the form does not edit the VAT facility data. Optional ids
+  (customer branch, sales rep) left empty are omitted -- whether that clears them is
+  `[!]`.
+- **Cash account**: required for a cash sale and offered from the branch's cash / bank
+  accounts (`cash-bank-accounts`); never sent for a credit sale.
+- Picking a customer pre-fills the address and the due days from the customer master
+  when those fields are empty.
+- Bounds the vendor does not document are the gateway's: 200 rows, discount % <= 100,
+  due days <= 999, VAT invoice number 64, external number 100, foot note 1000.
+- `POST .../{num}/asset-images` (attachments) is not built.
+
+### [ESB-061] Simple Sales, S4 (Excel upload)
+
+```
+Purpose:         Queue an Excel file of simple sales rows (TODO-modules.md §6B.1, S4).
+Family:          Core
+Method / Path:   POST /sales/simple-product-sales/upload  (multipart, field "file")
+Response:        result null; the rows are imported asynchronously
+Laravel:         the shared import screen: Domain\Canonical\MasterDataImport::SimpleSales
+                 ("simple-sales"), MasterDataImportClient
+Routes:          GET / POST /imports/simple-sales
+Permissions:     esb.invoke + simple-sales.manage
+Tests:           tests/Feature/MasterData/MasterDataImportTest.php (kind added)
+```
+
+Decisions and open points:
+
+- .xlsx only, as the vendor documents. `[!]` No template download endpoint is
+  documented.
+
+### Finance — Receipt and Intercash (P35 plan; built in P36–P40)
+
+Read from the ESB Core OpenAPI document on 2026-12-04 (TODO-modules.md §4.0–§4.3). These
+entries record the contract and the decisions for P36–P40. **Built**: S1 ([ESB-062],
+[ESB-066]) in P36, S2 ([ESB-063], [ESB-067]) in P37, S3 ([ESB-064] in P38, [ESB-068]
+in P39), S4 ([ESB-065], [ESB-069]) in P40. Open points stay marked `[!]`; fill in their Laravel classes, routes and
+tests as each slice lands.
+
+The two documents have different shapes. A receipt is a header plus account lines, cash
+or credit, like a disbursement ([ESB-037]). An intercash is one transfer from one cash /
+bank account to another, with no lines. **No shared canonical shape, no ADR.** Each is its
+own module, built on the patterns that already exist: `DocumentWrites` for decide and
+delete, `GuardedEsbWrite` forms, the shared import screen, CSV export (ADR-031).
+
+Menus (user decisions 2026-12-04): **Cash Received** and **Receipt** are both `/receipt`.
+*Cash Received* is the receipt list (and, from S3, the form) locked to `paymentID = 1`
+(cash); *Receipt* shows every receipt (cash and credit). One client, mapper, controller
+and permission pair for both.
+
+### [ESB-062] Receipt, S1 (list, detail, CSV export)
+
+```
+Purpose:         Read the ERP's receipts: money received into a cash / bank account
+                 (cash) or billed to a customer (credit), spread over account lines.
+Family:          Core
+Method / Path:   GET /receipt
+                 GET /receipt/{receiptNum}
+Query (list):    receiptNum, dateFrom, dateTo (YYYY-MM-DD), branchID, customerID,
+                 paymentID (1 Cash, 2 Credit), grandTotal, additionalInfo, statusID
+                 (1 New, 2 Rejected, 3 Authorized, 38 Waiting For Approval,
+                 53 Approved), page, limit (default 20), sort (default -receiptNum)
+Response:        list {count, data[{receiptNum, receiptDate, branchName, customerName,
+                 paymentType ("Cash" | "Credit"), grandTotal, additionalInfo, statusID,
+                 statusName, hasApproval}], limit, page, next, prev}
+                 detail {receiptNum?, receiptDate, receiptDueDate, branchID, customerID,
+                 customerName, paymentID, creditTerm, currencyID, currencyName,
+                 currencySign, rate, receiptCoa, receiptCoaDescription, reference,
+                 additionalInfo, grandTotal, statusID, imageAttachments[],
+                 createdBy/Date, editedBy/Date, authorizedBy/Date,
+                 receiptDetail[{branchID, coaNo, coaDescription, description, amount}]}
+Errors:          400 "validation error or resource not found" on the detail -> 404 when
+                 the code is the not-found code (check on staging)
+Retry Policy:    reads -- the GET policy
+Laravel:         Integrations\Contracts\ReceiptSource; ESB\Clients\ReceiptClient;
+                 ESB\Mappers\ReceiptMapper; Domain\Canonical\{Receipt, ReceiptSummary,
+                 ReceiptLine, ReceiptPage, ReceiptQuery, ReceiptPayment};
+                 Http\Controllers\Finance\ReceiptController;
+                 Http\Requests\Finance\ListReceiptsRequest (cashOnly() on cash-received.*)
+Routes:          GET /receipts, GET /cash-received (locked to cash),
+                 GET /receipts/{number}, GET /receipts/export, GET /cash-received/export
+Permissions:     esb.invoke
+Tests:           tests/Unit/Integrations/ESB/ReceiptMapperTest.php,
+                 tests/Feature/Finance/ReceiptTest.php, pages/receipts/show.test.tsx
+```
+
+Decisions and open points:
+
+- **The detail has no `receiptNum`** either: the receipt is the number asked for.
+- **Cash Received** sends `paymentID=1` whatever is asked, and echoes no payment filter;
+  the page has no payment filter or column. Its rows open the receipt detail
+  (`/receipts/{number}`).
+- **The detail has no `statusName` and no `branchName`** (the list has both): the status
+  name comes from the documented id table above (the list's name when it sends one); the
+  branch names from the branches lookup (`GET /branch`, active only), sent to the page
+  as `branchNames` beside the receipt. A failed lookup or an inactive branch leaves
+  "Branch #id"; the page never fails for it. The detail lines carry `branchID` only,
+  with the same fallback.
+- `hasApproval` is the approval right of the gateway's ESB user (one shared credential).
+  It is not shown. Permissions are the gateway's.
+- Filters offered: number, date range, branch, customer, payment (Receipt menu only),
+  status (only the documented ids). Not offered: `grandTotal`, `additionalInfo`, `sort`.
+  The rows carry names, not ids: a branch / customer filter is named from the first row
+  (every row shares it), otherwise "Branch #id".
+- Attachments are shown as links (`imageAttachments`, empty strings dropped).
+- Amounts, `grandTotal` and `receiptDueDate` are the ERP's, shown as sent.
+- CSV export (ADR-031): Number, Date, Branch, Customer, Payment, Total, Status, Notes.
+- Number shape: `RC…` (`RC202507240001`). Must contain a digit (`/import` shares the
+  segment).
+
+### [ESB-063] Receipt, S2 (authorize, reject, delete)
+
+```
+Method / Path:   PATCH  /receipt/{receiptNum}/authorize   (no body)
+                 PATCH  /receipt/{receiptNum}/reject      {reason?}
+                 DELETE /receipt/{receiptNum}
+Response:        result null; ignored
+Retry Policy:    writes -- exactly one attempt, never retried
+Idempotency:     none documented; an unknown outcome is audited as
+                 receipt.write-unconfirmed and the person re-reads the receipt
+Laravel:         App\Actions\Receipts\{Receipts, DecideReceipt, DeleteReceipt} on
+                 DocumentWrites (lock receipt-write:{num});
+                 Http\Controllers\Finance\ReceiptWriteController;
+                 Http\Requests\Finance\DecideReceiptRequest (reason <= 500, gateway's)
+Routes:          POST /receipts/{number}/decisions, DELETE /receipts/{number}
+Permissions:     esb.invoke + receipts.approve (decisions) / receipts.manage (delete)
+                 -- Super Admin only (docs/06); the same for Cash received
+Audit:           receipt.authorized / .rejected (with the reason) / .deleted /
+                 .write-unconfirmed
+Tests:           tests/Feature/Finance/ReceiptWriteTest.php, pages/receipts/show.test.tsx
+```
+
+Decisions and open points:
+
+- **Reject takes an optional reason**: the page asks for one, not required (as for
+  disbursements).
+- The dashboard's "waiting for approval" card counts receipts in status 38 for holders
+  of `receipts.approve` (P40); intercash is not counted (no status 38 documented).
+- "Authorizes one *pending* receipt": decisions offered on New and Waiting For Approval
+  (38), as for disbursements. **Delete is offered on every status** (as for simple
+  sales): the vendor does not say which it deletes, so the ERP refuses one it does not
+  accept. `[!]` Which statuses delete and edit accept; what Approved (53) means next to
+  Authorized (3).
+
+### [ESB-064] Receipt, S3 (create, update)
+
+```
+Method / Path:   POST /receipt
+                 PUT  /receipt/{receiptNum}
+Body:            {receiptDate (after the end period), branchID, currencyID, rate,
+                 paymentID (1 | 2), receiptCoa (cash only, required), customerID
+                 (credit: required; cash: optional), creditTerm (credit only, required,
+                 min 1), reference (credit only, <= 100), additionalInfo? (<= 1000),
+                 receiptDetail[{branchID, coaNo, description (<= 100), amount}] (min 1)}
+Response:        {receiptNum} for both
+Errors:          400 with errors[] -> per-field on the form (ADR-021)
+Retry Policy:    writes -- exactly one attempt, never retried
+Lookups:         branches, currencies, cash-bank-accounts (receiptCoa, per branch),
+                 coa-accounts (line account), customers -- all exist
+Laravel:         Actions\Receipts\ReceiptForms (GuardedEsbWrite; create lock
+                 receipt-create:{user}, update shares receipt-write:{num});
+                 Domain\Canonical\{ReceiptDraft, ReceiptDraftLine};
+                 Http\Controllers\Finance\ReceiptFormController;
+                 Http\Requests\Finance\SaveReceiptRequest
+Routes:          GET /receipts/create, GET /cash-received/create (payment locked to
+                 cash on the page), POST /receipts, GET /receipts/{number}/edit,
+                 PUT /receipts/{number}
+Permissions:     esb.invoke + receipts.manage
+Audit:           receipt.created / .updated (payment, customer id, line count -- never
+                 amounts); .write-unconfirmed
+Tests:           tests/Feature/Finance/ReceiptFormTest.php, pages/receipts/form.test.tsx
+```
+
+Decisions and open points:
+
+- **Fields that must not be sent**: `receiptCoa` on credit; `creditTerm` and `reference`
+  on cash. The form request drops them by payment; it does not send them empty.
+- The gateway sends the line amounts the person typed and **no total** (`grandTotal` is
+  the ERP's).
+- Lines have no id in the body: an update **replaces the whole document**, every line
+  sent back. `[!]` Whether a field left out is cleared.
+- The vendor does not mark the line `amount` required. The gateway requires it (> 0).
+  `[!]` Are zero or negative lines accepted?
+- No `/validate` operation is documented (a disbursement has one); the write itself is
+  refused by the same rules.
+- Cash Received menu: payment locked to cash, so the form never shows credit term or
+  reference. The request does not know the menu: it checks what is sent.
+- On an update, empty notes (and, for credit, an empty reference) are sent as `""` to
+  clear them; on a create they are left out. A cash receipt never sends `reference` or
+  `creditTerm`, a credit one never `receiptCoa`.
+- Edit is offered on New only (`[!]` which statuses the ERP lets change). The edit
+  form names the branches through the same branch lookup as the detail.
+
+### [ESB-065] Receipt, S4 (attachments, Excel import)
+
+```
+Method / Path:   POST /receipt/{receiptNum}/attachment   (multipart: files[], existing)
+                 POST /receipt/import                    (multipart: file, .xlsx)
+Response:        attachment result {} (no URLs); import result null, queued
+Laravel:         Actions\Receipts\ReceiptAttachments (DocumentWrites::transition,
+                 receipt-write:{num}); Http\Controllers\Finance\ReceiptAttachmentController;
+                 Http\Requests\Finance\AttachReceiptFilesRequest (5 files, 2 MB each);
+                 import: MasterDataImport::Receipts ("receipts"), MasterDataImportClient
+Routes:          POST /receipts/{number}/attachments; GET / POST /imports/receipts
+Permissions:     esb.invoke + receipts.manage
+Audit:           receipt.attachments-uploaded (each file's name, size, SHA-256);
+                 master-data import audit for the Excel upload
+Tests:           tests/Feature/Finance/ReceiptAttachmentTest.php,
+                 tests/Feature/MasterData/MasterDataImportTest.php (kind added)
+```
+
+Decisions and open points:
+
+- Attachment is **POST**, not PATCH as for disbursements. PDF, BMP, GIF, JPG, JPEG,
+  PNG; 2 MB per file, 10 MB in total. `existing` = attachment URLs to keep. No delete
+  operation: as for disbursements, upload only while none exists, unless `existing`
+  proves to keep the old ones (`[!]` its format: one field per URL, or a JSON list).
+  Built so: the gateway reads the receipt first and refuses the upload while it has
+  attachments ("add the files in the ERP").
+- Import goes through the shared import screen (`MasterDataImport::Receipts`).
+  `[!]` No template download endpoint.
+
+### [ESB-066] Intercash, S1 (list, detail, CSV export)
+
+```
+Purpose:         Read transfers between the company's own cash / bank accounts,
+                 possibly across branches and currencies.
+Family:          Core
+Method / Path:   GET /intercash
+                 GET /intercash/{intercashNum}
+Query (list):    intercashNum, dateFrom, dateTo, sourceBranchID, destinationBranchID,
+                 sourceCoaNo, destinationCoaNo, sourceTotal, additionalInfo, statusID
+                 (1 New, 3 Authorized), page, limit (default 20), sort (default
+                 -intercashNum)
+Response:        list {count, data[{intercashNum, intercashDate, sourceBranchID/Name,
+                 sourceCoaNo, destinationBranchID/Name, destinationCoaNo, sourceTotal,
+                 additionalInfo, statusID, statusName}], ...paging}
+                 detail {the list fields, amount, sourceCoaDescription,
+                 destinationCoaDescription, source/destinationCurrencyID, ...Sign,
+                 ...Rate, destinationTotal, otherExpenses, otherExpensesCoaNo,
+                 otherExpensesCoaDescription, imageUrls[], created/edited/authorized
+                 {By, Date} + creatorName / editorName / authorizerName}
+Retry Policy:    reads -- the GET policy
+Laravel:         Integrations\Contracts\IntercashSource; ESB\Clients\IntercashClient;
+                 ESB\Mappers\IntercashMapper; Domain\Canonical\{Intercash (extends
+                 IntercashSummary), IntercashSummary, IntercashPage, IntercashQuery};
+                 Http\Controllers\Finance\IntercashController;
+                 Http\Requests\Finance\ListIntercashRequest
+Routes:          GET /intercash, GET /intercash/{number}, GET /intercash/export
+Permissions:     esb.invoke
+Tests:           tests/Unit/Integrations/ESB/IntercashMapperTest.php,
+                 tests/Feature/Finance/IntercashTest.php, pages/intercash/show.test.tsx
+```
+
+Decisions and open points:
+
+- People are named by `creatorName` / `editorName` / `authorizerName`, else the
+  username.
+- Filters offered: number, date range, source branch, destination branch, status.
+  Account filters (`sourceCoaNo`, `destinationCoaNo`) are offered once the page has an
+  account picker (cash-bank-accounts). Not offered: `sourceTotal`, `additionalInfo`.
+- Shown as sent: `amount`, `sourceTotal`, `destinationTotal`, other expenses. The
+  gateway does not convert currencies.
+- CSV export: Number, Date, From branch, From account, To branch, To account, Amount
+  (source), Status, Notes.
+- Number shape `IC…` (`IC202301300002`).
+
+### [ESB-067] Intercash, S2 (authorize, reject, delete)
+
+```
+Method / Path:   PATCH  /intercash/{intercashNum}/authorize   (no body)
+                 PATCH  /intercash/{intercashNum}/reject      (no body)
+                 DELETE /intercash/{intercashNum}
+Response:        authorize / reject: the detail; delete {intercashNum}; all ignored --
+                 the page re-reads the detail
+Retry Policy:    writes -- exactly one attempt, never retried
+Laravel:         App\Actions\Intercash\{IntercashTransfers, DecideIntercash,
+                 DeleteIntercash} on DocumentWrites (lock intercash-write:{num});
+                 Http\Controllers\Finance\IntercashWriteController;
+                 Http\Requests\Finance\DecideIntercashRequest (no reason)
+Routes:          POST /intercash/{number}/decisions, DELETE /intercash/{number}
+Permissions:     esb.invoke + intercash.approve (decisions) / intercash.manage (delete)
+                 -- Super Admin only (docs/06)
+Audit:           intercash.authorized / .rejected / .deleted / .write-unconfirmed
+Tests:           tests/Feature/Finance/IntercashWriteTest.php, pages/intercash/show.test.tsx
+```
+
+Decisions and open points:
+
+- **Reject takes no reason**; the page does not ask.
+- The list filter documents only 1 New and 3 Authorized. `[!]` What status a rejected
+  intercash gets; which statuses delete accepts. Decisions offered on New; delete on
+  every status (the ERP judges).
+
+### [ESB-068] Intercash, S3 (create, update)
+
+```
+Method / Path:   POST /intercash
+                 PUT  /intercash/{intercashNum}
+Body:            {intercashDate, sourceBranchID, sourceCoaNo (<= 20), sourceCurrencyID,
+                 sourceRate, destinationBranchID, destinationCoaNo (<= 20),
+                 destinationCurrencyID, destinationRate, amount, otherExpenses?,
+                 otherExpensesCoaNo?, additionalInfo? (<= 1000)}
+Response:        {intercashNum} for both
+Errors:          400 with errors[] -> per-field on the form (ADR-021)
+Retry Policy:    writes -- exactly one attempt, never retried
+Lookups:         branches, currencies, cash-bank-accounts (source / destination, per
+                 branch), coa-accounts (other expenses) -- all exist
+Laravel:         Actions\Intercash\IntercashForms (GuardedEsbWrite; create lock
+                 intercash-create:{user}, update shares intercash-write:{num});
+                 Domain\Canonical\IntercashDraft;
+                 Http\Controllers\Finance\IntercashFormController;
+                 Http\Requests\Finance\SaveIntercashRequest
+Routes:          GET /intercash/create, POST /intercash, GET /intercash/{number}/edit,
+                 PUT /intercash/{number}
+Permissions:     esb.invoke + intercash.manage
+Audit:           intercash.created / .updated (branches, accounts -- never amounts);
+                 .write-unconfirmed
+Tests:           tests/Feature/Finance/IntercashFormTest.php, pages/intercash/form.test.tsx
+```
+
+Decisions and open points:
+
+- The gateway sends `amount` and both rates as typed; `sourceTotal` and
+  `destinationTotal` are the ERP's. Both rates default to 1 on a new form, as the
+  disbursement form does.
+- Gateway rules the vendor does not state: source account ≠ destination account;
+  other expenses and their account given together (`[!]` confirm the vendor requires
+  that too).
+- `[!]` Other expenses: taken from the source or added to the transfer? Which currency
+  is `amount` in (source, by the list's `sourceTotal`)?
+- Update sends the whole document (no partial fields): empty notes as `""`, other
+  expenses taken away as `otherExpenses: 0` without an account (`[!]` whether the
+  vendor clears them that way). A create leaves both out.
+- Rates and amounts above 0 (the gateway's rule). Edit is offered on New only. The
+  edit form names each currency by its sign (the detail has no currency name).
+
+### [ESB-069] Intercash, S4 (attachments)
+
+```
+Method / Path:   PATCH  /intercash/{intercashNum}/attachment   (multipart: files[], existing)
+                 DELETE /intercash/{intercashNum}/attachment   (deletes ALL attachments)
+Response:        upload {urls[]}; delete {intercashNum}
+Laravel:         Actions\Intercash\IntercashAttachments (attach / delete on
+                 intercash-write:{num}); Http\Controllers\Finance\IntercashAttachmentController;
+                 Http\Requests\Finance\AttachIntercashFilesRequest
+Routes:          POST / DELETE /intercash/{number}/attachments
+Permissions:     esb.invoke + intercash.manage
+Audit:           intercash.attachments-uploaded / .attachments-deleted
+Tests:           tests/Feature/Finance/IntercashAttachmentTest.php
+```
+
+Decisions and open points:
+
+- 2 MB per file, 10 MB in total (types not stated: the receipt's list is used).
+- Delete removes **every** attachment: the page says so in its confirmation.
+- `existing` is documented as "file IDs to keep", but the detail returns `imageUrls`
+  only. `[!]` What the id is; until then an upload is only sent while the transfer has
+  no attachments (read first): remove all, then attach every file again.
+- No Excel import is documented for intercash.
 
 ## Integration Principles
 

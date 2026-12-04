@@ -90,7 +90,7 @@ class LookupTest extends TestCase
     {
         Http::fake();
 
-        $this->lookup('customers')->assertNotFound();
+        $this->lookup('vendors')->assertNotFound();
         Http::assertNothingSent();
     }
 
@@ -385,6 +385,83 @@ class LookupTest extends TestCase
                 && ($query['branchID'] ?? null) === '1'
                 && ($query['productName'] ?? null) === 'beras';
         });
+    }
+
+    // ---------------------------------------------------- sales ([ESB-060])
+
+    #[Test]
+    public function active_customers_are_searched_by_name_in_the_erp(): void
+    {
+        Http::fake(['*' => Http::response(CoreLookup::pageResponse(CoreLookup::customers(), count: 45, path: '/customer'))]);
+
+        $this->lookup('customers', ['search' => 'sentosa'])
+            ->assertOk()
+            ->assertJsonPath('options.0', [
+                'value' => '41',
+                'label' => 'PT Sentosa Abadi',
+                'code' => 'C-041',
+                'meta' => ['address' => 'Jl. Sudirman 1', 'paymentDueDays' => 30],
+            ])
+            ->assertJsonPath('options.1.meta', [])
+            ->assertJsonPath('hasMore', true);
+
+        Http::assertSent(function (Request $request): bool {
+            $query = self::sentQuery($request);
+
+            return str_contains($request->url(), '/customer?')
+                && ($query['customerName'] ?? null) === 'sentosa'
+                && ($query['flagActive'] ?? null) === '1';
+        });
+    }
+
+    #[Test]
+    public function customer_branches_need_a_customer(): void
+    {
+        Http::fake();
+
+        $this->lookup('customer-branches')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('customerId');
+        $this->lookup('branches', ['customerId' => 'abc'])->assertJsonValidationErrors('customerId');
+
+        Http::assertNothingSent();
+    }
+
+    #[Test]
+    public function customer_branches_are_the_customers_active_ones(): void
+    {
+        Http::fake(['*' => Http::response(CoreLookup::listResponse(CoreLookup::customerBranches(), '/customer/list/branch'))]);
+
+        $this->lookup('customer-branches', ['customerId' => 41, 'search' => 'kemang'])
+            ->assertOk()
+            ->assertExactJson([
+                'options' => [['value' => '7', 'label' => 'Cabang Kemang', 'code' => null, 'meta' => []]],
+                'hasMore' => false,
+            ]);
+
+        Http::assertSent(function (Request $request): bool {
+            $query = self::sentQuery($request);
+
+            return str_contains($request->url(), '/customer/list/branch?')
+                && ($query['customerID'] ?? null) === '41'
+                && ($query['flagActive'] ?? null) === '1';
+        });
+    }
+
+    #[Test]
+    public function inactive_sales_representatives_are_not_offered(): void
+    {
+        Http::fake(['*' => Http::response(CoreLookup::listResponse(CoreLookup::salesRepresentatives(), '/sales-representative/list'))]);
+
+        $this->lookup('sales-representatives')
+            ->assertOk()
+            ->assertExactJson([
+                'options' => [
+                    ['value' => '5', 'label' => 'Andi', 'code' => 'S-05', 'meta' => []],
+                    ['value' => '9', 'label' => 'Citra', 'code' => null, 'meta' => []],
+                ],
+                'hasMore' => false,
+            ]);
     }
 
     // ------------------------------------------------------------- validation

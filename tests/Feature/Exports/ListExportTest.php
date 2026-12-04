@@ -18,10 +18,13 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\Fixtures\CoreAccounting;
 use Tests\Fixtures\CoreCoaAccount;
 use Tests\Fixtures\CoreDisbursement;
+use Tests\Fixtures\CoreIntercash;
 use Tests\Fixtures\CorePricelist;
 use Tests\Fixtures\CoreProductCategory;
 use Tests\Fixtures\CoreProductSubCategory;
+use Tests\Fixtures\CoreReceipt;
 use Tests\Fixtures\CoreSimpleManufacturing;
+use Tests\Fixtures\CoreSimpleSale;
 use Tests\Fixtures\CoreSupplier;
 use Tests\Fixtures\CoreUnitOfMeasure;
 use Tests\TestCase;
@@ -235,9 +238,13 @@ class ListExportTest extends TestCase
             'chart of accounts' => ['coa-accounts.export', [], fn () => CoreCoaAccount::listResponse(), 'Account no.,Description,Level,Currency,Module account,Budget allowed,Active'],
             'suppliers' => ['suppliers.export', [], fn () => CoreSupplier::listResponse(), 'ID,Code,Name,Category,Address,Contact,Cell phone,Credit days,VAT subject,Active'],
             'disbursements' => ['disbursements.export', [], fn () => CoreDisbursement::listResponse([CoreDisbursement::row()]), 'Number,Date,Branch,Supplier,Payment,Reference,Grand total,Due date,Overdue,Status,Notes'],
+            'receipts' => ['receipts.export', [], fn () => CoreReceipt::list([CoreReceipt::row()]), 'Number,Date,Branch,Customer,Payment,Total,Status,Notes'],
+            'cash received' => ['cash-received.export', [], fn () => CoreReceipt::list([CoreReceipt::row(['paymentType' => 'Cash'])]), 'Number,Date,Branch,Customer,Payment,Total,Status,Notes'],
+            'intercash' => ['intercash.export', [], fn () => CoreIntercash::list([CoreIntercash::row()]), 'Number,Date,From branch,From account,To branch,To account,Amount,Status,Notes'],
             'general journals' => ['general-journals.export', [], fn () => CoreAccounting::journalList([CoreAccounting::journalRow()]), 'Journal ID,Date,Transaction type,Reference,Notes'],
             'memorial journals' => ['memorial-journals.export', [], fn () => CoreAccounting::mjList([CoreAccounting::mjRow()]), 'Number,Date,Status,Created by,Notes'],
             'simple manufacturing' => ['simple-manufacturing.export', [], fn () => CoreSimpleManufacturing::list([CoreSimpleManufacturing::row()]), 'Number,Date,Type,BOM code,Bill of material,Branch,Qty,Status'],
+            'simple sales' => ['simple-sales.export', [], fn () => CoreSimpleSale::list([CoreSimpleSale::row()]), 'Number,Date,Branch,Customer,Payment,VAT invoice,Total,Status,Notes'],
             'ledger summary' => ['general-ledger.summary.export', ['dateFrom' => '2026-03-01', 'dateTo' => '2026-03-31'], fn () => CoreAccounting::summary([CoreAccounting::summaryRow()]), 'Date,Branch code,Branch,Account no.,Account,Debit,Credit'],
         ];
     }

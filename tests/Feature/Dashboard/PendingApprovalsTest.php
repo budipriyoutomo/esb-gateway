@@ -16,6 +16,7 @@ use Tests\Fixtures\CoreAccounting;
 use Tests\Fixtures\CoreDisbursement;
 use Tests\Fixtures\CoreInventory;
 use Tests\Fixtures\CorePricelist;
+use Tests\Fixtures\CoreReceipt;
 use Tests\TestCase;
 
 /**
@@ -60,6 +61,7 @@ class PendingApprovalsTest extends TestCase
 
             return match (true) {
                 str_ends_with($path, '/finance/disbursement') => Http::response(CoreDisbursement::listResponse([CoreDisbursement::row()], count: 4)),
+                str_ends_with($path, '/receipt') => Http::response(CoreReceipt::list([CoreReceipt::row()], count: 3)),
                 str_ends_with($path, '/accounting/memorial-journal') => Http::response(CoreAccounting::mjList([CoreAccounting::mjRow()], count: 2)),
                 str_ends_with($path, '/inventory/item-journal') => Http::response(CoreInventory::listResponse('/inventory/item-journal', [], count: 0)),
                 str_ends_with($path, '/pricelist/temp') => Http::response(CorePricelist::tempListResponse(count: 7)),
@@ -102,25 +104,31 @@ class PendingApprovalsTest extends TestCase
             ->get(route('dashboard'))
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->loadDeferredProps(fn (AssertableInertia $reload) => $reload
-                    ->has('pendingApprovals', 4)
+                    ->has('pendingApprovals', 5)
                     ->where('pendingApprovals.0', [
                         'key' => 'disbursements',
                         'title' => 'Disbursements',
                         'count' => 4,
                         'href' => '/disbursements?statusId=38',
                     ])
-                    ->where('pendingApprovals.1.key', 'memorial-journals')
-                    ->where('pendingApprovals.1.count', 2)
-                    ->where('pendingApprovals.1.href', '/memorial-journals?statusId=38')
-                    ->where('pendingApprovals.2.key', 'item-journals')
-                    ->where('pendingApprovals.2.count', 0)
-                    ->where('pendingApprovals.2.href', '/item-journals?statusId=38')
-                    ->where('pendingApprovals.3.key', 'pricelists')
-                    ->where('pendingApprovals.3.title', 'Proposed prices')
-                    ->where('pendingApprovals.3.count', 7)
-                    ->where('pendingApprovals.3.href', '/pricelists/temp?statusId=38')));
+                    ->where('pendingApprovals.1', [
+                        'key' => 'receipts',
+                        'title' => 'Receipts',
+                        'count' => 3,
+                        'href' => '/receipts?statusId=38',
+                    ])
+                    ->where('pendingApprovals.2.key', 'memorial-journals')
+                    ->where('pendingApprovals.2.count', 2)
+                    ->where('pendingApprovals.2.href', '/memorial-journals?statusId=38')
+                    ->where('pendingApprovals.3.key', 'item-journals')
+                    ->where('pendingApprovals.3.count', 0)
+                    ->where('pendingApprovals.3.href', '/item-journals?statusId=38')
+                    ->where('pendingApprovals.4.key', 'pricelists')
+                    ->where('pendingApprovals.4.title', 'Proposed prices')
+                    ->where('pendingApprovals.4.count', 7)
+                    ->where('pendingApprovals.4.href', '/pricelists/temp?statusId=38')));
 
-        $this->assertCount(4, $sent);
+        $this->assertCount(5, $sent);
 
         foreach ($sent as $request) {
             parse_str((string) parse_url('http://x'.$request, PHP_URL_QUERY), $query);
@@ -179,9 +187,9 @@ class PendingApprovalsTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->loadDeferredProps(fn (AssertableInertia $reload) => $reload
-                    ->has('pendingApprovals', 4)
+                    ->has('pendingApprovals', 5)
                     ->where('pendingApprovals.0.count', 4)
-                    ->where('pendingApprovals.1.key', 'memorial-journals')
-                    ->where('pendingApprovals.1.count', null)));
+                    ->where('pendingApprovals.2.key', 'memorial-journals')
+                    ->where('pendingApprovals.2.count', null)));
     }
 }

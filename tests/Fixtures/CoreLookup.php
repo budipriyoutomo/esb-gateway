@@ -212,6 +212,46 @@ final class CoreLookup
     }
 
     /**
+     * GET /customer rows (paginated).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function customers(): array
+    {
+        return [
+            ['address' => 'Jl. Sudirman 1', 'customerCategoryID' => '2', 'customerCategoryName' => 'Corporate', 'customerCode' => 'C-041', 'customerID' => 41, 'customerName' => 'PT Sentosa Abadi', 'flagActive' => 1, 'lockVat' => 0, 'paymentDueDays' => 30, 'picName' => 'Rina', 'picPhone' => '0812000111'],
+            ['address' => '', 'customerCategoryID' => null, 'customerCategoryName' => null, 'customerCode' => null, 'customerID' => 42, 'customerName' => 'Ibu Sari', 'flagActive' => 1, 'lockVat' => null, 'paymentDueDays' => 0, 'picName' => null, 'picPhone' => null],
+        ];
+    }
+
+    /**
+     * GET /customer/list/branch rows (all, no pagination).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function customerBranches(): array
+    {
+        return [
+            ['branchName' => 'Cabang Kemang', 'customerBranchID' => 7],
+            ['branchName' => 'Cabang Depok', 'customerBranchID' => 8],
+        ];
+    }
+
+    /**
+     * GET /sales-representative/list rows (all, no pagination).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function salesRepresentatives(): array
+    {
+        return [
+            ['flagActive' => 1, 'salesRepCode' => 'S-05', 'salesRepID' => 5, 'salesRepName' => 'Andi'],
+            ['flagActive' => 0, 'salesRepCode' => 'S-06', 'salesRepID' => 6, 'salesRepName' => 'Budi (resigned)'],
+            ['flagActive' => 1, 'salesRepCode' => '', 'salesRepID' => 9, 'salesRepName' => 'Citra'],
+        ];
+    }
+
+    /**
      * An "all rows, no pagination" response.
      *
      * @param  list<array<string, mixed>>  $rows

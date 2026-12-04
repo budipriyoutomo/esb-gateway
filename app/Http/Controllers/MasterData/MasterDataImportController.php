@@ -36,6 +36,8 @@ class MasterDataImportController extends Controller
             MasterDataImport::SimpleTransfers => 'simple-transfers.index',
             MasterDataImport::Disbursements => 'disbursements.index',
             MasterDataImport::SimpleManufacturing => 'simple-manufacturing.index',
+            MasterDataImport::SimpleSales => 'simple-sales.index',
+            MasterDataImport::Receipts => 'receipts.index',
         };
     }
 

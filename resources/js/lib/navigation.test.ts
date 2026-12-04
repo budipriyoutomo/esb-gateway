@@ -54,6 +54,49 @@ describe('mainNavigation', () => {
         ]);
     });
 
+    it('lists simple sales first under Sales', () => {
+        expect(
+            group(
+                visibleNavigation(mainNavigation, allowAll),
+                'Sales',
+            ).items.map((item) => item.title),
+        ).toEqual([
+            'Simple sales',
+            'Sales pushes',
+            'Closing recaps',
+            'Closing mappings',
+        ]);
+    });
+
+    it('lists cash received, receipts, intercash and disbursements under Finance', () => {
+        expect(
+            group(
+                visibleNavigation(mainNavigation, allowAll),
+                'Finance',
+            ).items.map((item) => item.title),
+        ).toEqual(['Cash received', 'Receipts', 'Intercash', 'Disbursements']);
+
+        const links = flattenNavigation(
+            visibleNavigation(mainNavigation, allowAll),
+        );
+
+        expect(links).toContainEqual({
+            title: 'Cash received',
+            group: 'Finance',
+            href: '/cash-received',
+        });
+        expect(links).toContainEqual({
+            title: 'Receipts',
+            group: 'Finance',
+            href: '/receipts',
+        });
+        expect(links).toContainEqual({
+            title: 'Intercash',
+            group: 'Finance',
+            href: '/intercash',
+        });
+    });
+
     it('lists the PR outstanding report under Purchase, after the requests', () => {
         const purchase = group(
             visibleNavigation(mainNavigation, allowAll),
@@ -142,6 +185,20 @@ describe('documentTargets', () => {
         expect(toUrl(disbursements!.href('DB202603200001'))).toBe(
             '/disbursements/DB202603200001',
         );
+
+        const receipts = documentTargets.find(
+            (target) => target.title === 'Receipts',
+        );
+        expect(toUrl(receipts!.href('RC202611010001'))).toBe(
+            '/receipts/RC202611010001',
+        );
+
+        const intercash = documentTargets.find(
+            (target) => target.title === 'Intercash',
+        );
+        expect(toUrl(intercash!.href('IC202611010001'))).toBe(
+            '/intercash/IC202611010001',
+        );
     });
 
     it('covers the documents that are opened by number', () => {
@@ -156,6 +213,9 @@ describe('documentTargets', () => {
             'Simple transfers',
             'Item journals',
             'Simple manufacturing',
+            'Simple sales',
+            'Receipts',
+            'Intercash',
             'Disbursements',
             'Memorial journals',
             'Proposed prices',

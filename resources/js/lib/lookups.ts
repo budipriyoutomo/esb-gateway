@@ -19,6 +19,9 @@ export type LookupKind =
     | 'product-details'
     | 'purposes'
     | 'bills-of-material'
+    | 'customers'
+    | 'customer-branches'
+    | 'sales-representatives'
     | 'menu-categories'
     | 'menu-category-details'
     | 'pos-menus';
@@ -37,6 +40,7 @@ export type LookupParams = {
     search?: string;
     page: number;
     branchId?: number | null;
+    customerId?: number | null;
 };
 
 const GENERIC_ERROR = 'Could not load the list. Try again.';
@@ -61,6 +65,10 @@ export async function fetchLookup(
 
     if (params.branchId !== undefined && params.branchId !== null) {
         query.branchId = params.branchId;
+    }
+
+    if (params.customerId !== undefined && params.customerId !== null) {
+        query.customerId = params.customerId;
     }
 
     const response = await fetch(lookupRoute.url(kind, { query }), {

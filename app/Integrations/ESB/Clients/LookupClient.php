@@ -59,6 +59,9 @@ class LookupClient implements LookupSource
      * @see https://developers.esb.co.id/esb-core/#/paths/product-detail-browse/get
      * @see https://developers.esb.co.id/esb-core/#/paths/purpose/get
      * @see https://developers.esb.co.id/esb-core/#/paths/product-bom/get
+     * @see https://developers.esb.co.id/esb-core/#/paths/customer/get
+     * @see https://developers.esb.co.id/esb-core/#/paths/customer-list-branch/get
+     * @see https://developers.esb.co.id/esb-core/#/paths/sales-representative-list/get
      * @see https://developers.esb.co.id/esb-oms/#api-Master_Menu_Category-get-menu-category
      * @see https://developers.esb.co.id/esb-oms/#api-Master_Menu-get-menu
      */
@@ -100,6 +103,19 @@ class LookupClient implements LookupSource
                 'bomName' => $this->searchOrNull($query->search),
                 'flagActive' => 1,
             ], $query),
+            LookupKind::Customers => $this->paged($kind, '/customer', [
+                'customerName' => $this->searchOrNull($query->search),
+                'flagActive' => 1,
+                'sort' => 'customerName',
+            ], $query),
+            // Callers check requiresCustomer(): the customer is given.
+            LookupKind::CustomerBranches => $this->whole($kind, '/customer/list/branch', [
+                'customerID' => (int) $query->customerId,
+                'flagActive' => 1,
+            ], $query),
+            // No status filter is documented for /sales-representative/list;
+            // the mapper drops inactive rows.
+            LookupKind::SalesRepresentatives => $this->whole($kind, '/sales-representative/list', [], $query),
             LookupKind::TransferProducts => $this->paged($kind, '/product/browse-transfer', [
                 'branchID' => $query->branchId,
                 'productName' => $this->searchOrNull($query->search),
