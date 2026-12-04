@@ -328,4 +328,43 @@ class EsbConnectionTest extends TestCase
         Http::assertSent(fn (Request $request): bool => $request->method() === 'GET'
             && str_contains($request->url(), 'limit=1'));
     }
+
+    #[Test]
+    public function the_fnb_backend_family_is_probed_with_a_read_the_gateway_already_uses(): void
+    {
+        Http::fake(['*' => Http::response([
+            'code' => 'EC03100000',
+            'message' => 'OK',
+            'status' => 'ok',
+            'result' => [],
+        ])]);
+
+        $this->actingAs($this->userWithRole(Role::IntegrationOperator))
+            ->post(route('esb-connections.test', ['family' => 'fnb_backend']))
+            ->assertSessionHas('probe.reachable', true);
+
+        // Master Menu Category is already read by the menu-category lookup, so
+        // the gateway credential is known to hold that privilege. The endpoint
+        // takes no limit; page 1 is the smallest read it offers.
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'GET'
+            && str_starts_with($request->url(), 'https://stg7.esb.co.id/api-fnb-backend-int/web/corev1/master/get-menu-category')
+            && str_contains($request->url(), 'page=1'));
+    }
+
+    #[Test]
+    public function only_families_with_a_documented_probe_offer_one(): void
+    {
+        $this->actingAs($this->userWithRole(Role::Viewer))
+            ->get(route('esb-connections.index'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('connections.0.family', 'core')
+                ->where('connections.0.probeAvailable', true)
+                ->where('connections.1.family', 'voucher')
+                ->where('connections.1.probeAvailable', false)
+                ->where('connections.2.family', 'fnb_backend')
+                ->where('connections.2.probeAvailable', true)
+                ->where('connections.3.family', 'pos')
+                ->where('connections.3.probeAvailable', false),
+            );
+    }
 }

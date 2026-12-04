@@ -48,6 +48,9 @@ use App\Http\Controllers\Pricelists\TempPricelistWriteController;
 use App\Http\Controllers\ProductCategories\ProductCategoryController;
 use App\Http\Controllers\ProductCategories\ProductCategoryFormController;
 use App\Http\Controllers\ProductCategories\ProductCategoryWriteController;
+use App\Http\Controllers\Production\SimpleManufacturingController;
+use App\Http\Controllers\Production\SimpleManufacturingFormController;
+use App\Http\Controllers\Production\SimpleManufacturingWriteController;
 use App\Http\Controllers\Products\ProductController;
 use App\Http\Controllers\Products\ProductFormController;
 use App\Http\Controllers\Products\ProductWriteController;
@@ -119,6 +122,7 @@ Route::middleware('auth')->group(function () {
         Route::get('disbursements/export', [ListExportController::class, 'disbursements'])->name('disbursements.export');
         Route::get('general-journals/export', [ListExportController::class, 'generalJournals'])->name('general-journals.export');
         Route::get('memorial-journals/export', [ListExportController::class, 'memorialJournals'])->name('memorial-journals.export');
+        Route::get('simple-manufacturing/export', [ListExportController::class, 'simpleManufacturing'])->name('simple-manufacturing.export');
         Route::get('general-ledger/export', [ListExportController::class, 'ledgerEntries'])->name('general-ledger.export');
         Route::get('general-ledger/summary/export', [ListExportController::class, 'ledgerSummary'])->name('general-ledger.summary.export');
         Route::get('pr-outstanding/export', [ListExportController::class, 'outstandingRequests'])->name('pr-outstanding.export');
@@ -553,6 +557,40 @@ Route::middleware('auth')->group(function () {
             ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
             ->middleware($manageMemorialJournals)
             ->name('memorial-journals.images.store');
+
+        // Simple manufacturing ([ESB-054]–[ESB-056]). Reading needs esb.invoke
+        // (on the form request for the list, the route for the detail);
+        // decisions need simple-manufacturing.approve (checked by the form
+        // request); everything else simple-manufacturing.manage. The
+        // controller requires a digit in the number (/assembly, /upload...
+        // share the upstream segment). The form routes come first: "create"
+        // would match the number pattern.
+        $manageSimpleManufacturing = ['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManageSimpleManufacturing->value];
+        Route::get('simple-manufacturing/create', [SimpleManufacturingFormController::class, 'create'])
+            ->middleware($manageSimpleManufacturing)
+            ->name('simple-manufacturing.create');
+        Route::post('simple-manufacturing', [SimpleManufacturingFormController::class, 'store'])
+            ->name('simple-manufacturing.store');
+        Route::get('simple-manufacturing', [SimpleManufacturingController::class, 'index'])
+            ->name('simple-manufacturing.index');
+        Route::get('simple-manufacturing/{number}', [SimpleManufacturingController::class, 'show'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->middleware('can:'.Permission::InvokeEsbOperations->value)
+            ->name('simple-manufacturing.show');
+        Route::get('simple-manufacturing/{number}/edit', [SimpleManufacturingFormController::class, 'edit'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->middleware($manageSimpleManufacturing)
+            ->name('simple-manufacturing.edit');
+        Route::put('simple-manufacturing/{number}', [SimpleManufacturingFormController::class, 'update'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->name('simple-manufacturing.update');
+        Route::post('simple-manufacturing/{number}/decisions', [SimpleManufacturingWriteController::class, 'decide'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->name('simple-manufacturing.decisions.store');
+        Route::delete('simple-manufacturing/{number}', [SimpleManufacturingWriteController::class, 'destroy'])
+            ->where('number', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+            ->middleware($manageSimpleManufacturing)
+            ->name('simple-manufacturing.destroy');
 
         // Master data spreadsheet imports ([ESB-032], S4). esb.invoke here;
         // the module's own manage permission is checked per kind by the

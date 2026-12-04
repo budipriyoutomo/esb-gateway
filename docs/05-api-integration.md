@@ -3148,6 +3148,194 @@ Decisions and open points:
   page per status at the largest page size), refused before any detail is read. The
   assembled report is cached 5 minutes per filter set.
 
+### [ESB-054] Simple Manufacturing, S1 (list, detail, stock check)
+
+```
+Purpose:         Read the ERP's simple manufacturing entries -- a one-step assembly
+                 (materials -> one product) or disassembly (one product -> results)
+                 against a bill of material (TODO-modules.md §6A.1, S1).
+Family:          Core
+Method / Path:   GET /production/simple-manufacturing
+                 GET /production/simple-manufacturing/{simpleManufacturingNum}
+                 GET /production/simple-manufacturing/stock-check/{simpleManufacturingNum}
+Query (list):    simpleManufacturingNum, dateFrom, dateTo (YYYY-MM-DD), branchID,
+                 bomTypeID (1 Assembly, 2 Disassembly), bomName, statusID (1 New,
+                 2 Rejected, 3 Authorized), page, limit. manufacturingQty and sort are
+                 not offered.
+Response:        list {count, data[{simpleManufacturingNum, simpleManufacturingDate,
+                 bomID, bomCode, bomName, bomTypeID, bomTypeName, branchID, branchName,
+                 manufacturingQty, statusID, statusName}], ...paging}
+                 detail {the list fields, additionalInfo, productCode, productName,
+                 uomName, originLocationID/Name, destinationLocationID/Name,
+                 created* / edited* / authorized* (+ creatorFullName, editorFullName,
+                 authorizerFullName),
+                 simpleManufacturingMaterials[{ID, productDetailID, productID,
+                 productCode, productName, uomID, uomName, formulaQty, qty, stockQty,
+                 systemQty, hpp, printGroup, subtitutionManufacturing[...]}],
+                 simpleManufacturingResults[{ID, productDetailID, productCode,
+                 productName, uomID, uomName, formulaQty, qty, manufacturingQty,
+                 actualTotalQty, convertionQty, weightFactor, hpp, expiredDate}]}
+                 stock check {isStockHasBeenUsed}
+Errors:          EC03100004 -> 404 (detail); a failed stock check leaves the warning out
+Retry Policy:    reads -- the GET policy
+Laravel:         Integrations\Contracts\SimpleManufacturingSource; ESB\Clients\
+                 SimpleManufacturingClient; ESB\Mappers\SimpleManufacturingMapper;
+                 Domain\Canonical\{SimpleManufacturing, SimpleManufacturingSummary,
+                 SimpleManufacturingPage, SimpleManufacturingQuery, SimpleManufacturingItem};
+                 Http\Controllers\Production\SimpleManufacturingController
+Routes:          GET /simple-manufacturing, GET /simple-manufacturing/{number},
+                 GET /simple-manufacturing/export (CSV, ADR-031: the list's filters,
+                 read page by page by the gateway)
+Permissions:     esb.invoke
+Tests:           tests/Unit/Integrations/ESB/SimpleManufacturingMapperTest.php,
+                 tests/Feature/Production/SimpleManufacturingTest.php,
+                 pages/simple-manufacturing/*.test.tsx
+```
+
+Decisions and open points:
+
+- **A number must contain a digit**: `/assembly`, `/assembly-actual`, `/disassembly`,
+  `/disassembly-actual`, `/stock-check` and `/upload` share the detail's segment.
+- **Number shape (`[!]`)**: the vendor's example is `SM202212310001 - 4` (with spaces).
+  The gateway accepts the same shape as every other document (`[A-Za-z0-9_-]`, 64
+  characters). If real numbers carry `" - n"`, the route pattern must widen. Asked of
+  the ESB team.
+- HPP, stock and formula quantities are the ERP's figures, shown as sent; the gateway
+  computes nothing.
+- **Branch filter**: `branchID` is sent as the vendor documents. The list rows carry the
+  branch name, so the page names the chosen branch from a row (otherwise "Branch #id").
+- **CSV export** (ADR-031): Number, Date, Type, BOM code, Bill of material, Branch, Qty,
+  Status -- with the same filters as the list, audited as `list.exported`.
+- The stock check is read with the detail (as for simple transfers, [ESB-033]); when it
+  fails the page simply shows no warning.
+
+### [ESB-055] Simple Manufacturing, S2 (authorize, reject, delete)
+
+```
+Purpose:         Change a simple manufacturing entry's state (TODO-modules.md §6A.1, S2).
+Family:          Core
+Method / Path:   PATCH  /production/simple-manufacturing/{simpleManufacturingNum}/authorize  (no body)
+                 PATCH  /production/simple-manufacturing/{simpleManufacturingNum}/reject     (no body)
+                 DELETE /production/simple-manufacturing/{simpleManufacturingNum}
+Response:        result null; ignored
+Statuses:        authorize: "only a new entry can be authorized, and the origin location
+                 stock must be sufficient"; reject -> Rejected; delete: "when the entry is
+                 authorized, its stock must not have been used"
+Errors:          400 with errors[] -> the ERP's message in the toast; EC03100004 -> 404
+Retry Policy:    writes -- exactly one attempt, never retried
+Idempotency:     none documented; an unknown outcome is audited as
+                 simple-manufacturing.write-unconfirmed and the person re-reads the entry
+Laravel:         App\Actions\SimpleManufacturing\{SimpleManufacturings,
+                 DecideSimpleManufacturing, DeleteSimpleManufacturing} on DocumentWrites;
+                 Http\Controllers\Production\SimpleManufacturingWriteController;
+                 Http\Requests\Production\DecideSimpleManufacturingRequest
+Routes:          POST /simple-manufacturing/{number}/decisions,
+                 DELETE /simple-manufacturing/{number}
+Permissions:     esb.invoke + simple-manufacturing.approve (decisions) /
+                 simple-manufacturing.manage (delete) -- Super Admin only (docs/06)
+Audit:           simple-manufacturing.authorized / .rejected / .deleted;
+                 simple-manufacturing.write-unconfirmed (operation, correlation id)
+Tests:           tests/Feature/Production/SimpleManufacturingWriteTest.php
+```
+
+Decisions and open points:
+
+- **The vendor's reject takes no reason**; none is sent, and the page does not ask.
+- **What is offered follows the documented statuses**: decisions on New only; delete
+  on New and Authorized (the ERP refuses an authorized one whose stock was used, and the
+  page warns when the stock check says so).
+
+### [ESB-056] Simple Manufacturing, S3 (create, update -- standard and actual costing)
+
+```
+Purpose:         Create or replace a simple manufacturing entry (TODO-modules.md §6A.1, S3).
+Family:          Core
+Method / Path:   POST /production/simple-manufacturing/{assembly|disassembly}[-actual]
+                 PUT  /production/simple-manufacturing/{assembly|disassembly}[-actual]/{num}
+Variant:         "Available only when the material usage setting is [not] Actual Costing":
+                 only one costing variant works per ERP company. The form carries
+                 `costing` (standard | actual), defaulting to
+                 config('esb.simple_manufacturing.costing'); the ERP refuses the wrong one.
+Create body:     {branchID, originLocationID, destinationLocationID,
+                 simpleManufacturingDate, simpleManufacturingDetails[ONE detail]}
+                 standard assembly    {bomID, productDetailID, qty, expiredDate?, additionalInfo?}
+                 actual assembly      {bomID, productDetailID, manufacturingQty, resultQty,
+                                       expiredDate?, notes?, simpleManufacturingMaterials
+                                       [{productDetailID, totalQty?}] (min 1)}
+                 standard disassembly {bomID, productionOrderQty, notes?,
+                                       simpleManufacturingResults[{productDetailID,
+                                       expiredDate?}] (min 1)}
+                 actual disassembly   {... results[{productDetailID, expiredDate?,
+                                       totalQty?, weightFactor}]}
+Update body:     {simpleManufacturingNum, branchID, originLocationID,
+                 destinationLocationID, simpleManufacturingDate, bomID, manufacturingQty,
+                 additionalInfo?} +
+                 standard assembly    simpleManufacturingResults[{ID?, productDetailID,
+                                       expiredDate?}] (min 1)
+                 actual assembly      simpleManufacturingMaterials[{ID?, productDetailID,
+                                       totalQty?}] (min 1) + simpleManufacturingResults
+                                       [{ID?, productDetailID, resultQty, expiredDate?}]
+                 standard disassembly simpleManufacturingResults[{productDetailID,
+                                       expiredDate?}] (min 1)
+                 actual disassembly   simpleManufacturingResults[{ID?, productDetailID,
+                                       expiredDate?, totalQty?, weightFactor}] (min 1)
+Response:        create {simpleManufacturingNum}; update result null
+Errors:          400 with errors[] -> per-field on the form (ADR-021); EC03100004 -> 404
+Retry Policy:    writes -- exactly one attempt, never retried
+Laravel:         Actions\SimpleManufacturing\SimpleManufacturingForms (GuardedEsbWrite);
+                 Domain\Canonical\{SimpleManufacturingDraft, SimpleManufacturingDraftItem,
+                 SimpleManufacturingType, SimpleManufacturingCosting};
+                 Http\Controllers\Production\SimpleManufacturingFormController;
+                 Http\Requests\Production\SaveSimpleManufacturingRequest
+Routes:          GET /simple-manufacturing/create, POST /simple-manufacturing,
+                 GET /simple-manufacturing/{number}/edit, PUT /simple-manufacturing/{number}
+Permissions:     esb.invoke + simple-manufacturing.manage
+Audit:           simple-manufacturing.created / .updated (type, costing, BOM, counts --
+                 never quantities); .write-unconfirmed
+Tests:           tests/Feature/Production/SimpleManufacturingFormTest.php,
+                 pages/simple-manufacturing/form.test.tsx
+```
+
+Decisions and open points:
+
+- **One entry per create.** The create takes `simpleManufacturingDetails[]` (one per
+  BOM) but answers one number, while the detail and the update hold one BOM. The gateway
+  sends exactly one detail, so the number it gets back is the entry it made.
+- **The type is fixed once created**: an edit uses the entry's own type
+  (`bomTypeID`), never the browser's.
+- **Costing is the person's choice, defaulted by config** (user decision 2026-12-04:
+  "build both"). The detail does not say which variant made an entry; the ERP refuses
+  the variant its setting does not allow, and the message is shown.
+- **Assembly result**: one product (its product detail = product + unit). In the
+  standard variant `qty` is the manufacturing quantity; in the actual variant
+  `manufacturingQty` and `resultQty` are separate.
+- **`additionalInfo` (create, standard assembly) / `notes` (create, other variants) /
+  `additionalInfo` (update)** all carry the form's single Notes field.
+- A row id (`ID`) is sent back for rows read from the ERP, where the vendor accepts one.
+  Results of a standard disassembly take no id (the vendor's update schema has none).
+- Quantity rules from the vendor: every quantity > 0; `totalQty` >= 0; `weightFactor`
+  > 0; product details unique within a list. BOM validity, stock and the location's
+  branch are the ERP's to judge.
+
+### [ESB-057] Simple Manufacturing, S4 (Excel upload)
+
+```
+Purpose:         Queue an Excel file of simple manufacturing rows (TODO-modules.md §6A.1, S4).
+Family:          Core
+Method / Path:   POST /production/simple-manufacturing/upload  (multipart, field "file")
+Response:        result null; the rows are imported asynchronously
+Laravel:         the shared import screen: Domain\Canonical\MasterDataImport::
+                 SimpleManufacturing ("simple-manufacturing"), MasterDataImportClient
+Routes:          GET / POST /imports/simple-manufacturing
+Permissions:     esb.invoke + simple-manufacturing.manage
+Tests:           tests/Feature/MasterData/MasterDataImportTest.php (kind added)
+```
+
+Decisions and open points:
+
+- .xlsx and .xls, as the vendor documents. The template's headers are the vendor's
+  (`[!]` no template download endpoint is documented).
+
 ## Integration Principles
 
 - Laravel is the only component that communicates with the ESB (ADR-006).

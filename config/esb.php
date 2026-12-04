@@ -192,9 +192,14 @@ return [
 
     'probes' => [
         'core' => ['path' => '/product/list', 'query' => ['limit' => 1]],
-        // TBD -- no documented read confirmed as safe and cheap for these.
+        // OMS Master Menu Category: already read by the menu-category lookup,
+        // so the gateway credential is known to hold the privilege. It takes
+        // no limit; page 1 is the smallest read it offers.
+        'fnb_backend' => ['path' => '/corev1/master/get-menu-category', 'query' => ['page' => 1]],
+        // No documented operations on this host since 2026-09-30.
         'voucher' => null,
-        'fnb_backend' => null,
+        // Only POST reads are documented here, and a probe is a GET. TBD with
+        // the ESB team.
         'pos' => null,
     ],
 
@@ -203,6 +208,23 @@ return [
         'voucher' => env('ESB_BASE_URL_VOUCHER'),
         'fnb_backend' => env('ESB_BASE_URL_FNB_BACKEND'),
         'pos' => env('ESB_BASE_URL_POS'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Simple manufacturing costing variant ([ESB-056])
+    |--------------------------------------------------------------------------
+    |
+    | The ERP accepts either the standard or the actual-costing create /
+    | update of a simple manufacturing entry, depending on the company's
+    | "material usage" setting. This is only the form's default: the person
+    | can pick the other variant, and the ERP refuses the one it does not
+    | allow. "standard" or "actual"; anything else is taken as "standard".
+    |
+    */
+
+    'simple_manufacturing' => [
+        'costing' => env('ESB_SIMPLE_MANUFACTURING_COSTING', 'standard'),
     ],
 
 ];

@@ -319,6 +319,13 @@ diagnosing it to check firewalls instead of ESB user permissions.
 - Probe coverage is partial and honest about it.
 - The Core probe requires the gateway credential to hold product-read access on the ESB.
   A probe failure there means one of two things, and the reported outcome says which.
+- 2026-11-24: FnB backend probes with `GET /corev1/master/get-menu-category?page=1`
+  (OMS Master Menu Category). The menu-category lookup already reads it, so the
+  credential is known to hold the privilege; the endpoint takes no `limit`, so page 1
+  is its smallest read. Voucher stays `null` (no documented operations on that host
+  since 2026-09-30). POS stays `null`: only `POST` reads are documented there, a probe
+  is a `GET`, and no adapter has yet confirmed the credential works on that host —
+  allowing a `POST` probe would need its own decision.
 
 
 ---

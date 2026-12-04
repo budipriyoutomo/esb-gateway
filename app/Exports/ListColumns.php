@@ -13,6 +13,7 @@ use App\Domain\Canonical\PricelistEntry;
 use App\Domain\Canonical\Product;
 use App\Domain\Canonical\ProductCategorySummary;
 use App\Domain\Canonical\ProductSubCategorySummary;
+use App\Domain\Canonical\SimpleManufacturingSummary;
 use App\Domain\Canonical\SupplierSummary;
 use App\Domain\Canonical\UnitOfMeasureSummary;
 use Closure;
@@ -163,6 +164,21 @@ final class ListColumns
             'Status' => fn (MemorialJournalSummary $j) => $j->statusName,
             'Created by' => fn (MemorialJournalSummary $j) => $j->createdBy,
             'Notes' => fn (MemorialJournalSummary $j) => $j->notes,
+        ];
+    }
+
+    /** @return array<string, Closure(SimpleManufacturingSummary): (string|int|float|bool|null)> */
+    public static function simpleManufacturing(): array
+    {
+        return [
+            'Number' => fn (SimpleManufacturingSummary $e) => $e->number,
+            'Date' => fn (SimpleManufacturingSummary $e) => $e->date,
+            'Type' => fn (SimpleManufacturingSummary $e) => $e->typeName,
+            'BOM code' => fn (SimpleManufacturingSummary $e) => $e->bomCode,
+            'Bill of material' => fn (SimpleManufacturingSummary $e) => $e->bomName,
+            'Branch' => fn (SimpleManufacturingSummary $e) => $e->branchName,
+            'Qty' => fn (SimpleManufacturingSummary $e) => $e->qty,
+            'Status' => fn (SimpleManufacturingSummary $e) => $e->statusName,
         ];
     }
 

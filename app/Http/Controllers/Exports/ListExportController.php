@@ -19,6 +19,7 @@ use App\Http\Requests\CoaAccounts\ListCoaAccountsRequest;
 use App\Http\Requests\Disbursements\ListDisbursementsRequest;
 use App\Http\Requests\Pricelists\ListPricelistsRequest;
 use App\Http\Requests\ProductCategories\ListProductCategoriesRequest;
+use App\Http\Requests\Production\ListSimpleManufacturingRequest;
 use App\Http\Requests\Products\ListProductsRequest;
 use App\Http\Requests\ProductSubCategories\ListProductSubCategoriesRequest;
 use App\Http\Requests\PurchaseRequests\ListOutstandingRequestsRequest;
@@ -33,6 +34,7 @@ use App\Integrations\Contracts\PricelistSource;
 use App\Integrations\Contracts\ProductCategorySource;
 use App\Integrations\Contracts\ProductSource;
 use App\Integrations\Contracts\ProductSubCategorySource;
+use App\Integrations\Contracts\SimpleManufacturingSource;
 use App\Integrations\Contracts\SupplierSource;
 use App\Integrations\Contracts\UnitOfMeasureSource;
 use App\Models\AuditLog;
@@ -141,6 +143,15 @@ class ListExportController extends Controller
             $result = $journals->listJournals(PagedQuery::at($request->toQuery(), $page));
 
             return [$result->journals, $result->pagination];
+        });
+    }
+
+    public function simpleManufacturing(ListSimpleManufacturingRequest $request, SimpleManufacturingSource $entries): Response|RedirectResponse
+    {
+        return $this->export('simple-manufacturing', 'simple-manufacturing.index', $request->validatedFilters(), ListColumns::simpleManufacturing(), function (int $page) use ($request, $entries): array {
+            $result = $entries->listEntries(PagedQuery::at($request->toQuery(), $page));
+
+            return [$result->entries, $result->pagination];
         });
     }
 

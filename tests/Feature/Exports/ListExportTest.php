@@ -21,6 +21,7 @@ use Tests\Fixtures\CoreDisbursement;
 use Tests\Fixtures\CorePricelist;
 use Tests\Fixtures\CoreProductCategory;
 use Tests\Fixtures\CoreProductSubCategory;
+use Tests\Fixtures\CoreSimpleManufacturing;
 use Tests\Fixtures\CoreSupplier;
 use Tests\Fixtures\CoreUnitOfMeasure;
 use Tests\TestCase;
@@ -236,6 +237,7 @@ class ListExportTest extends TestCase
             'disbursements' => ['disbursements.export', [], fn () => CoreDisbursement::listResponse([CoreDisbursement::row()]), 'Number,Date,Branch,Supplier,Payment,Reference,Grand total,Due date,Overdue,Status,Notes'],
             'general journals' => ['general-journals.export', [], fn () => CoreAccounting::journalList([CoreAccounting::journalRow()]), 'Journal ID,Date,Transaction type,Reference,Notes'],
             'memorial journals' => ['memorial-journals.export', [], fn () => CoreAccounting::mjList([CoreAccounting::mjRow()]), 'Number,Date,Status,Created by,Notes'],
+            'simple manufacturing' => ['simple-manufacturing.export', [], fn () => CoreSimpleManufacturing::list([CoreSimpleManufacturing::row()]), 'Number,Date,Type,BOM code,Bill of material,Branch,Qty,Status'],
             'ledger summary' => ['general-ledger.summary.export', ['dateFrom' => '2026-03-01', 'dateTo' => '2026-03-31'], fn () => CoreAccounting::summary([CoreAccounting::summaryRow()]), 'Date,Branch code,Branch,Account no.,Account,Debit,Credit'],
         ];
     }

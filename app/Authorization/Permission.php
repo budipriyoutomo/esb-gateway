@@ -225,6 +225,20 @@ enum Permission: string
     case ManageMemorialJournals = 'memorial-journals.manage';
 
     /**
+     * Permission to authorize or reject a simple manufacturing entry in the
+     * ERP (TODO-modules.md §7.1, S2). Authorizing moves stock, so it is kept
+     * apart from esb.invoke and from managing. No role holds it yet; only
+     * Super Admin can use it (docs/06).
+     */
+    case ApproveSimpleManufacturing = 'simple-manufacturing.approve';
+
+    /**
+     * Permission to create, edit and delete simple manufacturing entries and
+     * import them (S2-S4). No role holds it yet (docs/06).
+     */
+    case ManageSimpleManufacturing = 'simple-manufacturing.manage';
+
+    /**
      * Permission to create and edit POS menu categories in the ERP
      * (TODO-modules.md §6.1, S3). No role holds it yet (docs/06).
      */

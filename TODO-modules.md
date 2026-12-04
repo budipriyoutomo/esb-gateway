@@ -103,6 +103,7 @@ memberi usulan pesan commit.
 | P30 | ADR-032: kontrak revisi 3 versi sync-api (`sales` per `visitPurposeName` + `payments` di dalamnya, `prices[].visitPurposeName`, rekap kosong), Push Sales satu transaksi per tujuan kunjungan (slot `salesNum` tetap), mapping payment method → COA/MDR, rekap kosong menghapus IJ lama | `[x]` siap commit (Push Sales tanpa payment diasumsikan ditolak → sales menunggu `payments` `[!]`; daftar resmi `visitPurposeName` dan field `OtherIncome` menunggu jawaban `[!]`; penjualan tujuan kunjungan yang hilang dari revisi tidak bisa dihapus lewat Push Sales, hanya diberi peringatan `[!]`) |
 | P31 | §2.11 Branch S1 `[ESB-051]` (list + detail ESB Core) + §2.12 Visit Purpose master lokal `[ESB-052]` (CRUD + audit, nama dari recap yang belum terdaftar) | `[x]` siap commit (paging vendor `/branch/list`, `flagActive=0`, list ESB visit purpose `[!]`) |
 | P32 | Laporan PR Outstanding `[ESB-053]`, ADR-034: item PR belum di-PO (request monitoring), PO terbuka belum / sebagian diterima, diterima tidak sesuai permintaan; umur & overdue; export CSV | `[x]` siap commit (arti `sumQty` = sisa belum di-PO, `requestProcessID` 1/2/3, status PO terbuka 3/4 — diamati di staging, konfirmasi ESB `[!]`) |
+| P33 | Production: Simple Manufacturing S1–S4 `[ESB-054]`–`[ESB-057]` (list/detail/stock-check + filter branch + export CSV, authorize/reject/delete, create/update standard **dan** actual costing × assembly/disassembly, import Excel) | `[x]` siap commit (bentuk nomor `SM… - n`, create multi-BOM, BOM type list vs SM `[!]`) |
 
 Item `[!]` (butuh jawaban ESB/bisnis) dilewati dalam phase-nya dan tidak memblokir
 commit phase tersebut.
@@ -632,6 +633,30 @@ CSV export per ADR-031. Purchase order lines now carry fullyReceived;
 PurchaseOrderQuery takes statusId and a PR number.
 ```
 
+Usulan pesan commit P33:
+
+```
+feat: simple manufacturing (production)
+
+[ESB-054]-[ESB-057]. A Production menu with ESB Core simple
+manufacturing entries: one-step assemblies and disassemblies against a
+bill of material.
+
+- S1: list (number, date, branch, type, BOM name, status) with a CSV
+  export (ADR-031) and detail with materials, results and the stock
+  check;
+- S2: authorize / reject (the vendor takes no reason) / delete, on
+  DocumentWrites: one attempt, one lock per entry, audited;
+- S3: create / update in both costing variants the vendor documents
+  (standard and actual costing, assembly and disassembly). Only one works
+  per ERP company; the form picks it, defaulting to
+  ESB_SIMPLE_MANUFACTURING_COSTING. One detail per create; an edit keeps
+  the entry's type;
+- S4: Excel upload through the shared import screen.
+
+Permissions simple-manufacturing.approve / .manage (Super Admin only).
+```
+
 ---
 
 ## 1. Fondasi sebelum batch modul (kerjakan PERTAMA)
@@ -1030,6 +1055,33 @@ Master Menu (token FnB, parsing `EC0110`).
 
 ---
 
+## 6A. Kelompok Production
+
+### 6A.1 Simple Manufacturing (`/simple-manufacturing`)
+
+- [x] S1 (2026-12-04, `[ESB-054]`, P33): list (nomor, tanggal, tipe, BOM, branch, qty, status;
+      filter nomor / tipe / nama BOM / status / tanggal) + detail (lokasi asal/tujuan,
+      material, hasil, HPP) + stock-check (peringatan bila stok hasil sudah dipakai).
+- [x] Filter branch (picker) + export CSV dari gateway (2026-12-04, ADR-031, P33).
+- [x] S2 (2026-12-04, `[ESB-055]`): authorize / reject (tanpa alasan — vendor tidak menerima)
+      / delete; keputusan hanya saat New, delete saat New / Authorized.
+- [x] S3 (2026-12-04, `[ESB-056]`): create / update **standard dan actual costing**
+      (keputusan user 2026-12-04: "buat keduanya") × assembly / disassembly. Default dari
+      `ESB_SIMPLE_MANUFACTURING_COSTING`; ERP menolak varian yang tidak diizinkan setting-nya.
+      Satu detail per create; tipe entri tidak bisa diubah saat edit. Picker branch, lokasi,
+      BOM, product detail.
+- [x] S4 (2026-12-04, `[ESB-057]`): import Excel lewat layar import bersama (di-queue ERP).
+- [!] Nomor dokumen: contoh vendor `SM202212310001 - 4` (ada spasi); gateway menerima
+      `[A-Za-z0-9_-]` seperti dokumen lain. Bila nomor asli memakai `" - n"`, pola route
+      harus dilebarkan.
+- [!] Create multi-BOM (`simpleManufacturingDetails[]` > 1) menghasilkan satu atau banyak
+      dokumen? Gateway selalu mengirim satu.
+- [!] `bomTypeID` di list BOM (contoh `3`) vs simple manufacturing (1/2): picker BOM tidak
+      difilter per tipe; ERP yang menolak BOM yang tidak cocok.
+- [!] Template Excel upload: tidak ada endpoint download template yang terdokumentasi.
+
+---
+
 ## 7. Modernisasi UI — modern, minimalis, user friendly
 
 Dikerjakan bertahap. UI-1 dan UI-2 **sebelum** modul baru; UI-3 dst. paralel.
@@ -1231,4 +1283,6 @@ nilai read-only cepat terlihat dan kontrak ESB tervalidasi lebih awal.
 - [x] Bisnis: pemisahan tugas — **pembuat boleh mengotorisasi** (2026-10-22).
 - [x] Bisnis: Notes — **tidak dibutuhkan** (2026-10-22).
 - [x] Bisnis: warna brand — **tetap netral** (2026-10-22).
+- [ ] ESB: simple manufacturing — bentuk nomor (`SM… - n`?), create dengan beberapa BOM
+      menghasilkan berapa dokumen, arti `bomTypeID` BOM vs simple manufacturing.
 - [ ] ESB: semua pertanyaan di atas dikirim lewat `docs/esb/open-questions.md`.

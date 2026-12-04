@@ -35,6 +35,7 @@ class MasterDataImportController extends Controller
             MasterDataImport::CoaAccounts => 'coa-accounts.index',
             MasterDataImport::SimpleTransfers => 'simple-transfers.index',
             MasterDataImport::Disbursements => 'disbursements.index',
+            MasterDataImport::SimpleManufacturing => 'simple-manufacturing.index',
         };
     }
 

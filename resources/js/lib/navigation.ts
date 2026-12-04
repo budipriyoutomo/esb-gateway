@@ -21,6 +21,7 @@ import {
     Tags,
     Truck,
     Factory,
+    Combine,
     Landmark,
     BadgeDollarSign,
     BadgePercent,
@@ -115,6 +116,10 @@ import {
     index as memorialJournalsIndex,
     show as memorialJournalShow,
 } from '@/routes/memorial-journals';
+import {
+    index as simpleManufacturingIndex,
+    show as simpleManufacturingShow,
+} from '@/routes/simple-manufacturing';
 import { index as supplierCategoriesIndex } from '@/routes/supplier-categories';
 import { index as suppliersIndex } from '@/routes/suppliers';
 import { index as unitsIndex } from '@/routes/units';
@@ -298,6 +303,18 @@ export const mainNavigation: GatedNavEntry[] = [
                 title: 'Item journals',
                 href: itemJournalsIndex(),
                 icon: NotebookPen,
+                permission: 'esb.invoke',
+            },
+        ],
+    },
+    {
+        title: 'Production',
+        icon: Factory,
+        items: [
+            {
+                title: 'Simple manufacturing',
+                href: simpleManufacturingIndex(),
+                icon: Combine,
                 permission: 'esb.invoke',
             },
         ],
@@ -514,6 +531,11 @@ export const documentTargets: DocumentTarget[] = [
         title: 'Item journals',
         permission: 'esb.invoke',
         href: (number) => itemJournalShow.url(number),
+    },
+    {
+        title: 'Simple manufacturing',
+        permission: 'esb.invoke',
+        href: (number) => simpleManufacturingShow.url(number),
     },
     {
         title: 'Disbursements',

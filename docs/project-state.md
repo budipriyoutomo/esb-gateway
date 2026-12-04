@@ -2553,3 +2553,58 @@ against **our own contract revision 3 proposal** (TBD, not yet confirmed by sync
   old entries are never read. The unit test's cache now serializes like the real stores.
 - Environment note: Vitest must run from `D:\...` (upper-case drive); from `d:\...` it
   loads modules twice and every suite fails with "failed to find the current suite".
+
+## Update 2026-12-04 — P33: Production → Simple Manufacturing (`[ESB-054]`–`[ESB-057]`)
+
+**Selesai**
+- New menu group **Production** → "Simple manufacturing" (`/simple-manufacturing`), ESB
+  Core `/production/simple-manufacturing`, standalone module on the Memorial Journal
+  pattern:
+  - S1: `SimpleManufacturingSource` / `SimpleManufacturingClient` /
+    `SimpleManufacturingMapper`, canonical `SimpleManufacturing{,Summary,Item,Page,Query}`,
+    `Production\SimpleManufacturingController`, `ListSimpleManufacturingRequest`; detail
+    reads the stock check (failure → no warning).
+  - S2: `Actions\SimpleManufacturing\{SimpleManufacturings, DecideSimpleManufacturing,
+    DeleteSimpleManufacturing}` on `DocumentWrites` (lock `simple-manufacturing-write:{num}`),
+    `SimpleManufacturingWriteController`, `DecideSimpleManufacturingRequest` (no reason:
+    the vendor's reject takes none).
+  - S3: `SimpleManufacturingForms` (GuardedEsbWrite), `SaveSimpleManufacturingRequest`,
+    `SimpleManufacturingFormController`, `SimpleManufacturingDraft{,Item}`,
+    `SimpleManufacturingType` (1/2), `SimpleManufacturingCosting` (standard/actual). All
+    four vendor variants (standard / actual × assembly / disassembly), user decision
+    2026-12-04 "build both"; form default from `config('esb.simple_manufacturing.costing')`
+    (`ESB_SIMPLE_MANUFACTURING_COSTING`, default `standard`).
+  - S4: `MasterDataImport::SimpleManufacturing` → `POST /production/simple-manufacturing/upload`
+    on the shared import screen.
+- Permissions `simple-manufacturing.approve` / `.manage` (Super Admin only), audit actions
+  `simple-manufacturing.{authorized,rejected,deleted,created,updated,write-unconfirmed}`.
+- Pages `resources/js/pages/simple-manufacturing/{index,show,form}.tsx` + tests, types
+  `resources/js/types/production.ts`, nav group + command-palette target.
+- Docs: `[ESB-054]`–`[ESB-057]` in `docs/05-api-integration.md`, `TODO-modules.md` §6A.1 +
+  P33 row + commit message, `docs/esb/open-questions.md` §7.
+
+**Tersisa**
+- ESB answers to `docs/esb/open-questions.md` §7.
+- Not built: dashboard pending-approval tile.
+- Added later the same day: list branch filter (branch picker; chip named from a row)
+  and CSV export `GET /simple-manufacturing/export` (`ListExportController::simpleManufacturing`,
+  `ListColumns::simpleManufacturing`).
+
+**Known issues**
+- None found. Not tried against staging: which costing variant the company accepts is
+  unknown; the ERP refuses the wrong one with its own message.
+
+**Assumptions / TBD**
+- Number shape `[A-Za-z0-9_-]` (vendor example `SM202212310001 - 4`) —
+  `SimpleManufacturingController::NUMBER` and the routes.
+- One detail per create — `SimpleManufacturingClient::createEntry`.
+- Notes go to `additionalInfo` (standard assembly create, every update) / `notes` (other
+  creates) — `SimpleManufacturingClient::createDetail`.
+- BOM picker not filtered by type (BOM `bomTypeID` meaning differs) — ERP judges.
+
+**Checks dijalankan**
+- TDD: mapper, feature (S1/S2/S3/import) and page tests shown red first, then green.
+- `php artisan test`: 1912 tests, 1886 passed, 26 skipped, 0 failures. Pint pass, PHPStan 0
+  errors.
+- `vp test` 76 files / 441 tests pass; `tsc --noEmit` pass; `vp check` pass;
+  `npm run build` pass.

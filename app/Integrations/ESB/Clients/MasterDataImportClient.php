@@ -41,6 +41,7 @@ class MasterDataImportClient implements MasterDataImportSource
      * @see https://developers.esb.co.id/esb-core/#/paths/accounting-coa-upload/post
      * @see https://developers.esb.co.id/esb-core/#/paths/simple-transfer-import/post
      * @see https://developers.esb.co.id/esb-core/#/paths/finance-disbursement-import/post
+     * @see https://developers.esb.co.id/esb-core/#/paths/production-simple-manufacturing-upload/post
      */
     public function import(MasterDataImport $kind, string $contents, string $filename): array
     {
@@ -56,6 +57,7 @@ class MasterDataImportClient implements MasterDataImportSource
             MasterDataImport::CoaAccounts => ['POST', '/accounting/coa/upload'],
             MasterDataImport::SimpleTransfers => ['POST', '/simple-transfer/import'],
             MasterDataImport::Disbursements => ['POST', '/finance/disbursement/import'],
+            MasterDataImport::SimpleManufacturing => ['POST', '/production/simple-manufacturing/upload'],
         };
 
         $envelope = $this->client->upload(

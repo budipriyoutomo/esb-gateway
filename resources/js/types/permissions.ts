@@ -46,6 +46,8 @@ export type Permission =
     | 'disbursements.manage'
     | 'memorial-journals.approve'
     | 'memorial-journals.manage'
+    | 'simple-manufacturing.approve'
+    | 'simple-manufacturing.manage'
     | 'menu-categories.manage'
     | 'promotions.manage'
     | 'sales-pushes.view'

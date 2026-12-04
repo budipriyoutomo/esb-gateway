@@ -377,6 +377,33 @@ enum AuditAction: string
     case MemorialJournalWriteUnconfirmed = 'memorial-journal.write-unconfirmed';
 
     /**
+     * A simple manufacturing entry was authorized, rejected or deleted
+     * through the gateway ([ESB-055]). The ERP records the shared service
+     * credential, so this row is the record of the person.
+     */
+    case SimpleManufacturingAuthorized = 'simple-manufacturing.authorized';
+
+    case SimpleManufacturingRejected = 'simple-manufacturing.rejected';
+
+    case SimpleManufacturingDeleted = 'simple-manufacturing.deleted';
+
+    /**
+     * A simple manufacturing entry was created or replaced through the
+     * gateway ([ESB-056]). The metadata carries the number (when the ERP gave
+     * one), the type, the costing variant, the BOM and how many rows --
+     * never the quantities.
+     */
+    case SimpleManufacturingCreated = 'simple-manufacturing.created';
+
+    case SimpleManufacturingUpdated = 'simple-manufacturing.updated';
+
+    /**
+     * A simple manufacturing write the ERP did not confirm either way, with
+     * its correlation id.
+     */
+    case SimpleManufacturingWriteUnconfirmed = 'simple-manufacturing.write-unconfirmed';
+
+    /**
      * A POS menu category was created or replaced through the gateway
      * ([ESB-048]); the metadata carries its id (when the ERP gave one) and
      * name.

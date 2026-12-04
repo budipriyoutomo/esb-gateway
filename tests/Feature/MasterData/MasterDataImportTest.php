@@ -63,6 +63,8 @@ class MasterDataImportTest extends TestCase
         yield 'simple transfers' => ['simple-transfers', 'POST', '/simple-transfer/import', 'simple-transfers.manage', 'simple-transfers.index'];
         // Queued as well ([ESB-040]).
         yield 'disbursements' => ['disbursements', 'POST', '/finance/disbursement/import', 'disbursements.manage', 'disbursements.index'];
+        // Queued as well ([ESB-057]).
+        yield 'simple manufacturing' => ['simple-manufacturing', 'POST', '/production/simple-manufacturing/upload', 'simple-manufacturing.manage', 'simple-manufacturing.index'];
     }
 
     private function holder(string $permission): User

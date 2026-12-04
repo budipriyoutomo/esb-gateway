@@ -20,6 +20,7 @@ enum MasterDataImport: string
     case CoaAccounts = 'coa-accounts';
     case SimpleTransfers = 'simple-transfers';
     case Disbursements = 'disbursements';
+    case SimpleManufacturing = 'simple-manufacturing';
 
     /** For headings and messages, e.g. "units". */
     public function label(): string
@@ -36,6 +37,7 @@ enum MasterDataImport: string
             self::CoaAccounts => 'COA accounts and account mappings',
             self::SimpleTransfers => 'simple transfers',
             self::Disbursements => 'disbursements',
+            self::SimpleManufacturing => 'simple manufacturing entries',
         };
     }
 
@@ -49,7 +51,7 @@ enum MasterDataImport: string
     public function extensions(): array
     {
         return match ($this) {
-            self::NewProducts, self::ProductChanges, self::CoaAccounts, self::Disbursements => ['xlsx', 'xls'],
+            self::NewProducts, self::ProductChanges, self::CoaAccounts, self::Disbursements, self::SimpleManufacturing => ['xlsx', 'xls'],
             default => ['xlsx'],
         };
     }

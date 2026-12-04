@@ -202,6 +202,28 @@ Diamati di staging (2026-10-28), mohon dikonfirmasi:
 - Qty diterima dihitung saat GR di-authorize (konfirmasi
   bisnis 2026-10-28).
 
+## 7. Production — Simple Manufacturing
+
+**7.1 [B] Nomor dokumen.** Contoh di dokumentasi adalah `SM202212310001 - 4` (dengan spasi
+dan tanda hubung). Apakah nomor asli memang berbentuk seperti itu, atau hanya
+`SM202212310001`?
+
+**7.2 [B] Create dengan beberapa BOM.** `POST /production/simple-manufacturing/assembly`
+(dan varian lainnya) menerima `simpleManufacturingDetails[]` (satu per BOM) tetapi hanya
+mengembalikan satu `simpleManufacturingNum`, sedangkan detail dan update berisi satu BOM.
+Apakah beberapa detail menghasilkan beberapa dokumen? Nomor mana yang dikembalikan? Gateway
+saat ini selalu mengirim satu detail.
+
+**7.3 [B] Tipe BOM.** List BOM (`GET /product/bom`) memakai `bomTypeID` dengan contoh `3`,
+sedangkan simple manufacturing memakai 1 = Assembly, 2 = Disassembly. Apakah nilainya sama?
+BOM tipe mana yang boleh dipakai untuk assembly / disassembly?
+
+**7.4 [B] Varian costing.** Endpoint `-actual` hanya tersedia bila setting material usage =
+Actual Costing. Adakah endpoint untuk membaca setting itu, agar form tidak perlu menebak?
+
+**7.5 [B] Template upload.** Adakah endpoint untuk mengunduh template Excel
+`/production/simple-manufacturing/upload`?
+
 ---
 
 Terima kasih. Kontak teknis: Budi Priyo Utomo.
