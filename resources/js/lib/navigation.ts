@@ -39,6 +39,7 @@ import {
     Receipt,
     ArrowRightLeft,
     PlugZap,
+    RefreshCcwDot,
     ServerCog,
     ReceiptText,
     ScrollText,
@@ -72,6 +73,7 @@ import {
     show as goodsTransferRequestShow,
 } from '@/routes/goods-transfer-requests';
 import { index as esbConnectionsIndex } from '@/routes/esb-connections';
+import { index as transactionSyncIndex } from '@/routes/transaction-sync';
 import { index as integrationLogsIndex } from '@/routes/integration-logs';
 import {
     index as itemJournalsIndex,
@@ -462,6 +464,12 @@ export const mainNavigation: GatedNavEntry[] = [
                 href: esbConnectionsIndex(),
                 icon: PlugZap,
                 permission: 'esb-connections.view',
+            },
+            {
+                title: 'Transaction sync',
+                href: transactionSyncIndex(),
+                icon: RefreshCcwDot,
+                permission: 'transaction-sync.view',
             },
             {
                 title: 'Users',

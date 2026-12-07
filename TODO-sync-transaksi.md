@@ -1,0 +1,362 @@
+# TODO — Sinkronisasi Transaksi DB 1 → DB 2 (Tarik, Tampung, Dorong)
+
+Rencana kerja untuk menarik transaksi dari DB 1 (token 1), menampungnya di PostgreSQL
+gateway, lalu mendorongnya ke DB 2 (token 2). Desain lengkap, alasan, dan risiko ada di
+[`docs/usulan-sinkronisasi-antar-koneksi-esb.md`](docs/usulan-sinkronisasi-antar-koneksi-esb.md)
+(selanjutnya: **Usulan**). Baca `AGENT.md`, `docs/project-state.md`, Usulan, dan
+`TODO-modules.md` §0 sebelum mengambil item apa pun.
+
+Status: `[ ]` belum, `[~]` sedang dikerjakan, `[x]` selesai, `[!]` terblokir (butuh
+jawaban ESB/bisnis).
+
+---
+
+## 0. Aturan main
+
+### 0.1 Berlaku dari `TODO-modules.md`
+
+- Alur TDD per slice (§0.1 di sana): **test gagal dulu**, baru implementasi.
+- Write ke ESB **tidak pernah di-retry otomatis**; read boleh retry.
+- Klasifikasi respons ESB hanya dari field `code`.
+- Permission baru **Super Admin saja** sampai bisnis memutuskan role lain.
+- Checks sebelum fase dianggap selesai: `php artisan test`, `pint --test`,
+  `phpstan analyse`, `tsc --noEmit`, `vp check`, `npm run build`.
+- Commit dilakukan user per fase. Setelah fase selesai: update `docs/project-state.md`
+  dan centang item di file ini.
+
+### 0.2 Khusus fitur ini
+
+- **Koneksi `default` tidak boleh berubah perilakunya.** Setiap fase yang menyentuh
+  resolver/token/client wajib punya test regresi untuk `default`.
+- **Koneksi selain `default` tidak pernah fallback** ke `.env`/`config/esb.php`. Tidak ada
+  baris atau baris nonaktif → `EsbConfigurationException` (ADR-020).
+- **Salinan dokumen di gateway tidak bisa diedit.** Yang bisa diubah operator hanya
+  pemetaan referensi dan penandaan manual dokumen `unconfirmed`.
+- **Tidak pernah menghapus atau membatalkan** dokumen di DB 2 secara otomatis.
+- **Nomor dokumen DB 2** selalu diambil dari `sync_documents.target_number`, tidak pernah
+  dari nomor DB 1.
+- Token, credential, dan isi `payload` tidak pernah masuk log, audit row, atau pesan
+  error.
+
+### 0.3 Status dokumen (`sync_documents.status`)
+
+```
+pulled ──validasi──► ready ──dorong──► sending ──► synced ──(opsional)──► approved
+   │                   │                  │
+   │                   ▼                  ├──► failed       (ESB menolak; boleh dikirim ulang setelah diperbaiki)
+   │                blocked               └──► unconfirmed  (tidak jelas; run berhenti; perlu tindakan operator)
+   ▼
+changed_at_source  (hash DB 1 berubah; wajib tarik ulang + validasi ulang)
+```
+
+`sending` yang tertinggal (worker mati) diperlakukan sebagai `unconfirmed`.
+
+---
+
+## Fase 0 — Keputusan (tanpa kode)
+
+Tidak ada kode yang ditulis sebelum minimal item bertanda ⭐ terjawab.
+
+- [x] ⭐ **B1** Apakah ID master (cabang, lokasi, produk, supplier, purpose, currency) di
+      DB 2 **sama** dengan DB 1, atau hanya kodenya yang sama? → **dijawab 2026-12-07:
+      cocokkan lewat kode** (ID sumber tidak pernah dipercaya di tujuan). ADR-035.
+- [ ] ⭐ **B2** Urutan prioritas jenis transaksi. Default usulan: Purchase Request dulu.
+- [ ] ⭐ **B4** Dokumen di DB 2 dibiarkan draft, atau di-approve otomatis?
+- [ ] ⭐ **B5** Untuk apa DB 2 dipakai (laporan, konsolidasi, entitas lain)?
+- [x] **B3** Status dokumen DB 1 yang ditarik. → **dijawab 2026-12-07: semua status**
+      (status sumber tidak dicek saat validasi). ADR-035.
+- [ ] **B6** Tanggal mulai; perlu backfill transaksi lama?
+- [ ] **B7** Frekuensi: manual, tiap jam, tiap malam?
+- [ ] **B8** Semua cabang atau cabang tertentu?
+- [ ] **B9** Retensi salinan setelah `synced`.
+- [ ] ⭐ **T1** (ESB) DB 1 dan DB 2 di host yang sama, dibedakan token saja?
+- [ ] ⭐ **T6** (ESB) Token 2 punya hak create (dan approve, jika B4) untuk jenis yang dipilih?
+- [ ] **T3** (ESB) Nomor dokumen bisa ditentukan pengirim?
+- [ ] **T4** (ESB) Endpoint list bisa mencari berdasarkan notes/reference?
+- [ ] **T5** (ESB) Ada webhook atau filter "diubah sejak"?
+- [ ] **T7** (ESB) Batas rate per token?
+- [ ] **T8** (ESB) DB 1/DB 2 parent–child company?
+- [x] Tulis **ADR-035** — "Koneksi ESB bernama dan sinkronisasi transaksi antar database
+      lewat tampungan gateway" (skill `adr-writer`). Wajib mencatat:
+  - kenapa ini **bukan** provider kedua, sehingga gate ADR-017 untuk `sync_transactions`
+    tidak dibuka; tabel `sync_*` di sini punya cakupan sendiri;
+  - amandemen ADR-009 (satu token per instalasi → satu token per koneksi) dan ADR-018
+    (unique `(family, environment)` → `(connection, family, environment)`);
+  - keputusan B1, B3, B4 yang sudah dijawab. → **masih terbuka**; ADR-035 sudah ditulis
+    untuk fondasi multi-koneksi (Fase 1). Tambahkan jawaban B1/B3/B4 ke bagian *Open*
+    ADR-035 saat terjawab.
+- [ ] Update `docs/04-functional-requirements.md`: modul baru "Sinkronisasi Transaksi".
+
+---
+
+## Fase 1 — Fondasi multi-koneksi ✅ (2026-12-07)
+
+Tujuan: token 2 bisa disimpan, dites, dan dipakai, tanpa mengubah apa pun untuk koneksi
+`default`. Belum ada sinkronisasi. Usulan §5.
+
+### 1.1 Database & model
+
+- [x] Test: migrasi menambah `esb_connections.connection` (default `'default'`); baris
+      lama otomatis `default`; unique `(connection, family, environment)`; dua baris Core
+      di environment yang sama dengan `connection` berbeda diterima.
+- [x] Migration + `EsbConnection` (`connection` fillable, scope `forConnection()`).
+- [x] Test + migration: `integration_logs.connection` (nullable; null = `default`).
+
+### 1.2 Resolver
+
+- [x] Test `EsbConnectionResolver`:
+  - tanpa nama koneksi → perilaku sekarang, semua test lama tetap hijau;
+  - koneksi `db2` aktif → base URL + kredensial dari baris `db2`;
+  - koneksi `db2` tidak ada / nonaktif → `EsbConfigurationException`, **tanpa** fallback;
+  - `auth()` untuk `db2` tidak pernah mengambil kredensial dari `default` atau `.env`;
+  - cache per `connection@family@environment` tidak tercampur.
+- [x] Implementasi: `EsbConnectionResolver::forConnection(string $name): self` (instance
+      baru, immutable). Tanpa nama = `default`.
+
+### 1.3 Token
+
+- [x] Test `TokenManager`:
+  - cache key dan lock key menyertakan nama koneksi; `default` tetap memakai key lama
+    (atau migrasi key terdokumentasi) supaya token yang sedang di-cache tidak hilang
+    saat deploy;
+  - login `db2` tidak menimpa token `default`;
+  - `forget()` di `db2` tidak menghapus token `default`.
+- [x] Implementasi.
+
+### 1.4 Client & factory adapter
+
+- [x] Test `EsbClient`: `EsbContext` dan `IntegrationLog` mencatat `connection`; request
+      `db2` memakai bearer token 2.
+- [x] Test factory: `EsbAdapters::for('db2')->make(PurchaseRequestSource::class)` →
+      `PurchaseRequestClient` yang client-nya memakai koneksi `db2`; binding lama di
+      `AppServiceProvider` tetap `default`.
+- [x] Implementasi `App\Integrations\ESB\EsbAdapters` + `EsbConnectionScope`
+      (`EsbAdapters::for('db2')->make(...)`), tercatat di ADR-035.
+- [x] Test arsitektur: controller yang sudah ada tidak berubah perilaku (jalankan suite
+      penuh).
+
+### 1.5 Layar ESB Connections
+
+- [x] Test feature: daftar koneksi per nama; buat koneksi baru butuh
+      `esb-connections.manage`; token write-only (tidak pernah ada di props/response);
+      audit row mencatat field yang berubah, bukan nilainya.
+- [x] Test: probe per koneksi (ADR-014); probe `db2` memakai token 2.
+- [x] UI: pilihan koneksi + "New connection", teks bahwa koneksi bernama tidak pernah
+      fallback, tombol "Use the default connection's host" (asumsi A1). Belum ada test
+      komponen untuk halaman ini (halaman lain juga belum punya; ADR-024 baru untuk
+      komponen bersama).
+- [x] `app:check-production-readiness`: cek **setiap** koneksi aktif. Test: install
+      non-produksi dengan `db2` menunjuk host produksi → gagal.
+- [x] Update `docs/05-api-integration.md` (bagian autentikasi) dan
+      `docs/07-database-design.md`.
+
+---
+
+## Fase 2 — Tampungan + Tarik (satu jenis: Purchase Request) ✅ (2026-12-07)
+
+Tujuan: dokumen DB 1 tersimpan di gateway dan terlihat di halaman. **Tidak ada write ke
+ESB.** Usulan §6.1 langkah 1, §6.4.
+
+### 2.1 Tabel
+
+- [x] Migration `2026_12_07_100000_create_sync_tables`: `sync_runs`, `sync_documents`
+      (+ kolom `latest_source_hash` untuk perubahan sumber setelah salinan tak boleh
+      diganti), `sync_document_events` (append-only; model menolak update/delete).
+- [x] Enum di `app/Sync/`: `SyncDocumentStatus`, `SyncDocumentType`, `SyncStep`,
+      `SyncRunStatus`.
+
+### 2.2 Tarik
+
+- [x] Kontrak `App\Sync\SyncableDocument` + registry `SyncDocumentTypes`;
+      `Types\PurchaseRequestSync` lewat `PurchaseRequestSource` pada koneksi sumber
+      (`EsbAdapters::for()`).
+- [x] Hash hanya atas field yang akan dikirim (`fingerprint()`): stok, saran, min/max,
+      nomor PO/transfer turunan, editor, dan status **tidak** dihitung.
+- [x] `App\Actions\TransactionSync\PullSyncDocuments` + test
+      (`tests/Feature/TransactionSync/PullSyncDocumentsTest.php`, 17 test):
+  - semua halaman list; filter periode + cabang (`branch_ids`);
+  - baru → `pulled`; sama → tidak berubah (status sumber tetap disegarkan);
+  - berubah & belum terkirim (`pulled`/`ready`/`blocked`/`failed`) → diganti, `pulled`;
+  - berubah & sudah terkirim (`synced`/`approved`) → `changed_at_source`, salinan
+    disimpan, payload baru di event; berubah saat `sending`/`unconfirmed` → status
+    tetap, event dicatat; perubahan yang sama dicatat sekali;
+  - error ESB → run `stopped`, yang sudah ditarik tetap; > 500 dokumen → berhenti
+    sebelum membaca detail;
+  - hanya koneksi sumber yang dipanggil.
+- [x] Job `App\Jobs\PullSyncDocuments` (`tries = 1`; `failed()` menandai run
+      `stopped`). Satu run `running` per `(document_type, source, target)`, dicek di
+      controller dalam transaksi.
+- [x] Permission: `transaction-sync.view`, `transaction-sync.run` (Super Admin saja).
+- [x] `AuditAction::TransactionSyncPullRequested`. Hasil per dokumen ada di
+      `sync_document_events`, bukan di audit log.
+- [x] Status B3: semua dokumen dalam filter ditarik dan status sumber disimpan apa
+      adanya. B3 dijawab "semua status", jadi tidak ada saringan status (Fase 3).
+
+### 2.3 Halaman
+
+- [x] `TransactionSyncController` + `PullTransactionsRequest` (periode maks 31 hari,
+      target ≠ sumber, nama koneksi valid). Test:
+      `tests/Feature/TransactionSync/TransactionSyncPageTest.php` (11 test).
+- [x] `transaction-sync/index` (form tarik, filter status, daftar dokumen, riwayat run,
+      refresh otomatis saat run berjalan) dan `transaction-sync/show` (payload
+      read-only, riwayat event). Tidak ada route tulis untuk dokumen.
+- [x] Sidebar "Transaction sync" (System) + test komponen
+      `resources/js/pages/transaction-sync/index.test.tsx`.
+- [ ] Pemilih cabang di form tarik. Backend sudah menerima `branch_ids`; UI belum,
+      karena daftar cabang harus dibaca dari koneksi sumber.
+
+---
+
+## Fase 3 — Validasi + Pratinjau ✅ (2026-12-07)
+
+Tujuan: setiap dokumen `ready` atau `blocked` dengan alasan jelas. **Tidak ada write ke
+ESB** (hanya read ke DB 1 dan DB 2). Usulan §6.3.
+
+- [x] B1 = **cocokkan lewat kode**; B3 = **semua status**. Dicatat di ADR-035.
+- [x] `App\Sync\ReferenceResolver` (per run, baca tiap daftar sekali):
+  - cabang → **kode cabang** (`GET /branch`, tanpa beda huruf besar/kecil dan spasi);
+  - request template → **nama template** di cabang tujuan (`GET /document-template/list`);
+  - baris → **kode produk + satuan + nama request process** di template tujuan
+    (`GET /purchase/purchase-request/template-details`), yang sekaligus memberi
+    `productDetailId` dan `requestProcessId` DB 2. Nama process baris sumber diambil
+    dari template sumber; bila baris itu sudah tidak ada di template sumber, process
+    **tidak ditebak** (blocked).
+- [x] Migration `2026_12_07_110000_add_validation_to_sync_tables`: `sync_reference_map`
+      (pasangan koneksi, `reference_type`, `source_key`, `matched_on`, `target_id`,
+      `target_label`, unique) untuk cabang dan template; `sync_documents.validated_hash`.
+      Hanya kecocokan yang berhasil yang disimpan. Tombol "Reload mapping and validate".
+      Baris template tidak disimpan (dibaca ulang tiap validasi).
+- [x] `ValidateSyncDocuments` (action + job). Test:
+      `tests/Feature/TransactionSync/ValidateSyncDocumentsTest.php` (29 test):
+  - semua referensi cocok → `ready`, `resolved_payload` = `PurchaseRequestDraft` dengan
+    ID DB 2 + penanda `[SYNC <sumber>: <nomor>]` di notes;
+  - tidak cocok → `blocked`, `block_reasons` berisi **semua** alasan (cabang, template,
+    tiap baris, qty ≤ 0, notes > 1000 karakter, tanpa template, tanpa tanggal);
+  - `sending`, `synced`, `unconfirmed`, `approved`, `changed_at_source` tidak disentuh;
+    `failed` divalidasi ulang;
+  - event `validated` hanya bila status, alasan, atau draft berubah;
+  - hanya GET; DB 2 dibaca dengan token DB 2; error ESB menghentikan run.
+- [x] Validasi otomatis setelah tarik yang `finished` (bukan yang `stopped`), plus
+      tombol "Validate again" (`transaction-sync.validate`, audit
+      `transaction-sync.validate-requested`).
+- [x] `StartSyncRun`: satu run per `(document_type, source, target)` apa pun langkahnya,
+      dijaga cache lock atomik + cek di transaksi (menggantikan `lockForUpdate` Fase 2,
+      yang tidak mengunci apa pun saat belum ada baris).
+- [x] Halaman: tombol Validate again / Reload mapping, run validasi di riwayat, detail
+      dokumen menampilkan "What db2 will receive" (draft dengan ID DB 2) dan alasan
+      `blocked`.
+- [!] **Cost center dan project**: belum ada adapter dan contoh respons ESB (ADR-019),
+      jadi dokumen yang mengisinya `blocked` dengan alasan "not supported yet".
+- [!] **Dokumen tanpa template** `blocked`: `requestProcessId` DB 2 hanya bisa didapat
+      dari template.
+- [ ] Belum dicoba ke staging dengan token kedua sungguhan.
+
+---
+
+## Fase 4 — Dorong (Purchase Request)
+
+Tujuan: dokumen `ready` dibuat di DB 2 sebagai draft. Usulan §6.5.
+
+- [!] Butuh **T6** (token 2 punya hak create PR).
+- [ ] Test `PushDocuments`:
+  - hanya `ready`, urut `source_date` lalu `source_number`;
+  - status → `sending` dalam transaksi DB **sebelum** request; dua job paralel tidak
+    bisa mengirim dokumen yang sama (test dengan lock/unique);
+  - payload hash dicek ulang terhadap hash saat validasi; beda → dilewati;
+  - sukses → `synced`, `target_number` dari respons, event;
+  - ESB menolak (`EsbValidationException`, `EsbBusinessRejectionException`) → `failed`,
+    `last_error` dari field error ESB (ADR-021), run **lanjut**;
+  - timeout / `mayHaveBeenApplied()` → `unconfirmed`, run **berhenti**;
+  - respons sukses tanpa nomor dokumen → `unconfirmed` (tidak bisa dibuktikan);
+  - tidak ada retry write; tidak ada panggilan ke koneksi sumber;
+  - lewat `GuardedEsbWrite` (ADR-021), atas nama user yang menekan "Kirim".
+- [ ] Test: `sending` lebih lama dari batas waktu job → dianggap `unconfirmed` oleh
+      command/scheduler pembersih.
+- [ ] Penanganan manual `unconfirmed`:
+  - test + aksi "Sudah ada di DB 2" (isi nomor DB 2 → `synced`);
+  - test + aksi "Belum ada, kirim ulang" (→ `ready`);
+  - keduanya butuh `transaction-sync.run`, dicatat di event + audit;
+  - jika T4 = ya: tombol "Cari di DB 2" berdasarkan penanda notes.
+- [ ] `failed` → tombol "Validasi ulang" (kembali ke alur Fase 3).
+- [ ] Job `PushSyncDocuments`, lock per `(document_type, source, target)`.
+- [ ] `AuditAction`: `SyncPushStarted`, `SyncPushFinished`, `SyncDocumentMarkedManually`.
+- [ ] Halaman: tombol "Kirim N dokumen ready" dengan konfirmasi yang menyebut koneksi
+      tujuan dan lingkungannya; hasil per dokumen.
+- [ ] Uji coba di staging dengan token 2 staging: 1 dokumen, lalu 10, lalu satu
+      periode. Catat hasilnya di `docs/project-state.md`.
+
+---
+
+## Fase 5 — Jenis transaksi berikutnya
+
+Kerjakan sesuai urutan **B2**. Tiap jenis = satu slice: registry tarik + resolver
+referensi + draft builder + test Fase 2–4 untuk jenis itu.
+
+### 5.1 Pakai adapter yang sudah ada
+
+- [ ] Memorial Journal (`MemorialJournalSource::createJournal`) — referensi: branch,
+      `coaNo`, currency.
+- [ ] Disbursement (`DisbursementSource::createDisbursement`) — referensi: branch,
+      currency, `cashBankCoaNo`, supplier. Lampiran **tidak** disinkron.
+- [ ] Goods Transfer Request (`InventoryDocumentSource::createDocument`).
+- [ ] Item Journal.
+- [ ] Simple Transfer.
+
+### 5.2 Dokumen turunan (rantai, Usulan §6.8)
+
+- [ ] Verifikasi bahwa `InventoryDocumentClient::createDocument` untuk Goods Delivery dan
+      Goods Receipt sesuai `POST /inventory/goods-delivery/{refNum}` dan
+      `POST /inventory/goods-receipt/{refNum}`. Jika belum, buat slice S3 sesuai
+      `TODO-modules.md` §0.1.
+- [ ] Validasi: dokumen asal harus `synced`; `{refNum}` = `target_number` dokumen asal.
+      Test: asal belum terkirim → `blocked` "dokumen asal X belum terkirim".
+- [ ] Goods Delivery (asal: Transfer Request).
+- [ ] Goods Receipt (asal: Delivery atau PO).
+
+### 5.3 Adapter create baru (endpoint ESB terdokumentasi, adapter belum ada)
+
+Masing-masing mengikuti alur slice S3 `TODO-modules.md` §0.1, dimulai dari entri
+kontrak di `docs/05-api-integration.md` (nomor berikutnya: **`[ESB-070]`**).
+
+- [ ] Purchase Order — `POST /purchase/purchase-order`, `PUT …/{purchaseNum}`. Asal: PR.
+- [ ] Purchase Invoice — `POST /purchase/purchase-invoices`,
+      `PUT …/{purchaseInvoiceNum}`. Asal: GR/PO.
+- [ ] Simple Purchase — `POST /purchase/simple-purchase`, `PUT …/{cashPurchaseNum}`.
+- [ ] Setelah adapter ada: daftarkan ketiganya ke sinkronisasi (registry + resolver +
+      test Fase 2–4).
+
+---
+
+## Fase 6 — Operasional rutin
+
+- [ ] Approve otomatis (hanya jika **B4** memilihnya): test bahwa hanya dokumen yang
+      approved di DB 1 yang di-approve di DB 2, lewat endpoint decide yang ada; status
+      `approved`; gagal approve tidak mengubah `synced`.
+- [ ] Perubahan setelah terkirim (Usulan §6.7): `changed_at_source` + DB 2 masih draft →
+      aksi "Kirim update" (update endpoint); DB 2 sudah approved → hanya ditandai.
+- [ ] Penjadwalan (**B7**): scheduler menjalankan tarik → validasi → dorong untuk filter
+      tersimpan; dorong terjadwal berhenti pada `unconfirmed` pertama dan memberi
+      notifikasi.
+- [ ] Notifikasi kegagalan (`failed`, `unconfirmed`, run berhenti) ke Super Admin.
+- [ ] Retensi (**B9**): command pembersih `payload` untuk dokumen `synced`/`approved`
+      lebih tua dari N hari; baris dan event tetap ada.
+- [ ] Dashboard ringkas: jumlah per status per jenis, run terakhir, dokumen tertahan
+      terlama.
+- [ ] `docs/11-logging-monitoring.md`: metrik dan alert sinkronisasi.
+
+---
+
+## 7. Urutan pengerjaan yang disarankan
+
+1. Fase 0 (⭐ dulu) → ADR-035.
+2. Fase 1 penuh. Commit.
+3. Fase 2 untuk Purchase Request. Commit.
+4. Fase 3. Commit.
+5. Fase 4 + uji coba staging. Commit.
+6. Fase 5 per jenis transaksi, satu commit per jenis.
+7. Fase 6 sesuai kebutuhan.
+
+## 8. Pertanyaan terbuka
+
+Dikelola di Usulan §9. Saat terjawab, catat jawabannya di Fase 0 file ini (centang +
+satu baris jawaban) dan di ADR-035.

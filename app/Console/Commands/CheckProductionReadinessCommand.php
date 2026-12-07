@@ -170,8 +170,18 @@ class CheckProductionReadinessCommand extends Command
             return;
         }
 
-        $resolver = app(EsbConnectionResolver::class);
+        $default = app(EsbConnectionResolver::class);
 
+        // Every named connection too (ADR-035): a sync writes into whatever
+        // database its connection reaches, so a named connection pointing at
+        // production is the same hole as the default one doing so.
+        foreach ($default->connectionNames() as $name) {
+            $this->checkConnectionIsNotProduction($default->forConnection($name));
+        }
+    }
+
+    private function checkConnectionIsNotProduction(EsbConnectionResolver $resolver): void
+    {
         foreach (EsbFamily::cases() as $family) {
             $productionUrl = $this->config("esb.families.{$family->value}.production");
 
@@ -192,10 +202,11 @@ class CheckProductionReadinessCommand extends Command
             }
 
             $this->problems[] = sprintf(
-                'APP_ENV is "%s" but the effective "%s" connection is the production ESB (%s), '
+                'APP_ENV is "%s" but the effective "%s" connection%s is the production ESB (%s), '
                 .'set by %s. This install would write to real ERP data.',
                 (string) config('app.env'),
                 $family->value,
+                $resolver->isDefault() ? '' : sprintf(' of the "%s" ESB connection', $resolver->connection()),
                 $effective,
                 match ($resolver->source($family)) {
                     'database' => 'an esb_connections row',

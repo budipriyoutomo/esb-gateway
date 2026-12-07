@@ -13,7 +13,11 @@ use Illuminate\Support\Carbon;
  * payload, or an Inertia prop cannot carry one by accident. The only way to
  * read a credential is to ask for it by name, which is what the resolver does.
  *
+ * A row belongs to one named connection (ADR-035). "default" is the one every
+ * module uses; any other name exists only as rows like this one.
+ *
  * @property int $id
+ * @property string $connection
  * @property string $family
  * @property string $environment
  * @property string $base_url

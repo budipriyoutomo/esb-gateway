@@ -3,7 +3,8 @@
 namespace App\Actions\EsbConnections;
 
 use App\Audit\AuditAction;
-use App\Integrations\ESB\Auth\TokenManager;
+use App\Integrations\ESB\EsbAdapters;
+use App\Integrations\ESB\EsbConnectionName;
 use App\Integrations\ESB\EsbFamily;
 use App\Models\AuditLog;
 use App\Models\EsbConnection;
@@ -18,7 +19,7 @@ use Illuminate\Support\Facades\DB;
  */
 class SaveEsbConnection
 {
-    public function __construct(private readonly TokenManager $tokenManager) {}
+    public function __construct(private readonly EsbAdapters $adapters) {}
 
     /**
      * @param  array{
@@ -30,9 +31,16 @@ class SaveEsbConnection
      *     is_active: bool
      * }  $attributes
      */
-    public function handle(EsbFamily $family, string $environment, array $attributes): EsbConnection
-    {
+    public function handle(
+        EsbFamily $family,
+        string $environment,
+        array $attributes,
+        string $connectionName = EsbConnectionName::DEFAULT,
+    ): EsbConnection {
+        EsbConnectionName::assertValid($connectionName);
+
         $existing = EsbConnection::query()
+            ->where('connection', $connectionName)
             ->where('family', $family->value)
             ->where('environment', $environment)
             ->first();
@@ -40,9 +48,9 @@ class SaveEsbConnection
         $credentials = $this->mergeCredentials($existing, $attributes);
         $changed = $this->changedFields($existing, $attributes, $credentials);
 
-        return DB::transaction(function () use ($family, $environment, $attributes, $credentials, $changed, $existing): EsbConnection {
+        return DB::transaction(function () use ($family, $environment, $attributes, $credentials, $changed, $existing, $connectionName): EsbConnection {
             $connection = EsbConnection::query()->updateOrCreate(
-                ['family' => $family->value, 'environment' => $environment],
+                ['connection' => $connectionName, 'family' => $family->value, 'environment' => $environment],
                 [
                     'base_url' => rtrim($attributes['base_url'], '/'),
                     'auth_mechanism' => $attributes['auth_mechanism'],
@@ -58,6 +66,7 @@ class SaveEsbConnection
                 action: AuditAction::EsbConnectionUpdated,
                 auditable: $connection,
                 metadata: [
+                    'connection' => $connectionName,
                     'family' => $family->value,
                     'environment' => $environment,
                     'created' => $existing === null,
@@ -68,8 +77,9 @@ class SaveEsbConnection
             if (in_array('credentials', $changed, true)) {
                 // A token minted with the previous credential keeps working
                 // until it expires, so without this the change would look like
-                // it did nothing for up to an hour (ADR-009).
-                $this->tokenManager->forget();
+                // it did nothing for up to an hour (ADR-009). Only this
+                // connection's token: the others' credentials did not change.
+                $this->adapters->for($connectionName)->tokenManager()->forget();
             }
 
             return $connection;

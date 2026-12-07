@@ -3,7 +3,8 @@
 namespace App\Actions\EsbConnections;
 
 use App\Audit\AuditAction;
-use App\Integrations\ESB\Auth\TokenManager;
+use App\Integrations\ESB\EsbAdapters;
+use App\Integrations\ESB\EsbConnectionName;
 use App\Integrations\ESB\EsbFamily;
 use App\Models\AuditLog;
 use App\Models\EsbConnection;
@@ -15,14 +16,23 @@ use Illuminate\Support\Facades\DB;
  *
  * This is the way out of a bad edit that does not need a deploy, so it is
  * audited as carefully as the edit itself.
+ *
+ * For a named connection (ADR-035) there is no configuration to hand back to:
+ * removing the row simply means that connection no longer reaches the family.
  */
 class RevertEsbConnection
 {
-    public function __construct(private readonly TokenManager $tokenManager) {}
+    public function __construct(private readonly EsbAdapters $adapters) {}
 
-    public function handle(EsbFamily $family, string $environment): bool
-    {
+    public function handle(
+        EsbFamily $family,
+        string $environment,
+        string $connectionName = EsbConnectionName::DEFAULT,
+    ): bool {
+        EsbConnectionName::assertValid($connectionName);
+
         $connection = EsbConnection::query()
+            ->where('connection', $connectionName)
             ->where('family', $family->value)
             ->where('environment', $environment)
             ->first();
@@ -33,10 +43,11 @@ class RevertEsbConnection
 
         $hadCredential = $connection->hasCredential();
 
-        return DB::transaction(function () use ($connection, $family, $environment, $hadCredential): bool {
+        return DB::transaction(function () use ($connection, $family, $environment, $hadCredential, $connectionName): bool {
             AuditLog::record(
                 action: AuditAction::EsbConnectionReverted,
                 metadata: [
+                    'connection' => $connectionName,
                     'family' => $family->value,
                     'environment' => $environment,
                     'had_credential' => $hadCredential,
@@ -48,7 +59,7 @@ class RevertEsbConnection
             if ($hadCredential) {
                 // Configuration may supply a different credential than the row
                 // did, so a token minted from the row must not outlive it.
-                $this->tokenManager->forget();
+                $this->adapters->for($connectionName)->tokenManager()->forget();
             }
 
             return true;

@@ -325,6 +325,19 @@ enum Permission: string
      */
     case ProcessClosingRecaps = 'closing-recaps.process';
 
+    /**
+     * See the transaction sync between two named ESB connections: the
+     * documents pulled into the gateway and what became of them (ADR-035,
+     * TODO-sync-transaksi.md). Super Admin only until the business decides.
+     */
+    case ViewTransactionSync = 'transaction-sync.view';
+
+    /**
+     * Run a transaction sync step. Phase 2 pulls (reads the source only);
+     * later phases validate against and write to the target connection.
+     */
+    case RunTransactionSync = 'transaction-sync.run';
+
     case ViewUsers = 'users.view';
     case ManageUsers = 'users.manage';
 

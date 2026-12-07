@@ -135,7 +135,7 @@ development. Documentation must remain a property of the project, not of any sin
 
 ## ADR-009 — Single Shared ESB Token, Cached in Redis Behind a Lock
 
-**Status:** Accepted
+**Status:** Accepted — one token per named connection since ADR-035
 
 **Context**
 The ESB documentation states: "A successful API login will log you out of any existing
@@ -463,7 +463,7 @@ integrated — extracted from that concrete need — not ahead of it.
 
 ## ADR-018 — ESB Connections Are Editable Records, With Credentials Encrypted at Rest
 
-**Status:** Accepted — supersedes ADR-013; inactive-row rule amended by ADR-020
+**Status:** Accepted — supersedes ADR-013; inactive-row rule amended by ADR-020; unique key amended by ADR-035
 
 **Context**
 ADR-013 decided that ESB connections are configuration only, and closed with an explicit
@@ -1729,3 +1729,112 @@ Facts from the code that constrain the setup:
   the owner (approach A, live).
 - Reading every authorized PR's detail for stage 1 — N+1 calls and no way to see a
   partly ordered item; request monitoring already answers it.
+
+---
+
+## ADR-035 — Named ESB Connections, for Syncing Transactions Between Two ESB Databases
+
+**Status:** Accepted — amends ADR-009 (one token per connection) and ADR-018 (unique key)
+
+**Context**
+- The owner needs transactions sent from one ESB database (DB 1, API token 1) to
+  another (DB 2, API token 2). The two have the same structure, and their master data
+  is already the same (2026-12-04). The design is in
+  `docs/usulan-sinkronisasi-antar-koneksi-esb.md`. The work plan is in
+  `TODO-sync-transaksi.md`.
+- The owner chose (2026-12-07) to pull the documents into the gateway's PostgreSQL
+  first, then push them to DB 2. This follows ADR-023 and ADR-032.
+- Until now the gateway knew one ESB credential per install. `EsbConnectionResolver::auth()`
+  returned one credential set. `TokenManager` cached one session under
+  `esb:token:{env}`. `esb_connections` was unique on `(family, environment)`. Every
+  adapter was bound to that single client.
+- ESB `/push` and `/pull` endpoints exist only for master data between a parent and a
+  child company (`docs/esb/esb-core-endpoints.md`). None of them covers transactions.
+
+**Decision**
+- An ESB connection has a **name** (`EsbConnectionName`: a lowercase slug, at most 32
+  characters). Every existing row and every existing caller is `default`.
+- `esb_connections` gains `connection` (default `'default'`). The unique key becomes
+  `(connection, family, environment)`. `integration_logs` gains `connection`, and
+  `EsbContext` carries it.
+- `EsbConnectionResolver::forConnection($name)` returns a resolver for that name.
+  - `default` keeps the ADR-018/ADR-020 precedence exactly: active row, then override,
+    then `config/esb.php`.
+  - Any other name resolves **only** from its own active rows. It never uses the
+    environment override, `config/esb.php`, or the default connection's rows or
+    credential. A missing row or an inactive row throws `EsbConfigurationException`.
+- `TokenManager` caches one session per connection. `default` keeps the key
+  `esb:token:{env}`. A named connection uses `esb:token:{name}:{env}`. Changing a
+  connection's credential forgets only that connection's token.
+- `EsbAdapters::for($name)` returns an `EsbConnectionScope`, which builds that
+  connection's resolver, token manager and `EsbClient` together.
+  - `make(Source::class)` builds the bound adapter, passing that client as
+    `EsbClient $client`.
+  - It refuses a class that does not take `EsbClient $client`, or that also takes
+    another ESB plumbing class, because such a class would be built on `default`.
+  - The bindings in `AppServiceProvider` are unchanged and stay on `default`.
+- The connections screen and its routes take an optional `connection`: a query
+  parameter on the index, a body field on update, delete and probe. Absent means
+  `default`.
+  - A new name opens an empty connection. Nothing is stored until a family is saved.
+  - The rules of ADR-018 apply to a named connection unchanged: encrypted, write-only,
+    audited (the audit row names the connection), and `esb-connections.manage` only.
+- `app:check-production-readiness` checks every connection with rows in the configured
+  environment, not just `default`.
+
+**Reason**
+- A sync must call DB 1 and DB 2 in the same job. That cannot be done with one
+  credential per install.
+- If a named connection fell back to configuration, a write meant for DB 2 could reach
+  DB 1, and nothing would look wrong. ADR-020 already rejected silent rerouting for the
+  same reason.
+- Keeping `default` byte-for-byte compatible protects every existing module, and keeps
+  the cached session on deploy. A changed cache key would force a fresh login, which
+  logs out any other session using the same credential (ADR-009).
+- Every adapter already takes `EsbClient $client`, so a per-connection factory reuses
+  all adapters, mappers, retry rules and the write guard (ADR-021) without changing
+  any of them.
+
+**Consequences**
+- A named connection needs at least its `core` row with a credential. The vendor
+  authenticates on `esb.auth.family`. Every other family it uses needs its own row.
+  The screen offers the default connection's host so that it does not have to be
+  retyped.
+- With the login mechanism, each connection holds its own ESB session. Each still needs
+  a dedicated integration credential (ADR-009).
+- An adapter that gains a second ESB dependency can no longer be made for a named
+  connection until the factory learns about it. `make()` throws rather than guessing.
+- Reverting a named connection's row removes that family from the connection. There is
+  no configuration to hand it back to.
+- This is **not** a second provider. ADR-017's gate on `integration_providers` and
+  `sync_transactions` stays closed. The sync tables of `TODO-sync-transaksi.md`
+  (Phase 2: `sync_documents`, `sync_document_events`, `sync_runs`) are scoped to
+  ESB-to-ESB transfer and named accordingly.
+
+**Rejected**
+- A second gateway install holding token 2, called over HTTP. That means two
+  deployments, two user bases, and an inbound API for transactions that does not exist.
+- Database-to-database replication. The gateway has no access to the ESB databases,
+  and writing ERP tables directly bypasses numbering, approval and posting (ADR-006).
+- Letting a named connection fall back to `default` for families it has no row for.
+  That is silent rerouting into the wrong database.
+- Keeping one cache key and switching credentials per call. Concurrent jobs on two
+  connections would overwrite each other's session.
+
+**Decided since** (2026-12-07, by the business owner, for Phase 3)
+- **B1: match by code.** No source id is sent to the target as it is, even if the two
+  databases happen to share ids. A branch is matched by its code, a request template
+  by its name on the target branch, and a purchase request line by product code, unit
+  and request process name on the target template. The target template gives the
+  target's own `productDetailId` and `requestProcessId`. Branch and template matches
+  are remembered per connection pair in `sync_reference_map`. "Reload mapping" clears
+  them. A reference without exactly one match blocks the document, with every reason
+  listed. Nothing is sent with a guessed id.
+- **B3: every source status is sent.** Validation does not check the source document's
+  status.
+
+**Open**
+- Whether documents are approved in DB 2 (B4), and whether DB 1 and DB 2 share a host
+  (T1). Neither changes this ADR. They decide Phase 4 of `TODO-sync-transaksi.md`.
+- Cost centers and projects have no adapter. A purchase request that carries either is
+  blocked until one is written from a real ESB response (ADR-019).

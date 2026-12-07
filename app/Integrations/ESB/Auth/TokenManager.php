@@ -122,10 +122,11 @@ class TokenManager
         $token = $this->connectionResolver->auth()['static_token'];
 
         if (! is_string($token) || trim($token) === '') {
-            throw new EsbConfigurationException(
-                'ESB_AUTH_MECHANISM is "static_token" but ESB_STATIC_TOKEN is not set. '
+            throw new EsbConfigurationException(sprintf(
+                'The ESB auth mechanism is "static_token" but %s is not set. '
                 .'Obtain an API key from the ESB team, or switch to the login mechanism.',
-            );
+                $this->credentialHint('ESB_STATIC_TOKEN'),
+            ));
         }
 
         return $token;
@@ -277,6 +278,7 @@ class TokenManager
             family: $this->authFamily(),
             method: $method,
             path: $path,
+            connection: $this->connectionResolver->connection(),
         );
 
         $url = $this->connectionResolver->resolve($this->authFamily()).$path;
@@ -340,7 +342,7 @@ class TokenManager
 
         if (! is_string($username) || trim($username) === '' || ! is_string($password) || $password === '') {
             throw new EsbConfigurationException(
-                'ESB_AUTH_MECHANISM is "login" but ESB_USERNAME or ESB_PASSWORD is not set. '
+                'The ESB auth mechanism is "login" but '.$this->credentialHint('ESB_USERNAME or ESB_PASSWORD').' is not set. '
                 .'Use dedicated integration credentials, never a person\'s ESB Core account -- '
                 .'a human signing in with the same credentials would invalidate the gateway session.',
             );
@@ -349,11 +351,37 @@ class TokenManager
 
     private function cacheKey(): string
     {
-        return self::CACHE_KEY_PREFIX.$this->config->get('esb.environment');
+        return self::CACHE_KEY_PREFIX.$this->keySuffix();
     }
 
     private function lockKey(): string
     {
-        return self::LOCK_KEY_PREFIX.$this->config->get('esb.environment');
+        return self::LOCK_KEY_PREFIX.$this->keySuffix();
+    }
+
+    /**
+     * One cached session per named connection (ADR-035).
+     *
+     * The default connection keeps the key it always had: changing it on deploy
+     * would drop every cached session and force a fresh login, which logs out
+     * any other session using the same credential (ADR-009).
+     */
+    private function keySuffix(): string
+    {
+        $environment = (string) $this->config->get('esb.environment');
+
+        return $this->connectionResolver->isDefault()
+            ? $environment
+            : $this->connectionResolver->connection().':'.$environment;
+    }
+
+    /**
+     * Where an operator fixes a missing credential.
+     */
+    private function credentialHint(string $configured): string
+    {
+        return $this->connectionResolver->isDefault()
+            ? $configured
+            : sprintf('the credential of the "%s" ESB connection', $this->connectionResolver->connection());
     }
 }

@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
  * @property string $correlation_id
  * @property string $operation
  * @property string $family
+ * @property string $connection named ESB connection that made the call (ADR-035)
  * @property string $environment
  * @property string $method
  * @property string $path

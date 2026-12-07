@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Authorization\Permission;
+use App\Integrations\ESB\EsbConnectionName;
 use App\Integrations\ESB\EsbConnectionResolver;
 use App\Integrations\ESB\EsbFamily;
 use App\Models\EsbConnection;
@@ -30,6 +31,11 @@ class UpdateEsbConnectionRequest extends FormRequest
         $usingLogin = $this->input('auth_mechanism') === 'login';
 
         return [
+            // Which named connection this row belongs to (ADR-035). Absent
+            // means "default", so every form written before named connections
+            // keeps editing what it always edited.
+            'connection' => ['sometimes', 'string', 'regex:'.EsbConnectionName::PATTERN],
+
             // HTTPS only. Plain HTTP would put the ESB bearer token and ERP
             // data on the wire in clear text, and this form is the one place a
             // person can introduce it by hand.
@@ -58,6 +64,7 @@ class UpdateEsbConnectionRequest extends FormRequest
     {
         return [
             'base_url.starts_with' => 'The base URL must use HTTPS. Plain HTTP would send the ESB credential and ERP data in clear text.',
+            'connection.regex' => 'A connection name is a lowercase slug: a letter, then letters, digits, "-" or "_", at most 32 characters.',
         ];
     }
 
@@ -70,9 +77,22 @@ class UpdateEsbConnectionRequest extends FormRequest
         }
 
         return EsbConnection::query()
+            ->where('connection', $this->connectionName())
             ->where('family', $family->value)
             ->where('environment', app(EsbConnectionResolver::class)->configuredEnvironment()->value)
             ->first();
+    }
+
+    /**
+     * The named connection being edited. Read from the raw input, because
+     * the stored-credential check in rules() runs before validation; an
+     * invalid name finds no row and is then refused by its own rule.
+     */
+    public function connectionName(): string
+    {
+        $name = $this->input('connection');
+
+        return is_string($name) && $name !== '' ? $name : EsbConnectionName::DEFAULT;
     }
 
     private function hasStored(string $field): bool

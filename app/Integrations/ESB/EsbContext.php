@@ -19,6 +19,9 @@ readonly class EsbContext
         public ?int $durationMs = null,
         public ?int $httpStatus = null,
         public int $retryCount = 0,
+        // Which named connection made the call (ADR-035). A name, never a
+        // credential.
+        public ?string $connection = null,
     ) {}
 
     public function withTiming(int $durationMs, ?int $httpStatus = null): self
@@ -32,6 +35,7 @@ readonly class EsbContext
             durationMs: $durationMs,
             httpStatus: $httpStatus ?? $this->httpStatus,
             retryCount: $this->retryCount,
+            connection: $this->connection,
         );
     }
 
@@ -46,6 +50,7 @@ readonly class EsbContext
             durationMs: $this->durationMs,
             httpStatus: $this->httpStatus,
             retryCount: $retryCount,
+            connection: $this->connection,
         );
     }
 
@@ -60,6 +65,7 @@ readonly class EsbContext
             'correlation_id' => $this->correlationId,
             'operation' => $this->operation,
             'family' => $this->family?->value,
+            'connection' => $this->connection,
             'method' => $this->method,
             'path' => $this->path,
             'duration_ms' => $this->durationMs,

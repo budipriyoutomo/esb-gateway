@@ -33,7 +33,8 @@ indicator. Every change writes an immutable `audit_logs` row in the same transac
 | Column | Notes |
 | --- | --- |
 | id | |
-| family | Base URL family per ADR-010, e.g. `core`, `oms`. Unique with `environment`. |
+| connection | Named connection (ADR-035), default `default`. Any other name, e.g. `db2`, resolves only from its own rows and never falls back to configuration. |
+| family | Base URL family per ADR-010, e.g. `core`, `oms`. Unique with `connection` and `environment`. |
 | environment | e.g. `sandbox`, `production`. |
 | base_url | |
 | auth_mechanism | `static_token` or `login`, mirroring `ESB_AUTH_MECHANISM`. |
@@ -41,8 +42,8 @@ indicator. Every change writes an immutable `audit_logs` row in the same transac
 | is_active | An active row overrides configuration. An inactive row disables the family: calls are refused, with no fallback (ADR-020). |
 | timestamps | |
 
-`config/esb.php` stays the bootstrap source and the fallback. An active row for a family
-wins over configuration; precedence is one-directional and resolved in exactly one place,
+`config/esb.php` stays the bootstrap source and the fallback **for the `default`
+connection only**. An active row for a family wins over configuration; precedence is one-directional and resolved in exactly one place,
 and nothing writes back into config. `app:check-production-readiness` evaluates the
 **effective** connection after precedence, so a database row cannot be used to point a
 non-production install at the production ESB.
@@ -82,6 +83,7 @@ Indexed on `product`, `group`, `method`, `is_operation`, and `family`.
 | correlation_id | Indexed. The reference printed on an error page, so a user's report can be traced. |
 | operation | Indexed, e.g. `product.list`. |
 | family | Base URL family (ADR-010). |
+| connection | Named ESB connection that made the call (ADR-035), default `default`. |
 | environment | Which ESB environment the call went to. |
 | method / path | Path only, never the full URL — recording the host on every row would make the log a way to discover the ESB (ADR-006). |
 | outcome | `success` or an exception kind; see `App\Support\IntegrationOutcome`. |
@@ -133,6 +135,23 @@ ADR-013 — this table is metadata/registry only, never a place credentials are 
 | status | `received`, `transformed`, `pushed`, `failed`, `dead_letter` |
 | canonical_payload | snapshot, redacted per `docs/10-security.md` |
 | attempt_count | |
+
+### sync_runs / sync_documents / sync_document_events
+
+**Implemented** (ADR-035, `TODO-sync-transaksi.md` Phase 2). Transaction sync between two
+named ESB connections: documents are pulled from the source into the gateway, later
+validated and pushed to the target. These tables are scoped to ESB-to-ESB transfer and
+are **not** ADR-016's `sync_transactions`, whose gate (ADR-017) stays closed.
+
+| Table | Notes |
+| --- | --- |
+| sync_runs | One pull (later: validate, push). `step`, `document_type`, `source_connection`, `target_connection`, `filters` (period, branch ids), `status` (`running`/`finished`/`stopped`), `counts`, `stopped_reason`, `user_id` (`nullOnDelete`). At most one `running` run per type and connection pair, enforced by the controller. |
+| sync_documents | One stored copy per `(document_type, source_connection, target_connection, source_number)` (unique). `payload` is the canonical DTO as pulled, never edited. `payload_hash` covers only the fields that would be sent (`SyncableDocument::fingerprint()`). `latest_source_hash` records a source change after the copy could no longer be replaced. `status` follows `App\Sync\SyncDocumentStatus`. `resolved_payload` (the draft in the target's ids), `block_reasons`, `validated_hash` and `validated_at` are written by validation (Phase 3); `target_number`, `last_error`, `sent_at`, `approved_at` are for Phase 4. |
+| sync_document_events | Append-only history per document (`pulled`, `repulled`, `source_changed`, …). The model refuses update and delete, as for `audit_logs` (ADR-012). A `source_changed` event carries the newer payload. |
+| sync_reference_map | **Phase 3.** What a source reference was matched to on the target, per connection pair (B1 "match by code"): `reference_type` (`branch`, `request-template`), `source_key` (source id, or `branch:template`), `matched_on` (the code or name), `target_id`, `target_label`. Unique per pair, type and key. Only successful matches are stored; "Reload mapping and validate" deletes the pair's rows. `sync_documents.validated_hash` is the `payload_hash` the `resolved_payload` was built from. |
+
+`payload` holds financial data. Retention is open (Usulan §9 B9), and database backups
+carry it.
 
 ### api_clients
 

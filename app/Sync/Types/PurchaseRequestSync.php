@@ -1,0 +1,379 @@
+<?php
+
+namespace App\Sync\Types;
+
+use App\Domain\Canonical\PurchaseRequestDraft;
+use App\Domain\Canonical\PurchaseRequestDraftLine;
+use App\Domain\Canonical\PurchaseRequestQuery;
+use App\Domain\Canonical\PurchaseRequestSummary;
+use App\Domain\Canonical\PurchaseRequestTemplateLine;
+use App\Integrations\Contracts\PurchaseRequestSource;
+use App\Integrations\ESB\EsbConnectionScope;
+use App\Sync\ReferenceResolver;
+use App\Sync\ResolvedReference;
+use App\Sync\SyncableDocument;
+use App\Sync\SyncDocumentType;
+use App\Sync\SyncListItem;
+use App\Sync\SyncListPage;
+use App\Sync\SyncPullFilter;
+use App\Sync\SyncResolution;
+use App\Sync\UnresolvedReference;
+
+/**
+ * Purchase requests, the first transaction the sync carries (B2 default,
+ * TODO-sync-transaksi.md Phase 2).
+ */
+final class PurchaseRequestSync implements SyncableDocument
+{
+    /**
+     * Header fields a create on the target would carry
+     * (PurchaseRequestDraft): what the request is for, not who touched it
+     * when, nor its status.
+     */
+    private const HEADER_FIELDS = [
+        'number', 'date', 'requiredDate', 'branchId', 'costCenterId', 'projectId',
+        'templateId', 'isTemplate', 'notes',
+    ];
+
+    /**
+     * Line fields a create would carry (PurchaseRequestDraftLine). Stock,
+     * suggestions, min/max and the request process are the source's own
+     * running figures.
+     */
+    private const LINE_FIELDS = ['productId', 'productDetailId', 'productCode', 'uomName', 'qty', 'notes'];
+
+    /**
+     * The gateway's own ceiling on a purchase request's notes
+     * (SavePurchaseRequestRequest). The vendor documents none.
+     */
+    private const NOTES_MAX = 1000;
+
+    public function type(): SyncDocumentType
+    {
+        return SyncDocumentType::PurchaseRequest;
+    }
+
+    public function listPage(EsbConnectionScope $source, SyncPullFilter $filter, int $page, int $limit): SyncListPage
+    {
+        $result = $source->make(PurchaseRequestSource::class)->listPurchaseRequests(new PurchaseRequestQuery(
+            page: $page,
+            limit: $limit,
+            dateFrom: $filter->dateFrom,
+            dateTo: $filter->dateTo,
+            branchIds: $filter->branchIds,
+        ));
+
+        $items = array_map(
+            static fn (PurchaseRequestSummary $summary): SyncListItem => new SyncListItem(
+                number: $summary->number,
+                date: $summary->date,
+                branchId: $summary->branchId,
+                branchName: $summary->branchName,
+                statusId: $summary->statusId,
+                statusName: $summary->statusName,
+            ),
+            $result->purchaseRequests,
+        );
+
+        return new SyncListPage(
+            items: $items,
+            total: $result->pagination !== null ? $result->pagination->count : count($items),
+            hasMorePages: $result->pagination?->hasMorePages() ?? false,
+        );
+    }
+
+    public function fetch(EsbConnectionScope $source, string $number): array
+    {
+        $document = $source->make(PurchaseRequestSource::class)->findPurchaseRequest($number);
+
+        /** @var array<string, mixed> $payload */
+        $payload = json_decode((string) json_encode($document), true);
+
+        return $payload;
+    }
+
+    public function fingerprint(array $payload): array
+    {
+        $header = array_intersect_key($payload, array_flip(self::HEADER_FIELDS));
+        ksort($header);
+
+        $lines = is_array($payload['lines'] ?? null) ? $payload['lines'] : [];
+
+        $header['lines'] = array_values(array_map(static function (mixed $line): array {
+            $fields = is_array($line) ? array_intersect_key($line, array_flip(self::LINE_FIELDS)) : [];
+            ksort($fields);
+
+            // 24 and 24.0 are the same quantity.
+            if (isset($fields['qty']) && is_numeric($fields['qty'])) {
+                $fields['qty'] = (float) $fields['qty'];
+            }
+
+            return $fields;
+        }, $lines));
+
+        return $header;
+    }
+
+    /**
+     * B1 "match by code" (TODO-sync-transaksi.md Phase 3):
+     *
+     * - the branch by its code;
+     * - the request template by its name on the target branch;
+     * - each line by product code, unit and request process name on the
+     *   target template, which gives the target's productDetailId and
+     *   requestProcessId. The source line only has the source's process id;
+     *   its name comes from the source template. Where the source template no
+     *   longer shows the line, the process is not guessed.
+     *
+     * A document without a template is blocked: lines can only be matched
+     * through one. Cost centers and projects have no adapter yet, so a
+     * document carrying either is blocked too (TBD). B3 "every status": the
+     * source status is not checked.
+     *
+     * The notes carry "[SYNC <source>: <number>]" so a document on the target
+     * can be traced back, and found again after an unsettled send.
+     */
+    public function resolve(array $payload, string $sourceNumber, ReferenceResolver $references): SyncResolution
+    {
+        $reasons = [];
+        $source = $references->sourceName();
+        $target = $references->targetName();
+
+        $date = $this->date($payload, 'date');
+        $requiredDate = $this->date($payload, 'requiredDate');
+
+        if ($date === null) {
+            $reasons[] = 'The document has no date.';
+        }
+
+        if ($requiredDate === null) {
+            $reasons[] = 'The document has no required date.';
+        }
+
+        if ($this->id($payload, 'costCenterId') !== null) {
+            $reasons[] = sprintf(
+                'Cost center "%s": matching cost centers in %s is not supported yet.',
+                $this->text($payload, 'costCenterName') ?? '#'.$this->id($payload, 'costCenterId'),
+                $target,
+            );
+        }
+
+        if ($this->id($payload, 'projectId') !== null) {
+            $reasons[] = sprintf(
+                'Project "%s": matching projects in %s is not supported yet.',
+                $this->text($payload, 'projectName') ?? '#'.$this->id($payload, 'projectId'),
+                $target,
+            );
+        }
+
+        $marker = sprintf('[SYNC %s: %s]', $source, $sourceNumber);
+        $notes = $this->text($payload, 'notes');
+        $notes = $notes === null ? $marker : $notes.' '.$marker;
+
+        if (mb_strlen($notes) > self::NOTES_MAX) {
+            $reasons[] = sprintf('The notes are too long to add the sync marker (at most %d characters).', self::NOTES_MAX);
+        }
+
+        /** @var list<array<string, mixed>> $lines */
+        $lines = array_values(array_filter(is_array($payload['lines'] ?? null) ? $payload['lines'] : [], 'is_array'));
+
+        if ($lines === []) {
+            $reasons[] = 'The document has no lines.';
+        }
+
+        foreach ($lines as $index => $line) {
+            if (! is_numeric($line['qty'] ?? null) || (float) $line['qty'] <= 0) {
+                $reasons[] = sprintf('Line %d, %s: the quantity must be more than zero.', $index + 1, $this->text($line, 'productCode') ?? '?');
+            }
+        }
+
+        $sourceBranchId = $this->id($payload, 'branchId');
+        $sourceTemplateId = $this->id($payload, 'templateId');
+        $branch = null;
+        $template = null;
+
+        if ($sourceBranchId === null) {
+            $reasons[] = 'The document has no branch.';
+        } else {
+            try {
+                $branch = $references->branch($sourceBranchId, $this->text($payload, 'branchName'));
+            } catch (UnresolvedReference $unresolved) {
+                $reasons[] = $unresolved->getMessage();
+            }
+        }
+
+        if ($sourceTemplateId === null) {
+            $reasons[] = sprintf('The document has no request template. Lines can only be matched in %s through a template.', $target);
+        } elseif ($branch !== null && $sourceBranchId !== null) {
+            try {
+                $template = $references->requestTemplate($sourceBranchId, $sourceTemplateId, $branch);
+            } catch (UnresolvedReference $unresolved) {
+                $reasons[] = $unresolved->getMessage();
+            }
+        }
+
+        $draftLines = [];
+
+        if ($branch !== null && $template !== null && $sourceBranchId !== null && $sourceTemplateId !== null) {
+            [$draftLines, $lineReasons] = $this->resolveLines(
+                $lines,
+                $references->sourceTemplateLines($sourceBranchId, $sourceTemplateId),
+                $references->targetTemplateLines($branch->targetId, $template->targetId),
+                $branch,
+                $template,
+                $source,
+                $target,
+            );
+            array_push($reasons, ...$lineReasons);
+        }
+
+        if ($reasons !== [] || $branch === null || $template === null || $date === null || $requiredDate === null) {
+            return SyncResolution::blocked($reasons);
+        }
+
+        $draft = new PurchaseRequestDraft(
+            branchId: $branch->targetId,
+            date: $date,
+            requiredDate: $requiredDate,
+            lines: $draftLines,
+            templateId: $template->targetId,
+            notes: $notes,
+            costCenterId: null,
+            projectId: null,
+            isTemplate: ($payload['isTemplate'] ?? false) === true,
+        );
+
+        /** @var array<string, mixed> $array */
+        $array = json_decode((string) json_encode($draft), true);
+
+        return SyncResolution::ready($array);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lines
+     * @param  list<PurchaseRequestTemplateLine>  $sourceTemplateLines
+     * @param  list<PurchaseRequestTemplateLine>  $targetTemplateLines
+     * @return array{0: list<PurchaseRequestDraftLine>, 1: list<string>}
+     */
+    private function resolveLines(
+        array $lines,
+        array $sourceTemplateLines,
+        array $targetTemplateLines,
+        ResolvedReference $branch,
+        ResolvedReference $template,
+        string $source,
+        string $target,
+    ): array {
+        $draftLines = [];
+        $reasons = [];
+        $seen = [];
+
+        foreach ($lines as $index => $line) {
+            $number = $index + 1;
+            $code = $this->text($line, 'productCode') ?? '';
+            $uom = $this->text($line, 'uomName');
+            $productDetailId = $this->id($line, 'productDetailId');
+            $processId = $this->id($line, 'requestProcessId');
+
+            $sourceProcess = null;
+
+            foreach ($sourceTemplateLines as $candidate) {
+                if ($candidate->productDetailId === $productDetailId && $candidate->requestProcessId === $processId) {
+                    $sourceProcess = $candidate->requestProcessName;
+
+                    break;
+                }
+            }
+
+            if ($sourceProcess === null || trim($sourceProcess) === '') {
+                $reasons[] = sprintf(
+                    '%s: its request process is no longer on template "%s" at %s, so it cannot be matched in %s.',
+                    $this->describe($number, $code, $uom), $template->matchedOn, $source, $target,
+                );
+
+                continue;
+            }
+
+            $matches = array_values(array_filter(
+                $targetTemplateLines,
+                fn (PurchaseRequestTemplateLine $candidate): bool => ReferenceResolver::normalise($candidate->productCode) === ReferenceResolver::normalise($code)
+                    && ReferenceResolver::normalise($candidate->uomName) === ReferenceResolver::normalise($uom)
+                    && ReferenceResolver::normalise($candidate->requestProcessName) === ReferenceResolver::normalise($sourceProcess),
+            ));
+
+            $described = $this->describe($number, $code, $uom, $sourceProcess);
+            $templateName = $template->targetLabel ?? $template->matchedOn;
+
+            if ($matches === []) {
+                $reasons[] = sprintf('%s: not on template "%s" for branch %s in %s.', $described, $templateName, $branch->matchedOn, $target);
+
+                continue;
+            }
+
+            if (count($matches) > 1) {
+                $reasons[] = sprintf('%s: on template "%s" for branch %s in %s %d times.', $described, $templateName, $branch->matchedOn, $target, count($matches));
+
+                continue;
+            }
+
+            $key = $matches[0]->productDetailId.':'.$matches[0]->requestProcessId;
+
+            if (isset($seen[$key])) {
+                $reasons[] = sprintf('%s: matches the same product in %s as line %d.', $described, $target, $seen[$key]);
+
+                continue;
+            }
+
+            $seen[$key] = $number;
+
+            $draftLines[] = new PurchaseRequestDraftLine(
+                productDetailId: $matches[0]->productDetailId,
+                requestProcessId: $matches[0]->requestProcessId,
+                qty: is_numeric($line['qty'] ?? null) ? (float) $line['qty'] : 0.0,
+                notes: $this->text($line, 'notes'),
+            );
+        }
+
+        return [$draftLines, $reasons];
+    }
+
+    private function describe(int $number, string $code, ?string $uom, ?string $process = null): string
+    {
+        $details = array_filter([$uom, $process], static fn (?string $part): bool => $part !== null && $part !== '');
+
+        return sprintf('Line %d, %s', $number, $code).($details === [] ? '' : ' ('.implode(', ', $details).')');
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     */
+    private function text(array $values, string $key): ?string
+    {
+        $value = $values[$key] ?? null;
+
+        return is_string($value) && trim($value) !== '' ? trim($value) : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     */
+    private function id(array $values, string $key): ?int
+    {
+        $value = $values[$key] ?? null;
+
+        return is_int($value) && $value > 0 ? $value : null;
+    }
+
+    /**
+     * YYYY-MM-DD, the format the create is assumed to take
+     * (PurchaseRequestDraft).
+     *
+     * @param  array<string, mixed>  $values
+     */
+    private function date(array $values, string $key): ?string
+    {
+        $value = $this->text($values, $key);
+
+        return $value !== null && preg_match('/^\d{4}-\d{2}-\d{2}/', $value) === 1 ? substr($value, 0, 10) : null;
+    }
+}

@@ -243,6 +243,26 @@ This is a hard constraint on the gateway's design:
 - Never returned to React, never written to logs, never placed in Inertia props.
 - Encrypted at rest where the deployment requires it.
 - Invalidate the cached token immediately on `EC03100001`.
+- One cached session per **named connection** (ADR-035). The `default` connection keeps
+  the key `esb:token:{env}`; another connection uses `esb:token:{name}:{env}`.
+
+### Named connections (ADR-035)
+
+The gateway can hold more than one ESB credential, each under a connection name. This
+exists for syncing transactions from one ESB database to another
+(`docs/usulan-sinkronisasi-antar-koneksi-esb.md`).
+
+- `default` is what every module uses. It resolves exactly as described above: an
+  `esb_connections` row, then the `ESB_BASE_URL_*` override, then `config/esb.php`.
+- Any other name, e.g. `db2`, resolves **only** from its own `esb_connections` rows. It
+  never falls back to the environment, `config/esb.php`, or the default connection's
+  credential. A missing or inactive row is an `EsbConfigurationException`, and nothing
+  is sent.
+- Its credential comes from its own row for `esb.auth.family` (`core`). Every other
+  family it uses needs its own row.
+- Code reaches it through `EsbAdapters::for('db2')->make(SomeSource::class)`. Container
+  bindings stay on `default`.
+- `integration_logs.connection` records which connection made each call.
 
 ## Response Envelope
 

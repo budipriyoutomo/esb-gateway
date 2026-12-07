@@ -90,6 +90,7 @@ use App\Http\Controllers\SupplierCategories\SupplierCategoryWriteController;
 use App\Http\Controllers\Suppliers\SupplierAttachmentController;
 use App\Http\Controllers\Suppliers\SupplierController;
 use App\Http\Controllers\Suppliers\SupplierWriteController;
+use App\Http\Controllers\TransactionSync\TransactionSyncController;
 use App\Http\Controllers\Units\UnitFormController;
 use App\Http\Controllers\Units\UnitOfMeasureController;
 use App\Http\Controllers\Units\UnitWriteController;
@@ -1122,6 +1123,21 @@ Route::middleware('auth')->group(function () {
     // Reverting drops the row and hands the family back to config/esb.php.
     Route::delete('esb-connections/{family}', [EsbConnectionController::class, 'destroy'])
         ->name('esb-connections.destroy');
+
+    // Transaction sync between two named ESB connections (ADR-035,
+    // TODO-sync-transaksi.md). Phase 2: pull into the gateway and look at
+    // what was pulled; Phase 3: validate against the target (reads only).
+    // Both run on the queue; stored copies are read-only, so a document has
+    // no write route.
+    Route::get('transaction-sync', [TransactionSyncController::class, 'index'])
+        ->name('transaction-sync.index');
+    Route::post('transaction-sync/pull', [TransactionSyncController::class, 'pull'])
+        ->name('transaction-sync.pull');
+    Route::post('transaction-sync/validate', [TransactionSyncController::class, 'validateDocuments'])
+        ->name('transaction-sync.validate');
+    Route::get('transaction-sync/documents/{document}', [TransactionSyncController::class, 'show'])
+        ->whereNumber('document')
+        ->name('transaction-sync.show');
 
     Route::get('users', [UserController::class, 'index'])->name('users.index');
 

@@ -61,6 +61,8 @@ export type Permission =
     | 'closing-recaps.view'
     | 'closing-mappings.manage'
     | 'closing-recaps.process'
+    | 'transaction-sync.view'
+    | 'transaction-sync.run'
     | 'users.view'
     | 'users.manage'
     | 'roles.view'

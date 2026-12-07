@@ -599,4 +599,20 @@ enum AuditAction: string
     case ClosingSalesPrepared = 'closing-sales.prepared';
 
     case ClosingSalesSent = 'closing-sales.sent';
+
+    /**
+     * Someone asked for transactions to be pulled from a source connection
+     * into the gateway (ADR-035, TODO-sync-transaksi.md Phase 2). The
+     * metadata names the run, the type, both connections and the filter.
+     * What each document went through is in sync_document_events.
+     */
+    case TransactionSyncPullRequested = 'transaction-sync.pull-requested';
+
+    /**
+     * Someone asked for a pair's stored copies to be validated against the
+     * target again (TODO-sync-transaksi.md Phase 3), optionally forgetting
+     * the remembered reference matches first (`filters.refresh_mapping`).
+     * The validation that follows every pull is not recorded here.
+     */
+    case TransactionSyncValidateRequested = 'transaction-sync.validate-requested';
 }

@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-04
+2026-12-07
 
 ## Current Phase
 
@@ -2879,3 +2879,147 @@ against **our own contract revision 3 proposal** (TBD, not yet confirmed by sync
 - `php artisan test`: 2062 tests, 2036 passed, 26 skipped, 0 failures.
 - Pint pass, PHPStan 0 errors; `vp test` 82 files / 497 tests pass; `tsc --noEmit` pass;
   `vp check` pass; `npm run build` pass.
+
+## Update 2026-12-07 — Sinkronisasi transaksi DB 1 → DB 2, Fase 1: koneksi ESB bernama (ADR-035)
+
+**Selesai**
+- Desain: `docs/usulan-sinkronisasi-antar-koneksi-esb.md` (revisi 2: tarik → tampung di
+  PostgreSQL → validasi → dorong). Rencana: `TODO-sync-transaksi.md`. Keputusan:
+  ADR-035 (mengamandemen ADR-009 dan ADR-018).
+- Migrasi `2026_12_07_090000_add_connection_to_esb_connections_and_integration_logs`:
+  `esb_connections.connection` (default `default`, unique
+  `(connection, family, environment)`) dan `integration_logs.connection`.
+- `EsbConnectionName` (slug), `EsbConnectionResolver::forConnection()` /
+  `connection()` / `isDefault()` / `connectionNames()`. Koneksi bernama hanya membaca
+  barisnya sendiri, tanpa fallback ke override, `config/esb.php`, atau kredensial
+  `default`.
+- `TokenManager`: cache per koneksi (`default` tetap `esb:token:{env}`).
+- `EsbContext->connection`; `EsbClient` mencatat koneksi di `integration_logs`.
+- `EsbAdapters::for($name)` → `EsbConnectionScope` (resolver + token + client +
+  `make(Source::class)`, menolak kelas yang tidak menerima `EsbClient $client`).
+- Layar ESB Connections: `?connection=`, field `connection` pada update/delete/probe,
+  tombol "New connection", "Use the default connection's host". `SaveEsbConnection` /
+  `RevertEsbConnection` per koneksi; audit mencatat `connection`.
+- `app:check-production-readiness` mengecek semua koneksi.
+- Test baru: `tests/Feature/Integrations/ESB/NamedEsbConnectionTest.php` (23),
+  `tests/Feature/EsbConnections/NamedEsbConnectionManagementTest.php` (17).
+- Docs: `docs/05-api-integration.md` (Named connections), `docs/07-database-design.md`.
+
+**Tersisa**
+- Fase 0 `TODO-sync-transaksi.md`: jawaban bisnis/ESB (B1, B2, B4, B5, T1, T6, …).
+  Blocked karena **keputusan bisnis/vendor**, bukan lingkungan.
+- Fase 2 (tabel tampung + Tarik) bisa dimulai tanpa jawaban di atas. Fase 3 butuh B1,
+  Fase 4 butuh T6.
+- `docs/04-functional-requirements.md` belum punya modul "Sinkronisasi Transaksi".
+- Viewer integration log belum menampilkan/memfilter kolom `connection`.
+
+**Known issues**
+- Tidak ada test komponen untuk halaman `esb-connections/index.tsx` (halaman ini memang
+  belum punya test sebelumnya).
+- Belum dicoba ke staging dengan token kedua sungguhan.
+
+**Assumptions / TBD**
+- Koneksi bernama butuh baris `core` dengan kredensial (`esb.auth.family`); keluarga
+  lain perlu baris sendiri. Asumsi A1 (host sama) hanya memengaruhi UI "Use the default
+  connection's host".
+
+**Checks dijalankan**
+- TDD: 40 test baru ditulis dulu dan terlihat merah (37 gagal; 3 regresi `default`
+  lolos sejak awal), lalu hijau.
+- Full suite setelah Fase 1: 2102 test, 2076 pass, 0 gagal (26 skipped). `tsc`,
+  `npm run build`, `vp test` pass.
+
+## Update 2026-12-07 — Sinkronisasi transaksi, Fase 2: tabel tampung + Tarik (Purchase Request)
+
+**Selesai**
+- Migrasi `2026_12_07_100000_create_sync_tables`: `sync_runs`, `sync_documents`
+  (unik per tipe + pasangan koneksi + nomor sumber), `sync_document_events`
+  (append-only). Didokumentasikan di `docs/07-database-design.md`.
+- `app/Sync/`: `SyncDocumentType`, `SyncDocumentStatus`, `SyncRunStatus`, `SyncStep`,
+  kontrak `SyncableDocument`, `SyncPullFilter`, `SyncListPage`/`SyncListItem`,
+  registry `SyncDocumentTypes`, dan `Types/PurchaseRequestSync` (hash hanya dari field
+  yang akan dikirim; stok, saran, nomor PO/transfer terkait tidak ikut).
+- `App\Actions\TransactionSync\PullSyncDocuments` + job `App\Jobs\PullSyncDocuments`
+  (`tries=1`): batas 500 dokumen per run, salinan yang belum dikirim diganti bila
+  sumber berubah, salinan yang sudah dikirim jadi `changed_at_source` (salinan lama
+  disimpan, versi baru di event), `sending`/`unconfirmed` tidak diubah. Error ESB
+  menghentikan run dengan alasan.
+- Permission `transaction-sync.view` / `transaction-sync.run` (Super Admin), audit
+  `transaction-sync.pull-requested`.
+- Halaman `/transaction-sync` (form Tarik, filter status, daftar, riwayat run, polling
+  3 detik selama run berjalan) dan `/transaction-sync/documents/{id}` (detail read-only
+  + riwayat). Menu "Transaction sync".
+- Test: `tests/Feature/TransactionSync/PullSyncDocumentsTest.php` (17),
+  `TransactionSyncPageTest.php` (11), `resources/js/pages/transaction-sync/index.test.tsx` (5),
+  fixture `tests/Fixtures/CorePurchaseRequest.php`.
+
+**Tersisa**
+- Pemilih cabang di form Tarik (backend sudah menerima `branch_ids`).
+- B3 (filter status dokumen sumber) ditunda ke Fase 3: mapping `statusId` PR belum
+  terdokumentasi, jadi semua status ditarik dan status sumber disimpan.
+- Fase 3 (validasi ke target) butuh jawaban B1; Fase 4 (kirim) butuh T6.
+
+**Known issues**
+- Belum dicoba ke staging dengan dua token sungguhan.
+- Retensi `payload` (data keuangan) belum diputuskan (Usulan §9 B9).
+
+**Assumptions / TBD**
+- Satu run per tipe + pasangan koneksi, dijaga di controller (`lockForUpdate`), bukan
+  constraint DB.
+- Daftar PR memakai endpoint list + detail per nomor; batas 500 dokumen per run
+  (`PullSyncDocuments::MAX_DOCUMENTS`) — TBD bila volume nyata lebih besar.
+
+**Checks dijalankan**
+- TDD: test Fase 2 ditulis dulu dan terlihat merah, lalu hijau.
+- PHPStan, Pint, `vp check`, `tsc`, `npm run build` — pass.
+- Full suite: `php artisan test` 2130 test, 2104 pass, 0 gagal (26 skipped);
+  `vp test` 502 test pass (setelah `navigation.test.ts` ditambah "Transaction sync"
+  di grup System); `npm run build` pass.
+
+## Update 2026-12-07 — Sinkronisasi transaksi, Fase 3: validasi + pratinjau (Purchase Request)
+
+**Selesai**
+- Keputusan bisnis: **B1 = cocokkan lewat kode**, **B3 = semua status** (dicatat di
+  ADR-035 "Decided since", `TODO-sync-transaksi.md` Fase 0).
+- `App\Sync\ReferenceResolver`: cabang via kode, request template via nama di cabang
+  tujuan, baris via kode produk + satuan + nama request process di template tujuan
+  (memberi `productDetailId`/`requestProcessId` DB 2). Hanya GET, ke kedua koneksi.
+- `SyncableDocument::resolve()` + `PurchaseRequestSync::resolve()` → `SyncResolution`
+  (draft `PurchaseRequestDraft` dalam ID DB 2 + penanda `[SYNC <sumber>: <nomor>]` di
+  notes, atau semua alasan blokir).
+- Migrasi `2026_12_07_110000_add_validation_to_sync_tables`: `sync_reference_map`,
+  `sync_documents.validated_hash`. Model `SyncReferenceMapping`.
+- `App\Actions\TransactionSync\ValidateSyncDocuments` + job; otomatis setelah tarik yang
+  `finished`; route `transaction-sync.validate` (opsi `refresh_mapping`), audit
+  `transaction-sync.validate-requested`.
+- `StartSyncRun`: satu run per tipe + pasangan koneksi (cache lock atomik + cek dalam
+  transaksi), dipakai pull, validate, dan job pull.
+- UI: tombol "Validate again" / "Reload mapping and validate", run validasi di riwayat,
+  detail dokumen menampilkan "What <target> will receive".
+- Test: `ValidateSyncDocumentsTest.php` (29), `TransactionSyncPageTest.php` (+6 → 17),
+  `index.test.tsx` (+2 → 7). `PullSyncDocumentsTest` disesuaikan dengan signature job.
+
+**Tersisa**
+- Fase 4 (kirim ke DB 2) butuh T6 (hak create token 2) dan B4 (draft/approve).
+- Pemilih cabang di form tarik (dari Fase 2).
+- Uji coba di staging dengan token kedua sungguhan.
+
+**Known issues**
+- Cost center / project belum bisa dicocokkan (tidak ada adapter; ADR-019 butuh contoh
+  respons nyata) → dokumen yang mengisinya `blocked`.
+- Dokumen tanpa request template `blocked`: `requestProcessId` DB 2 hanya didapat dari
+  template.
+- Pemetaan cabang/template yang tersimpan bisa basi bila DB 2 mengubah master; operator
+  memakai "Reload mapping and validate".
+
+**Assumptions / TBD**
+- Nama request process ("Purchase", "Transfer", …) sama di kedua database — dipakai
+  untuk mencocokkan baris (`PurchaseRequestSync::resolveLines`).
+- Batas notes 1000 karakter mengikuti form gateway (`SavePurchaseRequestRequest`); ESB
+  tidak mendokumentasikan batasnya (TBD).
+
+**Checks dijalankan**
+- TDD: test validasi (28 merah), test halaman (7 merah), test UI (2 merah) → hijau.
+- `php artisan test`: 2165 test, 2139 pass, 0 gagal (26 skipped).
+- `vp test`: 504 pass. `vp check`, `tsc`, PHPStan (seluruh proyek), Pint — pass.
+- `npm run build` — pass.

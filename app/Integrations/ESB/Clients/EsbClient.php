@@ -191,6 +191,7 @@ class EsbClient
             family: $family,
             method: $method,
             path: $path,
+            connection: $this->connectionResolver->connection(),
         );
 
         $startedAt = now();
@@ -442,6 +443,7 @@ class EsbClient
                 'correlation_id' => $context->correlationId,
                 'operation' => $context->operation,
                 'family' => $context->family !== null ? $context->family->value : 'unknown',
+                'connection' => $context->connection ?? $this->connectionResolver->connection(),
                 'environment' => (string) $this->config->get('esb.environment'),
                 'method' => $context->method ?? 'UNKNOWN',
                 'path' => $context->path ?? '',

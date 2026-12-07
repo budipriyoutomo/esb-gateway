@@ -52,17 +52,34 @@ type Connection = {
 
 type ProbeResult = {
     family: string;
+    connection?: string;
     reachable: boolean | null;
     outcome: string | null;
     message: string;
 };
 
 type Props = {
+    connection: string;
+    connectionNames: string[];
     connections: Connection[];
+    defaultBaseUrls: Record<string, string | null> | null;
     environment: string;
     authMechanism: string;
     canManage: boolean;
 };
+
+const DEFAULT_CONNECTION = 'default';
+
+/** Mirrors EsbConnectionName::PATTERN on the server. */
+const CONNECTION_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,31}$/;
+
+/**
+ * Sent with every write so a named connection's rows are the ones changed.
+ * Left out for the default connection, which is what an absent name means.
+ */
+function connectionPayload(connection: string): { connection?: string } {
+    return connection === DEFAULT_CONNECTION ? {} : { connection };
+}
 
 const SOURCE_LABEL: Record<ConnectionSource, string> = {
     disabled: 'Edited here',
@@ -99,7 +116,10 @@ const OUTCOME_HINT: Record<string, string> = {
 };
 
 export default function EsbConnectionsIndex({
+    connection,
+    connectionNames,
     connections,
+    defaultBaseUrls,
     environment,
     authMechanism,
     canManage,
@@ -109,11 +129,23 @@ export default function EsbConnectionsIndex({
     const probe = flash.probe as ProbeResult | null;
     const [editing, setEditing] = useState<Connection | null>(null);
     const [probing, setProbing] = useState<string | null>(null);
+    const [addingConnection, setAddingConnection] = useState(false);
+    const isDefault = connection === DEFAULT_CONNECTION;
+    const names = connectionNames.includes(connection)
+        ? connectionNames
+        : [...connectionNames, connection];
+
+    function openConnection(name: string) {
+        router.get(
+            '/esb-connections',
+            name === DEFAULT_CONNECTION ? {} : { connection: name },
+        );
+    }
 
     function runProbe(family: string) {
         router.post(
             `/esb-connections/${family}/test`,
-            {},
+            connectionPayload(connection),
             {
                 preserveScroll: true,
                 onStart: () => {
@@ -136,14 +168,59 @@ export default function EsbConnectionsIndex({
                     description={`Environment: ${environment}. Authentication: ${authMechanism}.`}
                 />
 
-                <p className="text-muted-foreground max-w-3xl text-sm">
-                    A connection saved here overrides{' '}
-                    <code>config/esb.php</code> for this environment, so an ESB
-                    can be repointed without a deploy. Credentials are encrypted
-                    at rest and never shown again after they are saved &mdash;
-                    the most this screen will tell you is whether one is stored.
-                    Every change is recorded in the audit log.
-                </p>
+                <div className="flex flex-wrap items-end gap-2">
+                    <div className="grid gap-2">
+                        <Label htmlFor="connection">Connection</Label>
+                        <Select
+                            value={connection}
+                            onValueChange={openConnection}
+                        >
+                            <SelectTrigger id="connection" className="w-56">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {names.map((name) => (
+                                    <SelectItem key={name} value={name}>
+                                        {name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    {canManage && (
+                        <Button
+                            variant="outline"
+                            onClick={() => {
+                                setAddingConnection(true);
+                            }}
+                        >
+                            New connection
+                        </Button>
+                    )}
+                </div>
+
+                {isDefault ? (
+                    <p className="text-muted-foreground max-w-3xl text-sm">
+                        A connection saved here overrides{' '}
+                        <code>config/esb.php</code> for this environment, so an
+                        ESB can be repointed without a deploy. Credentials are
+                        encrypted at rest and never shown again after they are
+                        saved &mdash; the most this screen will tell you is
+                        whether one is stored. Every change is recorded in the
+                        audit log.
+                    </p>
+                ) : (
+                    <p className="text-muted-foreground max-w-3xl text-sm">
+                        The <code>{connection}</code> connection reaches another
+                        ESB database with its own credential. It uses only the
+                        families saved here and{' '}
+                        <strong>never falls back</strong> to{' '}
+                        <code>config/esb.php</code> or the default connection.
+                        Save at least the <code>core</code> family with a
+                        credential. Credentials are encrypted at rest, never
+                        shown again, and every change is audited.
+                    </p>
+                )}
 
                 {flash.status && (
                     <p className="border-success/30 bg-success/10 rounded-xl border p-3 text-sm">
@@ -155,7 +232,10 @@ export default function EsbConnectionsIndex({
                     <div className="border-sidebar-border/70 dark:border-sidebar-border rounded-xl border p-4">
                         <div className="flex flex-wrap items-center gap-2">
                             <span className="font-mono text-xs">
-                                {probe.family}
+                                {probe.connection &&
+                                probe.connection !== DEFAULT_CONNECTION
+                                    ? `${probe.connection} / ${probe.family}`
+                                    : probe.family}
                             </span>
                             <Badge
                                 variant={
@@ -218,14 +298,21 @@ export default function EsbConnectionsIndex({
                                                 SOURCE_HINT[connection.source]
                                             }
                                         >
-                                            {SOURCE_LABEL[connection.source]}
+                                            {!isDefault &&
+                                            connection.source === 'none'
+                                                ? 'Not set'
+                                                : SOURCE_LABEL[
+                                                      connection.source
+                                                  ]}
                                         </span>
                                     </TableCell>
                                     <TableCell>
                                         <span className="text-muted-foreground text-xs">
                                             {connection.hasCredential
                                                 ? 'Stored'
-                                                : 'From environment'}
+                                                : isDefault
+                                                  ? 'From environment'
+                                                  : 'Not stored'}
                                         </span>
                                     </TableCell>
                                     <TableCell>
@@ -291,10 +378,22 @@ export default function EsbConnectionsIndex({
 
             {editing && (
                 <EditConnectionDialog
+                    connectionName={connection}
                     connection={editing}
+                    defaultBaseUrl={defaultBaseUrls?.[editing.family] ?? null}
                     environment={environment}
                     onClose={() => {
                         setEditing(null);
+                    }}
+                />
+            )}
+
+            {addingConnection && (
+                <NewConnectionDialog
+                    existing={names}
+                    onOpen={openConnection}
+                    onClose={() => {
+                        setAddingConnection(false);
                     }}
                 />
             )}
@@ -302,16 +401,107 @@ export default function EsbConnectionsIndex({
     );
 }
 
+/**
+ * Starting a connection only opens it: nothing is stored until a family is
+ * saved, so an abandoned name leaves no trace.
+ */
+function NewConnectionDialog({
+    existing,
+    onOpen,
+    onClose,
+}: {
+    existing: string[];
+    onOpen: (name: string) => void;
+    onClose: () => void;
+}) {
+    const [name, setName] = useState('');
+    const trimmed = name.trim();
+    const error =
+        trimmed === ''
+            ? null
+            : !CONNECTION_NAME_PATTERN.test(trimmed)
+              ? 'Use a lowercase slug: a letter, then letters, digits, "-" or "_", at most 32 characters.'
+              : existing.includes(trimmed)
+                ? 'A connection with this name already exists.'
+                : null;
+
+    function submit(event: React.FormEvent) {
+        event.preventDefault();
+
+        if (trimmed === '' || error !== null) {
+            return;
+        }
+
+        onClose();
+        onOpen(trimmed);
+    }
+
+    return (
+        <Dialog
+            open
+            onOpenChange={(open) => {
+                if (!open) {
+                    onClose();
+                }
+            }}
+        >
+            <DialogContent>
+                <form onSubmit={submit}>
+                    <DialogHeader>
+                        <DialogTitle>New connection</DialogTitle>
+                        <DialogDescription>
+                            A named connection reaches another ESB database with
+                            its own credential, for example <code>db2</code>. It
+                            is saved when you save its first family.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="grid gap-2 py-4">
+                        <Label htmlFor="new_connection_name">Name</Label>
+                        <Input
+                            id="new_connection_name"
+                            autoComplete="off"
+                            value={name}
+                            onChange={(event) => {
+                                setName(event.target.value);
+                            }}
+                            placeholder="db2"
+                        />
+                        {error && (
+                            <p className="text-destructive text-xs">{error}</p>
+                        )}
+                    </div>
+
+                    <DialogFooter>
+                        <Button
+                            type="submit"
+                            disabled={trimmed === '' || error !== null}
+                        >
+                            Open
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
 function EditConnectionDialog({
+    connectionName,
     connection,
+    defaultBaseUrl,
     environment,
     onClose,
 }: {
+    connectionName: string;
     connection: Connection;
+    defaultBaseUrl: string | null;
     environment: string;
     onClose: () => void;
 }) {
+    const isDefault = connectionName === DEFAULT_CONNECTION;
     const form = useForm({
+        ...connectionPayload(connectionName),
         base_url: connection.baseUrl ?? '',
         auth_mechanism: connection.authMechanism,
         static_token: '',
@@ -342,12 +532,17 @@ function EditConnectionDialog({
                 <form onSubmit={submit}>
                     <DialogHeader>
                         <DialogTitle>
-                            Edit the {connection.family} connection
+                            {isDefault
+                                ? `Edit the ${connection.family} connection`
+                                : `Edit ${connection.family} on the "${connectionName}" connection`}
                         </DialogTitle>
                         <DialogDescription>
-                            This repoints the {connection.family} family in the{' '}
-                            {environment} environment. Traffic moves as soon as
-                            you save.
+                            This repoints the {connection.family} family
+                            {isDefault
+                                ? ''
+                                : ` of the "${connectionName}" connection`}{' '}
+                            in the {environment} environment. Traffic moves as
+                            soon as you save.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -365,6 +560,25 @@ function EditConnectionDialog({
                                 }}
                                 placeholder="https://"
                             />
+                            {!isDefault &&
+                                defaultBaseUrl !== null &&
+                                form.data.base_url !== defaultBaseUrl && (
+                                    <Button
+                                        type="button"
+                                        variant="link"
+                                        size="sm"
+                                        className="h-auto justify-start p-0 text-xs"
+                                        onClick={() => {
+                                            form.setData(
+                                                'base_url',
+                                                defaultBaseUrl,
+                                            );
+                                        }}
+                                    >
+                                        Use the default connection&apos;s host (
+                                        {defaultBaseUrl})
+                                    </Button>
+                                )}
                             {form.errors.base_url && (
                                 <p className="text-destructive text-xs">
                                     {form.errors.base_url}
@@ -485,8 +699,9 @@ function EditConnectionDialog({
                                 <Label htmlFor="is_active">Active</Label>
                                 <p className="text-muted-foreground text-xs">
                                     When off, the gateway refuses every call to
-                                    the {connection.family} family. It does not
-                                    fall back to configuration.
+                                    the {connection.family} family
+                                    {isDefault ? '' : ` of this connection`}. It
+                                    does not fall back to configuration.
                                 </p>
                             </div>
                         </div>
@@ -508,13 +723,18 @@ function EditConnectionDialog({
                                     router.delete(
                                         `/esb-connections/${connection.family}`,
                                         {
+                                            data: connectionPayload(
+                                                connectionName,
+                                            ),
                                             preserveScroll: true,
                                             onSuccess: onClose,
                                         },
                                     );
                                 }}
                             >
-                                Revert to configuration
+                                {isDefault
+                                    ? 'Revert to configuration'
+                                    : 'Remove from this connection'}
                             </Button>
                         )}
                         <Button type="submit" disabled={form.processing}>

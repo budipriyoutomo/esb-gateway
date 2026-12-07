@@ -50,6 +50,7 @@ describe('mainNavigation', () => {
             'Integration logs',
             'Endpoint catalog',
             'ESB connections',
+            'Transaction sync',
             'Users',
         ]);
     });
