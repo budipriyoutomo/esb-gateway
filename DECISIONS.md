@@ -1954,3 +1954,147 @@ Facts from the code that constrain the setup:
 - Cost centers and projects have no adapter. A purchase request, a memorial journal
   line, a disbursement, a goods transfer request, a simple transfer, a goods delivery or
   a goods receipt, a purchase order, a purchase invoice or a simple purchase that carries either is blocked until one is written from a real ESB response (ADR-019).
+
+---
+
+## ADR-036 — Master Data Sync Between Named ESB Connections: Operator-Chosen Create or Update
+
+**Status:** Accepted (2026-12-08) — builds on ADR-035; amends its "copies are never
+edited / nothing is changed on the target" rule for master data only
+
+**Context**
+- ADR-035 syncs **transactions**: each is created once on the target, never edited, and
+  a reference the target lacks blocks the document. Purchase order, purchase invoice
+  and simple purchase are often blocked because the supplier or a product does not
+  exist on DB 2 yet (`docs/project-state.md`, update 2026-12-08 (7)).
+- The owner wants master data synced too (2026-12-08). The first modules are **supplier
+  category, supplier, pricelist, customer and customer pricelist**. The owner will name
+  further modules later.
+- Master data is not a document. It is identified by a code or a name, not a document
+  number, and it changes over time. A change at the source has to reach the target as
+  an update, not as a new copy.
+- ESB offers `/push` and `/pull` for customer, pricelist, customer pricelist and
+  customer category pricelist, between a parent and a child company only
+  (`docs/esb/esb-core-endpoints.md`). It offers none for suppliers or supplier
+  categories. DB 1 and DB 2 are parent and child today (T8, 2026-12-08), but the owner
+  will remove one of them: in the end only `db_prod` remains.
+- Write endpoints exist for all five modules: `POST /supplier/category/`, `PUT
+  /supplier/category/{id}`; `POST /supplier`, `PATCH /supplier/{id}`; `POST /customer`,
+  `PUT /customer/{id}`; `POST /pricelist` (a temporary pricelist), `PATCH
+  /pricelist/temp/{num}/authorize`, `PUT /pricelist/{id}`; `POST /customer-pricelist`,
+  `PATCH /customer-pricelist/{id}`.
+
+**Decision**
+- Master sync is a **separate kind of sync** beside transaction sync. It has its own
+  contract, `App\Sync\Masters\SyncableMaster`, and its own registry,
+  `SyncMasterTypes`, with one implementation per module (`SyncMasterType` enum). It
+  reuses the named connections, `EsbAdapters::for()`, `ReferenceResolver`,
+  `sync_reference_map`, `StartSyncRun`, the write guard (ADR-021) and the audit log. A
+  transaction type and a master type are never mixed in one run.
+- Records are held in their own table, `sync_master_records`. The key is `(source,
+  target, master_type, source_key)`. A record stores the source payload, its hash, the
+  target match it was compared with, and the field-by-field difference.
+- **Matching is by a natural key, never by source id** (as B1). Proposed keys, to be
+  checked against real responses before each module is built:
+  - supplier category: name;
+  - supplier: supplier code;
+  - customer: customer code;
+  - pricelist: supplier code + product code + unit + currency;
+  - customer pricelist: customer code + product code + unit + currency.
+  References inside a record (category, currency, COA account, product, payment method
+  and so on) are matched as in ADR-035. A reference without exactly one match blocks the
+  record, with every reason listed.
+- **The operator chooses the action for every record. The gateway never chooses.**
+  Comparing a record gives one of these results:
+  - `new`: no target record has the key. **Create** is offered.
+  - `different`: exactly one target record has the key, and some fields differ.
+    **Update** is offered, and **Create** too.
+  - `same`: one match, nothing differs. No action is needed.
+  - `ambiguous`: more than one target record has the key. No action until it is
+    resolved on the target.
+  - `blocked`: a reference cannot be matched. No action.
+  Before each action, the screen shows the source data, the matched target record (its
+  id, code and name), and each field that would change (old value → new value), with a
+  plain explanation of what the action will do. Create on a `different` record warns
+  that the target already holds a record with the same key, and that the ERP may refuse
+  the create or keep both.
+- **Update overwrites the target with the source** for every field the module sends.
+  Fields the source does not have are left as they are on the target.
+- **All the data is copied** (owner, 2026-12-08). For a supplier this includes contacts,
+  bank accounts (shown in full, as decided 2026-10-22) and supplier product codes.
+  Attachments are copied if the ESB lets the gateway download them from the source.
+- **A pricelist is authorized automatically** on the target after it is created (owner,
+  2026-12-08). The create makes a temporary pricelist, and the gateway authorizes it at
+  once. A failed authorize leaves it as a proposal and is reported. The create is not
+  undone.
+- The sending rules of ADR-035 apply unchanged. A record is held in `sending` before its
+  write. A write is never retried. An unclear outcome makes the record `unconfirmed` and
+  stops the run. A refusal for the record's own sake makes it `failed`.
+- The gateway **never deletes, deactivates or restores** a master record on the target.
+- Modules that depend on another one are not cascaded. A supplier whose category is not
+  on the target is `blocked` until the category is synced. Order: supplier category →
+  supplier → pricelist; customer → customer pricelist.
+- Permissions: `master-sync.view` and `master-sync.run`, for Super Admin only.
+
+**Reason**
+- An automatic choice between create and update can duplicate a supplier or overwrite
+  the wrong customer. Both are hard to undo in an ERP. The operator knows the data; the
+  gateway shows what will happen.
+- The transaction contract (`create()` once, `changed_at_source` for later changes)
+  cannot express an update of an existing target record. Stretching it would weaken the
+  "never edited" rule that transactions rely on.
+- A separate table keeps master records out of the document lists, statuses and
+  counts of transaction sync.
+- ESB's own push/pull covers only some of the modules, and it needs the parent–child
+  link, which will go away. The gateway's sync works through the public API between any
+  two connections.
+
+**Consequences**
+- Master sync needs create and update adapters that the gateway does not have yet:
+  supplier create/update (blocked on `docs/esb/open-questions.md` 2.8: `greetingID` has
+  no list endpoint, and it is unclear whether `PATCH` without `supplierBank[]` deletes
+  the bank accounts) and every customer write. Supplier category, pricelist and
+  customer pricelist writes exist.
+- The pricelist key is a guess. A pricelist row may also depend on the branch or the
+  price date. If so, the key changes before that module is built.
+- A transaction blocked on a missing supplier or product can be unblocked by syncing
+  that master first, then running "Reload mapping and validate".
+- Once only `db_prod` remains, master sync has nothing to do. It is built for the period
+  while two databases exist.
+
+**Rejected**
+- Triggering ESB's own `/push` or `/pull`. It does not cover suppliers or supplier
+  categories, and it depends on a parent–child link that the owner will remove.
+- Choosing create or update automatically from the match. See Reason.
+- Adding master types to `SyncDocumentType` and `sync_documents`. See Reason.
+- Deactivating on the target the records that are no longer active at the source.
+  Nothing on the target is removed or deactivated automatically, as in ADR-035.
+
+**Open**
+- Further master modules (the owner will name them).
+- Supplier `greetingID` and bank account behaviour on update (open questions 2.8).
+- Whether supplier attachments can be read from the source.
+- The pricelist and customer pricelist keys, checked on staging.
+- Whether "update" of a pricelist should edit the active pricelist (`PUT
+  /pricelist/{id}`) or propose a new temporary pricelist and authorize it.
+
+**Decided since** (2026-12-09, Phases M1–M4 for supplier category)
+- Master runs have their own table, `sync_master_runs`, rather than a `master_type`
+  column on `sync_runs`: the transaction run model casts `document_type` to its enum,
+  and the transaction screen's run list stays free of master runs.
+- A record that is **inactive at the source** is `blocked`: the sync never creates or
+  changes inactive data. A target record that is inactive is shown with a note; the
+  sync does not restore it.
+- The send runs in the request, one record at a time, as its own `send` run under the
+  same one-run-per-pair lock. Right before the write it compares the record again and
+  refuses (`stale`) when the result differs from the `compared_hash` the operator was
+  shown.
+- A successful write leaves the record `synced` with the target id, and no action is
+  offered until the next comparison.
+- An `unconfirmed` send is settled by "I have checked the target": the record goes
+  back to `pulled`, and the next comparison shows whether the write happened. No id is
+  typed in by hand.
+- **Supplier category** key: the name, without case and with runs of spaces as one.
+  Two spellings of the same name compare as `different`, and an update makes the
+  target's spelling the source's. The target's list is read whole once per run: its
+  name filter is not documented to match exactly.

@@ -1,0 +1,169 @@
+# TODO — Sinkronisasi Master Data DB 1 → DB 2
+
+Rencana kerja untuk menyalin master data dari satu koneksi ESB ke koneksi lain, dengan
+**operator yang memilih Create atau Update** untuk tiap data. Keputusan dan alasannya ada
+di **ADR-036** (`DECISIONS.md`); fondasinya (koneksi bernama, run, resolver referensi,
+aturan kirim) dari **ADR-035** dan `TODO-sync-transaksi.md`.
+
+Status: `[ ]` belum, `[~]` sedang dikerjakan, `[x]` selesai, `[!]` terblokir (butuh
+jawaban ESB/bisnis).
+
+---
+
+## 0. Aturan main
+
+### 0.1 Berlaku dari `TODO-sync-transaksi.md` §0.1–0.2
+
+- TDD: **test gagal dulu**, baru implementasi. Commit dilakukan user per fase.
+- Write ke ESB **tidak pernah di-retry otomatis**. Klasifikasi respons hanya dari `code`.
+- Koneksi selain `default` tidak pernah fallback ke `.env`/config.
+- Token, credential, dan isi payload tidak masuk log, audit row, atau pesan error.
+- Checks per fase: `php artisan test`, `pint --test`, `phpstan analyse`,
+  `tsc --noEmit`, `vp check`, `npm run build`. Setelah fase: update
+  `docs/project-state.md` dan centang di file ini.
+
+### 0.2 Khusus master sync (ADR-036)
+
+- **Gateway tidak pernah memilih aksi.** Operator memilih **Create** atau **Update**
+  per data, setelah melihat data sumber, data tujuan yang cocok, dan daftar field yang
+  berubah (lama → baru) beserta penjelasan aksinya.
+- Pencocokan lewat **kunci alami** (kode/nama), tidak pernah lewat ID sumber.
+- **Semua data disalin** (termasuk kontak, rekening bank, kode produk supplier).
+- **Pricelist di-authorize otomatis** setelah dibuat di DB 2.
+- **Tidak pernah menghapus, menonaktifkan, atau me-restore** data di DB 2.
+- Tidak ada cascade antar modul: dependensi yang belum ada di DB 2 → `blocked`.
+  Urutan: Supplier Category → Supplier → Pricelist; Customer → Customer Pricelist.
+- Transaksi dan master tidak dicampur dalam satu run.
+
+### 0.3 Hasil perbandingan dan status (`sync_master_records`)
+
+Hasil bandingkan (`comparison`), dihitung ulang setiap validasi:
+
+| Hasil | Arti | Aksi yang ditawarkan |
+|---|---|---|
+| `new` | Kunci tidak ada di DB 2 | Create |
+| `different` | Tepat satu data DB 2 dengan kunci sama, ada field berbeda | Update, atau Create (dengan peringatan duplikat) |
+| `same` | Tepat satu cocok, tidak ada beda | — |
+| `ambiguous` | Lebih dari satu data DB 2 dengan kunci sama | — (bereskan di DB 2) |
+| `blocked` | Referensi di dalam data tidak cocok | — (alasan lengkap ditampilkan) |
+
+Status kirim (`status`):
+
+```
+pulled ──bandingkan──► compared ──operator pilih aksi──► sending ──► synced
+                                                            ├──► failed       (ESB menolak; boleh dicoba lagi)
+                                                            └──► unconfirmed  (tidak jelas; run berhenti; operator menyelesaikan)
+```
+
+`synced` + sumber berubah saat tarik berikutnya → kembali `compared` (bisa di-update lagi).
+
+---
+
+## Fase M0 — Keputusan
+
+- [x] Modul awal: Supplier Category, Supplier, Pricelist, Customer, Customer Pricelist
+      (owner, 2026-12-08).
+- [x] Create/Update dipilih operator, dengan keterangan dan data yang jelas (owner,
+      2026-12-08).
+- [x] Semua data disalin (owner, 2026-12-08).
+- [x] Pricelist di-authorize otomatis (owner, 2026-12-08).
+- [x] DB 1/DB 2 parent–child saat ini, tetapi nantinya hanya `db_prod` → push/pull ESB
+      tidak dipakai (owner, 2026-12-08).
+- [x] ADR-036 ditulis.
+- [ ] Modul master berikutnya — **owner akan menentukan**.
+- [ ] Update pricelist: edit pricelist aktif (`PUT /pricelist/{id}`) atau usulan temp baru
+      + authorize?
+- [!] Supplier `greetingID` (tidak ada endpoint list) dan perilaku `PATCH` tanpa
+      `supplierBank[]` — `docs/esb/open-questions.md` 2.8.
+- [ ] Lampiran supplier bisa diunduh dari sumber?
+
+---
+
+## Fase M1 — Fondasi ✅ (2026-12-09)
+
+- [x] Migration `2026_12_09_100000_create_sync_master_tables`: `sync_master_runs`,
+      `sync_master_records` (kunci, payload + hash, `comparison`, `draft`, `target_id`,
+      `target_snapshot`, `differences`, `notes`, `block_reasons`, `compared_hash`,
+      `status`, `chosen_action`, `last_error`; unique
+      `(master_type, source, target, source_key)`), `sync_master_record_events`
+      (append-only).
+      **Beda dari rencana:** run master punya tabel sendiri (`sync_master_runs`), bukan
+      kolom `master_type` di `sync_runs` — enum cast `document_type` di `SyncRun` dan
+      daftar run halaman transaksi tetap tidak tercampur.
+- [x] Enum `SyncMasterType`, `SyncMasterStep`, `SyncMasterStatus`,
+      `SyncMasterComparison` (`actions()`), `SyncMasterAction`.
+- [x] Kontrak `App\Sync\Masters\SyncableMaster` (`listPage`, `fetch`, `key`, `label`,
+      `fingerprint`, `resolve`, `findOnTarget`, `differences`, `create`, `update`) +
+      registry `SyncMasterTypes`. `afterCreate` untuk authorize pricelist ditunda sampai
+      modul Pricelist (ADR-015).
+- [x] `StartMasterSyncRun`: satu run per `(jenis, source, target)`, cache lock atomik.
+- [x] Permission `master-sync.view`, `master-sync.run` (Super Admin); audit
+      `master-sync.pull-requested`, `master-sync.compare-requested`,
+      `master-sync.record-sent`, `master-sync.record-unconfirmed`,
+      `master-sync.record-settled`.
+
+## Fase M2 — Tarik + Bandingkan + Halaman ✅ (2026-12-09)
+
+- [x] `PullSyncMasters` (action + job): semua halaman list sumber; kunci kosong
+      dilewati; sama → tidak disentuh; berubah → payload diganti, kembali `pulled`
+      (perbandingan dihapus), juga setelah `synced`; berubah saat `sending`/
+      `unconfirmed` → ditahan, hanya event `source_changed`. Pull selesai →
+      job `CompareSyncMasters`.
+- [x] `CompareSyncMasters` (action + job, hanya GET): data **nonaktif di sumber** →
+      `blocked` (sync tidak membuat/mengubah data nonaktif); `resolve()` gagal →
+      `blocked`; 0 / 1 / >1 kandidat → `new` / `same`|`different` / `ambiguous`.
+      Catatan target (mis. nonaktif di db2, tidak di-restore) disimpan di `notes`.
+      `compared_hash` atas hasil yang dilihat operator.
+- [x] Halaman `master-sync/index`: pilih jenis + sumber + tujuan, "Pull and compare",
+      "Compare again", filter per hasil, kolom aksi yang tersedia, riwayat run,
+      refresh otomatis saat run berjalan. Sidebar "Master sync".
+- [x] Halaman `master-sync/show`: data sumber vs db2 berdampingan (field berbeda
+      ditandai), tabel field yang berubah (lama → baru), penjelasan tiap aksi dari server
+      (`describeAction`), peringatan duplikat untuk Create pada `different`, dialog
+      konfirmasi yang menyebut environment, riwayat event.
+- [x] Test: `MasterSyncPageTest` (10), `show.test.tsx` (4).
+- [ ] Test komponen `index.tsx`.
+
+## Fase M3 — Kirim ✅ (2026-12-09)
+
+- [x] `SendSyncMaster` (sinkron, per data): run `send` sendiri; bandingkan ulang
+      tepat sebelum kirim → hash beda dari yang dilihat operator = `Stale`, tidak
+      dikirim; aksi tidak ditawarkan = `NotAllowed`; `sending` di-commit sebelum write;
+      tanpa retry; tidak jelas atau create tanpa id → `unconfirmed`; ditolak
+      (validasi/bisnis/not found) → `failed` dengan pesan per field ESB; ditolak karena
+      token/hak/konfigurasi → status dikembalikan. Sukses → `synced`, `target_id`,
+      perbandingan dianggap `same` sampai dibandingkan ulang.
+- [x] Penyelesaian manual `unconfirmed`: "I have checked db2" → kembali `pulled`;
+      perbandingan berikutnya menunjukkan apakah write terjadi (tidak perlu operator
+      memasukkan id).
+- [ ] Kirim beberapa data terpilih sekaligus (sekarang satu per satu).
+- [ ] Data DB 2 yang dibuat/di-update dicatat di `sync_reference_map` — dikerjakan
+      bersama modul Supplier (resolver transaksi memakai tipe `supplier`).
+
+## Fase M4 — Modul (satu commit per modul, urutan sesuai dependensi)
+
+- [x] **Supplier Category** ✅ 2026-12-09 — kunci: nama tanpa beda huruf besar/kecil
+      dan spasi ganda; beda ejaan saja → `different` (Update menyamakan ejaan). List sumber
+      sudah berisi data lengkap (tanpa baca detail); list db2 dibaca utuh sekali per run.
+      Test: `SupplierCategoryMasterSyncTest` (16).
+- [!] **Supplier** — kunci: kode. Butuh adapter create (`POST /supplier`) dan update
+      (`PATCH /supplier/{id}`); referensi: kategori, kota/negara, COA hutang & uang muka,
+      metode bayar, bank; kontak + rekening + kode produk disalin. Terblokir
+      open-questions 2.8.
+- [ ] **Pricelist** — kunci (asumsi, cek di staging): supplier + produk + satuan +
+      currency. Create = temp pricelist → **authorize otomatis**; authorize gagal →
+      dilaporkan, create tidak dibatalkan. Update menunggu keputusan M0.
+- [ ] **Customer** — kunci: kode. Butuh client baru (`POST /customer`,
+      `PUT /customer/{id}`, detail `GET /customer/{id}`); referensi: kategori customer,
+      cabang customer, sales rep, COA, currency.
+- [ ] **Customer Pricelist** — kunci (asumsi): customer + produk + satuan + currency.
+      Adapter create/update ada; "create untuk baris yang sudah ada" masih `[!]` ESB.
+- [ ] Modul berikutnya sesuai keputusan owner.
+
+## Fase M5 — Uji staging dan dokumentasi
+
+- [ ] Uji tiap modul di staging: tarik → bandingkan → create satu, update satu.
+- [ ] Catat kunci yang ternyata tidak cocok, field yang ditolak ERP, dan perilaku update
+      di `docs/project-state.md` + ADR-036 "Decided since".
+- [ ] `docs/04-functional-requirements.md`: bagian Master Sync; `docs/05`: nomor ESB
+      untuk adapter baru (lanjut dari `[ESB-074]`).

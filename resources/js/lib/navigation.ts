@@ -41,6 +41,7 @@ import {
     ArrowRightLeft,
     PlugZap,
     RefreshCcwDot,
+    DatabaseZap,
     ServerCog,
     ReceiptText,
     ScrollText,
@@ -75,6 +76,7 @@ import {
 } from '@/routes/goods-transfer-requests';
 import { index as esbConnectionsIndex } from '@/routes/esb-connections';
 import { index as transactionSyncIndex } from '@/routes/transaction-sync';
+import { index as masterSyncIndex } from '@/routes/master-sync';
 import { index as integrationLogsIndex } from '@/routes/integration-logs';
 import {
     index as itemJournalsIndex,
@@ -478,6 +480,12 @@ export const mainNavigation: GatedNavEntry[] = [
                 href: transactionSyncIndex(),
                 icon: RefreshCcwDot,
                 permission: 'transaction-sync.view',
+            },
+            {
+                title: 'Master sync',
+                href: masterSyncIndex(),
+                icon: DatabaseZap,
+                permission: 'master-sync.view',
             },
             {
                 title: 'Users',

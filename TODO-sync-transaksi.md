@@ -479,3 +479,6 @@ kontrak di `docs/05-api-integration.md` (nomor berikutnya: **`[ESB-074]`**).
 
 Dikelola di Usulan §9. Saat terjawab, catat jawabannya di Fase 0 file ini (centang +
 satu baris jawaban) dan di ADR-035.
+
+Master data (supplier, customer, pricelist, dst.) direncanakan terpisah di
+`TODO-master-sync.md` (ADR-036).

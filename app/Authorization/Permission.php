@@ -345,6 +345,19 @@ enum Permission: string
      */
     case RunTransactionSync = 'transaction-sync.run';
 
+    /**
+     * See the master data sync between two named ESB connections: the
+     * records pulled into the gateway, how they compare with the target and
+     * what was sent (ADR-036). Super Admin only until the business decides.
+     */
+    case ViewMasterSync = 'master-sync.view';
+
+    /**
+     * Pull and compare master records (reads only), and send one to the
+     * target with the action the operator chose: the only write.
+     */
+    case RunMasterSync = 'master-sync.run';
+
     case ViewUsers = 'users.view';
     case ManageUsers = 'users.manage';
 

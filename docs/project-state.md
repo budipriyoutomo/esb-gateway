@@ -3609,3 +3609,66 @@ Tidak ada kirim; integration log hanya berisi GET). Sumber `default`, tujuan `db
 - `tests/Feature/TransactionSync`, `tests/Unit`, `tests/Feature/SimplePurchases`,
   `tests/Feature/PurchaseInvoices`: 678 pass.
 - PHPStan, Pint: pass.
+
+## Update 2026-12-08 (8) — Master data sync: keputusan dan rencana (ADR-036, belum ada kode)
+
+**Selesai**
+- Keputusan owner untuk sinkronisasi master data DB 1 → DB 2 dicatat di **ADR-036**:
+  - modul awal: Supplier Category, Supplier, Pricelist, Customer, Customer Pricelist;
+    modul berikutnya ditentukan owner kemudian;
+  - **operator memilih Create atau Update** per data, setelah melihat data sumber,
+    data DB 2 yang cocok, dan field yang berubah; gateway tidak pernah memilih;
+  - semua data disalin (kontak, rekening bank, kode produk supplier);
+  - pricelist di-authorize otomatis setelah dibuat;
+  - push/pull bawaan ESB tidak dipakai: tidak mencakup supplier, dan relasi
+    parent–child akan hilang (nantinya hanya `db_prod`).
+- Rencana kerja: `TODO-master-sync.md` (Fase M0–M5). Kontrak terpisah
+  `SyncableMaster` + tabel `sync_master_records`; tidak mencampur `sync_documents`.
+
+**Tersisa**
+- Fase M1 (fondasi) belum dimulai.
+- Supplier create/update terblokir open-questions 2.8 (`greetingID`, rekening bank saat
+  `PATCH`). Customer belum punya client write.
+- Kunci pricelist / customer pricelist masih asumsi; cek di staging.
+
+**Assumptions / TBD**
+- Kunci: kategori supplier = nama; supplier/customer = kode; pricelist = supplier +
+  produk + satuan + currency; customer pricelist = customer + produk + satuan + currency.
+
+**Checks dijalankan**
+- Hanya dokumentasi; tidak ada kode yang berubah.
+
+## Update 2026-12-09 — Master sync Fase M1–M3 + Supplier Category (ADR-036)
+
+**Selesai**
+- Fondasi (M1): tabel `sync_master_runs`, `sync_master_records`,
+  `sync_master_record_events`; enum di `app/Sync/Masters/`; kontrak `SyncableMaster` +
+  registry `SyncMasterTypes`; `StartMasterSyncRun`; permission `master-sync.view|run`
+  (Super Admin); lima audit action `master-sync.*`.
+- Tarik + bandingkan (M2): `App\Actions\MasterSync\PullSyncMasters` dan
+  `CompareSyncMasters` (+ job dengan nama sama). Hanya membaca.
+- Kirim (M3): `SendSyncMaster`, sinkron per data. Operator memilih Create/Update;
+  perbandingan diulang tepat sebelum write dan ditolak bila berbeda dari yang dilihat
+  operator. Tanpa retry; `unconfirmed` diselesaikan dengan "I have checked db2" lalu
+  dibandingkan ulang.
+- Halaman `/master-sync` (daftar per jenis, filter per hasil, riwayat run) dan
+  `/master-sync/records/{id}` (sumber vs db2 berdampingan, field yang berubah,
+  penjelasan + peringatan tiap aksi, konfirmasi). Sidebar "Master sync" (System).
+- Modul pertama: **Supplier Category** (`SupplierCategoryMaster`).
+- ADR-036 "Decided since" dan `TODO-master-sync.md` M1–M4 diperbarui.
+
+**Tersisa**
+- Modul Pricelist, Customer Pricelist, Customer; Supplier masih `[!]` (open-questions
+  2.8).
+- Kirim beberapa data sekaligus; test komponen `master-sync/index`.
+- Uji di staging (M5).
+
+**Assumptions / TBD**
+- Filter nama di `GET /supplier/category/list` tidak dipakai (tidak terdokumentasi
+  cocok persis); list db2 dibaca utuh, maks. 5.000 kategori.
+- Create kategori yang dijawab tanpa `supplierCategoryID` → `unconfirmed`.
+
+**Checks dijalankan**
+- TDD: `SupplierCategoryMasterSyncTest` (16) dan `MasterSyncPageTest` (10) merah → hijau;
+  `show.test.tsx` (4).
+- PHPStan, Pint, `tsc --noEmit`, `vp check`, `npm run build`: pass.

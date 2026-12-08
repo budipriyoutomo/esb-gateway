@@ -49,6 +49,7 @@ use App\Http\Controllers\Inventory\InventoryDocumentWriteController;
 use App\Http\Controllers\Lookups\LookupController;
 use App\Http\Controllers\MasterData\MasterDataImportController;
 use App\Http\Controllers\MasterMenus\MasterMenuController;
+use App\Http\Controllers\MasterSync\MasterSyncController;
 use App\Http\Controllers\MenuCategories\MenuCategoryController;
 use App\Http\Controllers\MenuCategories\MenuCategoryFormController;
 use App\Http\Controllers\Menus\MenuController;
@@ -1184,6 +1185,25 @@ Route::middleware('auth')->group(function () {
     Route::get('transaction-sync/documents/{document}', [TransactionSyncController::class, 'show'])
         ->whereNumber('document')
         ->name('transaction-sync.show');
+
+    // Master data sync between two named ESB connections (ADR-036,
+    // TODO-master-sync.md). Pull and compare run on the queue and only read;
+    // send writes one record with the action the operator chose.
+    Route::get('master-sync', [MasterSyncController::class, 'index'])
+        ->name('master-sync.index');
+    Route::post('master-sync/pull', [MasterSyncController::class, 'pull'])
+        ->name('master-sync.pull');
+    Route::post('master-sync/compare', [MasterSyncController::class, 'compare'])
+        ->name('master-sync.compare');
+    Route::get('master-sync/records/{record}', [MasterSyncController::class, 'show'])
+        ->whereNumber('record')
+        ->name('master-sync.show');
+    Route::post('master-sync/records/{record}/send', [MasterSyncController::class, 'send'])
+        ->whereNumber('record')
+        ->name('master-sync.send');
+    Route::post('master-sync/records/{record}/settle', [MasterSyncController::class, 'settle'])
+        ->whereNumber('record')
+        ->name('master-sync.settle');
 
     Route::get('users', [UserController::class, 'index'])->name('users.index');
 

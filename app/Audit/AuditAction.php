@@ -653,4 +653,34 @@ enum AuditAction: string
      * its number), or not there and free to send again.
      */
     case TransactionSyncDocumentMarked = 'transaction-sync.document-marked';
+
+    /**
+     * Someone asked for master data to be pulled from a source connection
+     * and compared with the target (ADR-036). The metadata names the run,
+     * the master type and both connections.
+     */
+    case MasterSyncPullRequested = 'master-sync.pull-requested';
+
+    /** Someone asked for a pair's master records to be compared with the target again (ADR-036). */
+    case MasterSyncCompareRequested = 'master-sync.compare-requested';
+
+    /**
+     * A master sync created or updated a record on the target, with the
+     * action the operator chose (ADR-036). The metadata names the action
+     * and the target id.
+     */
+    case MasterSyncRecordSent = 'master-sync.record-sent';
+
+    /**
+     * A master sync write got no answer that says what happened: the record
+     * may or may not have been written on the target.
+     */
+    case MasterSyncRecordUnconfirmed = 'master-sync.record-unconfirmed';
+
+    /**
+     * Someone settled an unconfirmed master record send by hand, after
+     * checking the target: the record is compared with the target again,
+     * which shows whether the write happened.
+     */
+    case MasterSyncRecordSettled = 'master-sync.record-settled';
 }
