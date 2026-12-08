@@ -60,8 +60,12 @@ Tidak ada kode yang ditulis sebelum minimal item bertanda ⭐ terjawab.
 - [x] ⭐ **B1** Apakah ID master (cabang, lokasi, produk, supplier, purpose, currency) di
       DB 2 **sama** dengan DB 1, atau hanya kodenya yang sama? → **dijawab 2026-12-07:
       cocokkan lewat kode** (ID sumber tidak pernah dipercaya di tujuan). ADR-035.
-- [ ] ⭐ **B2** Urutan prioritas jenis transaksi. Default usulan: Purchase Request dulu.
-- [ ] ⭐ **B4** Dokumen di DB 2 dibiarkan draft, atau di-approve otomatis?
+- [x] ⭐ **B2** Urutan prioritas jenis transaksi. → **dijawab 2026-12-07: Purchase
+      Request, lalu Memorial Journal, lalu Disbursement.** Berikutnya belum ditentukan.
+      ADR-035.
+- [x] ⭐ **B4** Dokumen di DB 2 dibiarkan draft, atau di-approve otomatis? → **dijawab
+      2026-12-07: ikuti status DB 1** (yang `Authorized` di sumber di-authorize juga di
+      DB 2). ADR-035.
 - [ ] ⭐ **B5** Untuk apa DB 2 dipakai (laporan, konsolidasi, entitas lain)?
 - [x] **B3** Status dokumen DB 1 yang ditarik. → **dijawab 2026-12-07: semua status**
       (status sumber tidak dicek saat validasi). ADR-035.
@@ -70,7 +74,8 @@ Tidak ada kode yang ditulis sebelum minimal item bertanda ⭐ terjawab.
 - [ ] **B8** Semua cabang atau cabang tertentu?
 - [ ] **B9** Retensi salinan setelah `synced`.
 - [ ] ⭐ **T1** (ESB) DB 1 dan DB 2 di host yang sama, dibedakan token saja?
-- [ ] ⭐ **T6** (ESB) Token 2 punya hak create (dan approve, jika B4) untuk jenis yang dipilih?
+- [x] ⭐ **T6** (ESB) Token 2 punya hak create (dan approve, jika B4) untuk jenis yang dipilih?
+      → **dikonfirmasi** pemilik bisnis 2026-12-07.
 - [ ] **T3** (ESB) Nomor dokumen bisa ditentukan pengirim?
 - [ ] **T4** (ESB) Endpoint list bisa mencari berdasarkan notes/reference?
 - [ ] **T5** (ESB) Ada webhook atau filter "diubah sejak"?
@@ -202,8 +207,13 @@ ESB.** Usulan §6.1 langkah 1, §6.4.
       read-only, riwayat event). Tidak ada route tulis untuk dokumen.
 - [x] Sidebar "Transaction sync" (System) + test komponen
       `resources/js/pages/transaction-sync/index.test.tsx`.
-- [ ] Pemilih cabang di form tarik. Backend sudah menerima `branch_ids`; UI belum,
-      karena daftar cabang harus dibaca dari koneksi sumber.
+- [x] Pemilih cabang di form tarik ✅ 2026-12-08. Daftar cabang aktif dibaca dari
+      koneksi sumber (`GET /branch`, token koneksi itu) lewat prop Inertia `optional`
+      `sourceBranches`, hanya saat tombol "Choose branches" ditekan
+      (`?branches_from=`); kunjungan biasa tetap tanpa panggilan ESB. Gagal baca →
+      pesan aman + "Try again". Ganti koneksi sumber mengosongkan pilihan; jenis yang
+      tidak bisa difilter cabang (Memorial Journal) tidak menampilkan pemilih.
+      Test: `TransactionSyncPageTest` (6 test baru), `index.test.tsx` (6 test baru).
 
 ---
 
@@ -253,36 +263,48 @@ ESB** (hanya read ke DB 1 dan DB 2). Usulan §6.3.
 
 ---
 
-## Fase 4 — Dorong (Purchase Request)
+## Fase 4 — Dorong (Purchase Request) ✅ (2026-12-07, belum diuji di staging)
 
-Tujuan: dokumen `ready` dibuat di DB 2 sebagai draft. Usulan §6.5.
+Tujuan: dokumen `ready` dibuat di DB 2, dan di-authorize bila sumbernya `Authorized` (B4).
+Usulan §6.5–6.6.
 
-- [!] Butuh **T6** (token 2 punya hak create PR).
-- [ ] Test `PushDocuments`:
-  - hanya `ready`, urut `source_date` lalu `source_number`;
-  - status → `sending` dalam transaksi DB **sebelum** request; dua job paralel tidak
-    bisa mengirim dokumen yang sama (test dengan lock/unique);
-  - payload hash dicek ulang terhadap hash saat validasi; beda → dilewati;
-  - sukses → `synced`, `target_number` dari respons, event;
-  - ESB menolak (`EsbValidationException`, `EsbBusinessRejectionException`) → `failed`,
-    `last_error` dari field error ESB (ADR-021), run **lanjut**;
-  - timeout / `mayHaveBeenApplied()` → `unconfirmed`, run **berhenti**;
-  - respons sukses tanpa nomor dokumen → `unconfirmed` (tidak bisa dibuktikan);
-  - tidak ada retry write; tidak ada panggilan ke koneksi sumber;
-  - lewat `GuardedEsbWrite` (ADR-021), atas nama user yang menekan "Kirim".
-- [ ] Test: `sending` lebih lama dari batas waktu job → dianggap `unconfirmed` oleh
-      command/scheduler pembersih.
-- [ ] Penanganan manual `unconfirmed`:
-  - test + aksi "Sudah ada di DB 2" (isi nomor DB 2 → `synced`);
-  - test + aksi "Belum ada, kirim ulang" (→ `ready`);
-  - keduanya butuh `transaction-sync.run`, dicatat di event + audit;
-  - jika T4 = ya: tombol "Cari di DB 2" berdasarkan penanda notes.
-- [ ] `failed` → tombol "Validasi ulang" (kembali ke alur Fase 3).
-- [ ] Job `PushSyncDocuments`, lock per `(document_type, source, target)`.
-- [ ] `AuditAction`: `SyncPushStarted`, `SyncPushFinished`, `SyncDocumentMarkedManually`.
-- [ ] Halaman: tombol "Kirim N dokumen ready" dengan konfirmasi yang menyebut koneksi
-      tujuan dan lingkungannya; hasil per dokumen.
-- [ ] Uji coba di staging dengan token 2 staging: 1 dokumen, lalu 10, lalu satu
+- [x] T6 dikonfirmasi; B4 = ikuti status DB 1.
+- [x] `PushSyncDocuments` (action + job). Test:
+      `tests/Feature/TransactionSync/PushSyncDocumentsTest.php` (18 test):
+  - hanya `ready` milik pasangan, urut `source_date` lalu `source_number`, maks
+    `MAX_DOCUMENTS` = 100 per run;
+  - status → `sending` di-commit **sebelum** request; dokumen yang sama tidak pernah
+    dibuat dua kali;
+  - `validated_hash` ≠ `payload_hash` → dilewati (`skipped`);
+  - sukses → `synced`, `target_number`, event `sent`, audit
+    `transaction-sync.document-sent` atas nama user yang menekan "Send";
+  - ditolak untuk dokumen itu (`EsbValidationException`, `EsbBusinessRejectionException`,
+    `EsbNotFoundException`) → `failed`, `last_error` dari field error ESB; run lanjut;
+  - timeout / error server / sukses tanpa nomor → `unconfirmed`, audit
+    `transaction-sync.document-unconfirmed` (correlation id), run **berhenti**;
+  - ditolak karena token/hak/konfigurasi → kembali `ready`, run berhenti;
+  - tidak ada retry write; tidak ada panggilan ke koneksi sumber; lewat
+    `GuardedEsbWrite` (lock per dokumen).
+- [x] Authorize (B4): setelah create, setiap `synced` yang sumbernya `Authorized` dan
+      `last_error` kosong di-authorize → `approved`. Ditolak → tetap `synced` + alasan
+      (`approve_failed`); tanpa jawaban → tetap `synced` + "unknown"
+      (`approve_unconfirmed`). Keduanya tidak dicoba lagi otomatis.
+- [x] Job `failed()` → dokumen `sending` milik run itu jadi `unconfirmed`. Command
+      `transaction-sync:settle-stale` (tiap 15 menit): `sending` > 60 menit →
+      `unconfirmed`.
+- [x] Penanganan manual `unconfirmed` (`transaction-sync.run`, event + audit
+      `transaction-sync.document-marked`):
+  - "It is in db2" + nomor DB 2 → `synced` (authorize menyusul di push berikutnya);
+  - "Not in db2, send again" → `ready` (draft masih cocok) atau `pulled` (validasi ulang).
+- [x] `failed` → "Validate again" (Fase 3) mengembalikannya ke `ready`/`blocked`.
+- [x] Satu run per pasangan (pull/validate/push) lewat `StartSyncRun`.
+- [x] Halaman: tombol "Send ready documents" dengan konfirmasi yang menyebut koneksi tujuan
+      dan environment-nya; halaman dokumen menampilkan hasil + aksi "Settle this send".
+- [ ] T4: tombol "Cari di DB 2" berdasarkan penanda notes (belum; butuh konfirmasi bahwa
+      list PR bisa dicari berdasarkan notes).
+- [ ] Belum ada cara ulang authorize dari layar untuk `approve_failed`/`approve_unconfirmed`;
+      orang di DB 2 meng-authorize langsung.
+- [ ] **Uji coba di staging** dengan token 2 staging: 1 dokumen, lalu 10, lalu satu
       periode. Catat hasilnya di `docs/project-state.md`.
 
 ---
@@ -294,10 +316,16 @@ referensi + draft builder + test Fase 2–4 untuk jenis itu.
 
 ### 5.1 Pakai adapter yang sudah ada
 
-- [ ] Memorial Journal (`MemorialJournalSource::createJournal`) — referensi: branch,
-      `coaNo`, currency.
-- [ ] Disbursement (`DisbursementSource::createDisbursement`) — referensi: branch,
-      currency, `cashBankCoaNo`, supplier. Lampiran **tidak** disinkron.
+- [x] Memorial Journal (`MemorialJournalSource::createJournal`) ✅ 2026-12-07
+      (`App\Sync\Types\MemorialJournalSync`, `MemorialJournalSyncTest`). Per baris:
+      cabang lewat kode, currency lewat sign, `coaNo` harus akun aktif di DB 2. Tarik tidak
+      bisa difilter cabang (cabang ada di baris). Baris dengan cost center/project
+      di-block. Belum diuji di staging.
+- [x] Disbursement (`DisbursementSource::createDisbursement`) ✅ 2026-12-07
+      (`App\Sync\Types\DisbursementSync`, `DisbursementSyncTest`). Cabang lewat kode,
+      currency lewat sign, supplier lewat kode, akun baris dan `cashBankCoaNo` harus aktif
+      di DB 2; data bank ikut terkirim. Lampiran dan pembayaran terkait **tidak**
+      disinkron. Cost center/project di-block. Belum diuji di staging.
 - [ ] Goods Transfer Request (`InventoryDocumentSource::createDocument`).
 - [ ] Item Journal.
 - [ ] Simple Transfer.

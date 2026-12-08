@@ -46,9 +46,15 @@ interface DisbursementSource extends OutboundAdapter
     /**
      * The new number, or null when the provider does not say it.
      *
+     * @param  DisbursementCarryOver  $carryOver  What the gateway's form does not
+     *                                            show, sent as it is: the
+     *                                            transaction sync copies a
+     *                                            disbursement's bank details
+     *                                            this way. The form sends none.
+     *
      * @throws EsbException
      */
-    public function createDisbursement(DisbursementDraft $draft): ?string;
+    public function createDisbursement(DisbursementDraft $draft, DisbursementCarryOver $carryOver = new DisbursementCarryOver): ?string;
 
     /**
      * Ask whether the disbursement may be changed (period, supplier, cost

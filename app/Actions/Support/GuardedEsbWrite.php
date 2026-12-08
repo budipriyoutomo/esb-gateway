@@ -2,6 +2,7 @@
 
 namespace App\Actions\Support;
 
+use App\Integrations\ESB\Exceptions\EsbConfigurationException;
 use App\Integrations\ESB\Exceptions\EsbException;
 use Closure;
 use Illuminate\Contracts\Config\Repository as Config;
@@ -40,6 +41,8 @@ class GuardedEsbWrite
      *
      * @throws WriteAlreadyInFlight when the lock is held
      * @throws EsbException when the write fails
+     * @throws EsbConfigurationException when the write's connection is not
+     *                                   configured; nothing was sent
      */
     public function run(string $lockKey, Closure $write, Closure $onUnconfirmed): mixed
     {

@@ -84,4 +84,28 @@ class SyncDocument extends Model
     {
         return $this->belongsTo(SyncRun::class, 'sync_run_id');
     }
+
+    /**
+     * The target may or may not have this document now. It is never sent
+     * again on its own; a person settles it (Usulan §6.5).
+     */
+    public function markUnconfirmed(string $reason, ?int $runId = null, ?int $userId = null): void
+    {
+        $from = $this->status;
+
+        $this->fill([
+            'status' => SyncDocumentStatus::Unconfirmed,
+            'last_error' => $reason,
+        ])->save();
+
+        SyncDocumentEvent::query()->create([
+            'sync_document_id' => $this->id,
+            'event' => 'unconfirmed',
+            'from_status' => $from->value,
+            'to_status' => SyncDocumentStatus::Unconfirmed->value,
+            'user_id' => $userId,
+            'sync_run_id' => $runId,
+            'context' => ['reason' => $reason],
+        ]);
+    }
 }

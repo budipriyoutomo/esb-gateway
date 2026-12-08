@@ -95,7 +95,7 @@ class MasterDataImportTest extends TestCase
 
     #[Test]
     #[DataProvider('kinds')]
-    public function it_needs_the_modules_own_manage_permission(string $kind, string $verb, string $path, string $permission): void
+    public function it_needs_the_modules_own_manage_permission(string $kind, string $verb, string $path, string $permission, string $landing): void
     {
         Http::fake();
         $operator = User::factory()->create();

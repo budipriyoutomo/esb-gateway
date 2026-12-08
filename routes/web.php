@@ -1126,15 +1126,25 @@ Route::middleware('auth')->group(function () {
 
     // Transaction sync between two named ESB connections (ADR-035,
     // TODO-sync-transaksi.md). Phase 2: pull into the gateway and look at
-    // what was pulled; Phase 3: validate against the target (reads only).
-    // Both run on the queue; stored copies are read-only, so a document has
-    // no write route.
+    // what was pulled; Phase 3: validate against the target (reads only);
+    // Phase 4: send to the target. All three run on the queue. A stored
+    // copy's payload is read-only.
     Route::get('transaction-sync', [TransactionSyncController::class, 'index'])
         ->name('transaction-sync.index');
     Route::post('transaction-sync/pull', [TransactionSyncController::class, 'pull'])
         ->name('transaction-sync.pull');
     Route::post('transaction-sync/validate', [TransactionSyncController::class, 'validateDocuments'])
         ->name('transaction-sync.validate');
+    Route::post('transaction-sync/push', [TransactionSyncController::class, 'push'])
+        ->name('transaction-sync.push');
+    // Settling an unconfirmed send by hand: the only writes on a stored copy,
+    // and they change its status, never its payload.
+    Route::post('transaction-sync/documents/{document}/mark-sent', [TransactionSyncController::class, 'markSent'])
+        ->whereNumber('document')
+        ->name('transaction-sync.mark-sent');
+    Route::post('transaction-sync/documents/{document}/mark-not-sent', [TransactionSyncController::class, 'markNotSent'])
+        ->whereNumber('document')
+        ->name('transaction-sync.mark-not-sent');
     Route::get('transaction-sync/documents/{document}', [TransactionSyncController::class, 'show'])
         ->whereNumber('document')
         ->name('transaction-sync.show');

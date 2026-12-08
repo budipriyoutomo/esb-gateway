@@ -2,6 +2,7 @@
 
 namespace App\Sync\Types;
 
+use App\Domain\Canonical\ApprovalDecision;
 use App\Domain\Canonical\PurchaseRequestDraft;
 use App\Domain\Canonical\PurchaseRequestDraftLine;
 use App\Domain\Canonical\PurchaseRequestQuery;
@@ -9,6 +10,7 @@ use App\Domain\Canonical\PurchaseRequestSummary;
 use App\Domain\Canonical\PurchaseRequestTemplateLine;
 use App\Integrations\Contracts\PurchaseRequestSource;
 use App\Integrations\ESB\EsbConnectionScope;
+use App\Models\SyncDocument;
 use App\Sync\ReferenceResolver;
 use App\Sync\ResolvedReference;
 use App\Sync\SyncableDocument;
@@ -47,6 +49,16 @@ final class PurchaseRequestSync implements SyncableDocument
      * (SavePurchaseRequestRequest). The vendor documents none.
      */
     private const NOTES_MAX = 1000;
+
+    /**
+     * Source status names that mean "authorized" (B4). The vendor does not
+     * document what each purchase request status id means
+     * (docs/esb/open-questions.md 1.2), so the name is matched, and only the
+     * one seen in a real response. A status not listed leaves the target's
+     * copy a draft -- the safe side. TBD: later statuses of an authorized
+     * request (after a purchase order) may belong here.
+     */
+    private const AUTHORIZED_STATUS_NAMES = ['AUTHORIZED'];
 
     public function type(): SyncDocumentType
     {
@@ -375,5 +387,38 @@ final class PurchaseRequestSync implements SyncableDocument
         $value = $this->text($values, $key);
 
         return $value !== null && preg_match('/^\d{4}-\d{2}-\d{2}/', $value) === 1 ? substr($value, 0, 10) : null;
+    }
+
+    public function create(EsbConnectionScope $target, array $draft): ?string
+    {
+        /** @var list<array<string, mixed>> $lines */
+        $lines = is_array($draft['lines'] ?? null) ? array_values($draft['lines']) : [];
+
+        return $target->make(PurchaseRequestSource::class)->createPurchaseRequest(new PurchaseRequestDraft(
+            branchId: (int) ($draft['branchId'] ?? 0),
+            date: (string) ($draft['date'] ?? ''),
+            requiredDate: (string) ($draft['requiredDate'] ?? ''),
+            lines: array_map(static fn (array $line): PurchaseRequestDraftLine => new PurchaseRequestDraftLine(
+                productDetailId: (int) ($line['productDetailId'] ?? 0),
+                requestProcessId: (int) ($line['requestProcessId'] ?? 0),
+                qty: is_numeric($line['qty'] ?? null) ? (float) $line['qty'] : 0.0,
+                notes: is_string($line['notes'] ?? null) ? $line['notes'] : null,
+            ), $lines),
+            templateId: is_int($draft['templateId'] ?? null) ? $draft['templateId'] : null,
+            notes: is_string($draft['notes'] ?? null) ? $draft['notes'] : null,
+            costCenterId: is_int($draft['costCenterId'] ?? null) ? $draft['costCenterId'] : null,
+            projectId: is_int($draft['projectId'] ?? null) ? $draft['projectId'] : null,
+            isTemplate: ($draft['isTemplate'] ?? false) === true,
+        ));
+    }
+
+    public function authorize(EsbConnectionScope $target, string $number): void
+    {
+        $target->make(PurchaseRequestSource::class)->decidePurchaseRequest($number, ApprovalDecision::Authorize);
+    }
+
+    public function isAuthorizedAtSource(SyncDocument $document): bool
+    {
+        return in_array(ReferenceResolver::normalise($document->source_status_name), self::AUTHORIZED_STATUS_NAMES, true);
     }
 }

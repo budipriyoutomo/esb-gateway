@@ -3,11 +3,17 @@
 namespace App\Sync;
 
 use App\Domain\Canonical\Branch;
+use App\Domain\Canonical\LookupKind;
+use App\Domain\Canonical\LookupOption;
+use App\Domain\Canonical\LookupQuery;
 use App\Domain\Canonical\PurchaseRequestTemplateLine;
 use App\Domain\Canonical\RequestTemplate;
+use App\Integrations\Contracts\CoaAccountSource;
+use App\Integrations\Contracts\LookupSource;
 use App\Integrations\Contracts\PurchaseRequestSource;
 use App\Integrations\ESB\EsbConnectionScope;
 use App\Integrations\ESB\Exceptions\EsbException;
+use App\Integrations\ESB\Exceptions\EsbNotFoundException;
 use App\Models\SyncReferenceMapping;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -22,6 +28,10 @@ use Illuminate\Database\Eloquent\Builder;
  * they carry the target's productDetailId and requestProcessId, and a
  * template's lines change more often than branches do.
  *
+ * Since Phase 5.1: a currency is matched by its sign and a supplier by its
+ * code, both remembered; an account number is the same on both sides, so it is only
+ * checked to be an active account on the target, once per run.
+ *
  * Built for one validation run. Every list is read at most once per run.
  * Only reads, from both connections.
  */
@@ -30,6 +40,16 @@ final class ReferenceResolver
     public const BRANCH = 'branch';
 
     public const REQUEST_TEMPLATE = 'request-template';
+
+    public const CURRENCY = 'currency';
+
+    public const SUPPLIER = 'supplier';
+
+    /**
+     * Enough for a whole currency or supplier list in one read: the ESB
+     * returns it whole and LookupPage pages it.
+     */
+    private const WHOLE_LIST_LIMIT = 100000;
 
     private readonly PurchaseRequestSource $sourceRequests;
 
@@ -43,6 +63,20 @@ final class ReferenceResolver
 
     /** @var array<string, list<PurchaseRequestTemplateLine>> */
     private array $templateLines = [];
+
+    /**
+     * Whole lookup lists, by side and kind.
+     *
+     * @var array<string, list<LookupOption>>
+     */
+    private array $options = [];
+
+    /**
+     * Target accounts already checked: null when usable, else why not.
+     *
+     * @var array<string, string|null>
+     */
+    private array $accounts = [];
 
     public function __construct(
         private readonly EsbConnectionScope $source,
@@ -177,6 +211,117 @@ final class ReferenceResolver
     }
 
     /**
+     * The target currency with the same sign as the source currency.
+     *
+     * @param  string|null  $label  How the document names the currency.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function currency(int $sourceCurrencyId, ?string $label = null): ResolvedReference
+    {
+        return $this->listed(self::CURRENCY, LookupKind::Currencies, $sourceCurrencyId, $label, ['Currency', 'currency', 'currencies', 'sign']);
+    }
+
+    /**
+     * The target supplier with the same code as the source supplier.
+     *
+     * @param  string|null  $label  How the document names the supplier.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function supplier(int $sourceSupplierId, ?string $label = null): ResolvedReference
+    {
+        return $this->listed(self::SUPPLIER, LookupKind::Suppliers, $sourceSupplierId, $label, ['Supplier', 'supplier', 'suppliers', 'code']);
+    }
+
+    /**
+     * Match a reference from a whole lookup list by its code (a currency's
+     * sign, a supplier's code), and remember the match.
+     *
+     * @param  array{0: string, 1: string, 2: string, 3: string}  $words  Noun, singular, plural, what the code is called.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    private function listed(string $type, LookupKind $kind, int $sourceId, ?string $label, array $words): ResolvedReference
+    {
+        [$noun, $singular, $plural, $codeWord] = $words;
+        $key = (string) $sourceId;
+
+        if (($remembered = $this->remembered($type, $key)) !== null) {
+            return $remembered;
+        }
+
+        $sourceOption = $this->find(
+            $this->optionsOf('source', $kind),
+            static fn (LookupOption $option): bool => $option->value === $key,
+        );
+        $name = $sourceOption->label ?? $label ?? '#'.$sourceId;
+
+        if ($sourceOption === null) {
+            throw new UnresolvedReference(sprintf(
+                '%s "%s" is not an active %s at %s, so it cannot be matched in %s.',
+                $noun, $name, $singular, $this->sourceName(), $this->targetName(),
+            ));
+        }
+
+        $code = self::normalise($sourceOption->code);
+
+        if ($code === '') {
+            throw new UnresolvedReference(sprintf(
+                '%s "%s" has no %s at %s, so it cannot be matched in %s.',
+                $noun, $name, $codeWord, $this->sourceName(), $this->targetName(),
+            ));
+        }
+
+        $matches = array_values(array_filter(
+            $this->optionsOf('target', $kind),
+            static fn (LookupOption $option): bool => self::normalise($option->code) === $code,
+        ));
+
+        if (count($matches) !== 1) {
+            throw new UnresolvedReference(sprintf(
+                '%s "%s" (%s %s): %s has %s active %s with this %s.',
+                $noun, $name, $codeWord, $code, $this->targetName(),
+                $matches === [] ? 'no' : (string) count($matches),
+                count($matches) > 1 ? $plural : $singular,
+                $codeWord,
+            ));
+        }
+
+        return $this->remember($type, $key, new ResolvedReference((int) $matches[0]->value, $code, $matches[0]->label));
+    }
+
+    /**
+     * Check that the target has this account number, active.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function account(string $coaNo): void
+    {
+        if (! array_key_exists($coaNo, $this->accounts)) {
+            try {
+                $account = $this->target->make(CoaAccountSource::class)->findAccount($coaNo);
+            } catch (EsbNotFoundException) {
+                $account = null;
+            }
+
+            $this->accounts[$coaNo] = match (true) {
+                $account === null => sprintf('account %s is not in %s.', $coaNo, $this->targetName()),
+                $account->active === false => sprintf('account %s is not active in %s.', $coaNo, $this->targetName()),
+                default => null,
+            };
+        }
+
+        if ($this->accounts[$coaNo] !== null) {
+            throw new UnresolvedReference($this->accounts[$coaNo]);
+        }
+    }
+
+    /**
      * @return list<PurchaseRequestTemplateLine>
      *
      * @throws EsbException
@@ -215,6 +360,19 @@ final class ReferenceResolver
     private function branchesOf(string $side): array
     {
         return $this->branches[$side] ??= ($side === 'source' ? $this->sourceRequests : $this->targetRequests)->listBranches();
+    }
+
+    /**
+     * @return list<LookupOption>
+     *
+     * @throws EsbException
+     */
+    private function optionsOf(string $side, LookupKind $kind): array
+    {
+        return $this->options[$side.':'.$kind->value] ??= ($side === 'source' ? $this->source : $this->target)
+            ->make(LookupSource::class)
+            ->lookup($kind, new LookupQuery(limit: self::WHOLE_LIST_LIMIT))
+            ->options;
     }
 
     /**

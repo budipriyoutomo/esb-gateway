@@ -40,11 +40,16 @@ function renderPage(
             runs={[]}
             busy={false}
             documentTypes={[
-                { value: 'purchase-request', label: 'Purchase request' },
+                {
+                    value: 'purchase-request',
+                    label: 'Purchase request',
+                    filtersByBranch: true,
+                },
             ]}
             connectionNames={['default', 'db2']}
             statuses={['pulled', 'changed_at_source']}
             canRun
+            environment="staging_int"
             {...overrides}
         />,
     );
@@ -86,11 +91,16 @@ describe('Transaction sync', () => {
                 runs={[]}
                 busy={false}
                 documentTypes={[
-                    { value: 'purchase-request', label: 'Purchase request' },
+                    {
+                        value: 'purchase-request',
+                        label: 'Purchase request',
+                        filtersByBranch: true,
+                    },
                 ]}
                 connectionNames={['default', 'db2']}
                 statuses={[]}
                 canRun
+                environment="staging_int"
             />,
         );
 
@@ -181,5 +191,158 @@ describe('Transaction sync', () => {
 
         expect(screen.getByText('ready: 4 · blocked: 1')).toBeVisible();
         expect(screen.getByText('mapping reloaded')).toBeVisible();
+    });
+
+    it('sends ready documents only after a confirmation naming the target and its environment', async () => {
+        const post = vi.spyOn(router, 'post').mockImplementation(() => {});
+        renderPage({ counts: { ready: 3 } });
+
+        await userEvent.click(
+            screen.getByRole('button', { name: 'Send ready documents' }),
+        );
+
+        expect(post).not.toHaveBeenCalled();
+        expect(
+            screen.getByText(
+                /write up to 3 purchase requests into db2 \(staging_int\)/,
+            ),
+        ).toBeVisible();
+
+        await userEvent.click(
+            screen.getByRole('button', { name: 'Send to db2' }),
+        );
+
+        expect(post).toHaveBeenCalledTimes(1);
+        const [url, data] = post.mock.calls[0] as [
+            string,
+            Record<string, unknown>,
+        ];
+        expect(url).toBe('/transaction-sync/push');
+        expect(data).toEqual({
+            document_type: 'purchase-request',
+            source_connection: 'default',
+            target_connection: 'db2',
+        });
+    });
+
+    describe('branch picker', () => {
+        const branches = {
+            connection: 'default',
+            branches: [
+                { id: 30, name: 'Outlet Bintaro', code: 'BTR' },
+                { id: 31, name: 'Outlet Kemang', code: 'KMG' },
+            ],
+            error: null,
+        };
+
+        it('pulls every branch until branches are chosen, and reads them from the source only when asked', async () => {
+            const reload = vi
+                .spyOn(router, 'reload')
+                .mockImplementation(() => {});
+            renderPage();
+
+            expect(screen.getByText('All branches')).toBeVisible();
+            expect(reload).not.toHaveBeenCalled();
+
+            await userEvent.click(
+                screen.getByRole('button', { name: 'Choose branches' }),
+            );
+
+            expect(reload).toHaveBeenCalledTimes(1);
+            expect(reload.mock.calls[0]?.[0]).toMatchObject({
+                only: ['sourceBranches'],
+                data: { branches_from: 'default' },
+            });
+        });
+
+        it('sends the chosen branches with the pull', async () => {
+            const visit = vi
+                .spyOn(router, 'visit')
+                .mockImplementation(() => {});
+            renderPage({ sourceBranches: branches });
+
+            await userEvent.click(
+                screen.getByRole('checkbox', { name: 'Outlet Kemang (KMG)' }),
+            );
+            expect(screen.getByText('1 branch chosen')).toBeVisible();
+
+            await userEvent.click(screen.getByRole('button', { name: 'Pull' }));
+
+            const [url, options] = visit.mock.calls[0] as [
+                string,
+                { method: string; data: Record<string, unknown> },
+            ];
+            expect(url).toBe('/transaction-sync/pull');
+            expect(options.method).toBe('post');
+            expect(options.data).toMatchObject({
+                source_connection: 'default',
+                branch_ids: [31],
+            });
+        });
+
+        it('narrows the list by name or code', async () => {
+            renderPage({ sourceBranches: branches });
+
+            await userEvent.type(
+                screen.getByRole('searchbox', { name: 'Find a branch' }),
+                'btr',
+            );
+
+            expect(
+                screen.getByRole('checkbox', { name: 'Outlet Bintaro (BTR)' }),
+            ).toBeVisible();
+            expect(
+                screen.queryByRole('checkbox', {
+                    name: 'Outlet Kemang (KMG)',
+                }),
+            ).not.toBeInTheDocument();
+        });
+
+        it('says why the branches could not be read', () => {
+            renderPage({
+                sourceBranches: {
+                    connection: 'default',
+                    branches: [],
+                    error: 'Could not read the branches of "default": The ERP service could not complete this request. (reference: abc)',
+                },
+            });
+
+            expect(
+                screen.getByText(/Could not read the branches of "default"/),
+            ).toBeVisible();
+            expect(
+                screen.getByRole('button', { name: 'Try again' }),
+            ).toBeVisible();
+        });
+
+        it('ignores branches read from another connection than the source', () => {
+            renderPage({
+                sourceBranches: { ...branches, connection: 'db2' },
+            });
+
+            expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+            expect(
+                screen.getByRole('button', { name: 'Choose branches' }),
+            ).toBeVisible();
+        });
+
+        it('is not offered for a type whose branches are on its lines', () => {
+            renderPage({
+                documentTypes: [
+                    {
+                        value: 'memorial-journal',
+                        label: 'Memorial journal',
+                        filtersByBranch: false,
+                    },
+                ],
+            });
+
+            expect(
+                screen.queryByRole('button', { name: 'Choose branches' }),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.getByText(/cannot be narrowed to branches/),
+            ).toBeVisible();
+        });
     });
 });

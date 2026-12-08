@@ -615,4 +615,30 @@ enum AuditAction: string
      * The validation that follows every pull is not recorded here.
      */
     case TransactionSyncValidateRequested = 'transaction-sync.validate-requested';
+
+    /**
+     * Someone asked for a pair's ready copies to be sent to the target
+     * (TODO-sync-transaksi.md Phase 4). What each document went through is
+     * in sync_document_events and the per-document entries below.
+     */
+    case TransactionSyncPushRequested = 'transaction-sync.push-requested';
+
+    /** A transaction sync created a document on the target connection. */
+    case TransactionSyncDocumentSent = 'transaction-sync.document-sent';
+
+    /** A transaction sync authorized, on the target, a document it created (B4). */
+    case TransactionSyncDocumentApproved = 'transaction-sync.document-approved';
+
+    /**
+     * A transaction sync create got no answer that says what happened: the
+     * document may or may not exist on the target. Carries the correlation
+     * id, as PurchaseRequestWriteUnconfirmed does.
+     */
+    case TransactionSyncDocumentUnconfirmed = 'transaction-sync.document-unconfirmed';
+
+    /**
+     * Someone settled an unconfirmed send by hand: found on the target (with
+     * its number), or not there and free to send again.
+     */
+    case TransactionSyncDocumentMarked = 'transaction-sync.document-marked';
 }

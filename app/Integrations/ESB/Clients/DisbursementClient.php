@@ -119,9 +119,9 @@ class DisbursementClient implements DisbursementSource
      *
      * @see https://developers.esb.co.id/esb-core/#/paths/finance-disbursement/post
      */
-    public function createDisbursement(DisbursementDraft $draft): ?string
+    public function createDisbursement(DisbursementDraft $draft, DisbursementCarryOver $carryOver = new DisbursementCarryOver): ?string
     {
-        $envelope = $this->client->post(self::FAMILY, self::PATH, $this->body($draft, new DisbursementCarryOver), operation: 'disbursements.create');
+        $envelope = $this->client->post(self::FAMILY, self::PATH, $this->body($draft, $carryOver), operation: 'disbursements.create');
 
         $number = $envelope->resultArray()['disbursementNum'] ?? null;
 

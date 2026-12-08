@@ -26,3 +26,11 @@ Schedule::command('integration-logs:prune')
     ->dailyAt('02:30')
     ->onOneServer()
     ->withoutOverlapping();
+
+// Transaction sync copies left "sending" by a worker that died become
+// "unconfirmed" for a person to settle; never "ready" (TODO-sync-transaksi.md
+// Phase 4).
+Schedule::command('transaction-sync:settle-stale')
+    ->everyFifteenMinutes()
+    ->onOneServer()
+    ->withoutOverlapping();

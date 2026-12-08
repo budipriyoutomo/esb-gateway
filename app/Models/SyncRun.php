@@ -17,7 +17,7 @@ use Illuminate\Support\Carbon;
  * @property SyncDocumentType $document_type
  * @property string $source_connection
  * @property string $target_connection
- * @property array{date_from?: string, date_to?: string, branch_ids?: list<int>, refresh_mapping?: bool} $filters  A pull's period and branches; a validation's refresh_mapping.
+ * @property array{date_from?: string, date_to?: string, branch_ids?: list<int>, refresh_mapping?: bool} $filters A pull's period and branches; a validation's refresh_mapping.
  * @property SyncRunStatus $status
  * @property array<string, int>|null $counts
  * @property string|null $stopped_reason

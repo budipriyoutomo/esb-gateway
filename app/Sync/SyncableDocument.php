@@ -3,14 +3,15 @@
 namespace App\Sync;
 
 use App\Integrations\ESB\EsbConnectionScope;
+use App\Integrations\ESB\Exceptions\EsbConfigurationException;
 use App\Integrations\ESB\Exceptions\EsbException;
+use App\Models\SyncDocument;
 
 /**
  * How one kind of transaction is read for a sync (TODO-sync-transaksi.md).
  *
  * One implementation per SyncDocumentType, registered in SyncDocumentTypes.
- * Reading since Phase 2, validating since Phase 3; pushing is added in
- * Phase 4.
+ * Reading since Phase 2, validating since Phase 3, sending since Phase 4.
  */
 interface SyncableDocument
 {
@@ -57,4 +58,36 @@ interface SyncableDocument
      * @throws EsbException
      */
     public function resolve(array $payload, string $sourceNumber, ReferenceResolver $references): SyncResolution;
+
+    /**
+     * Create the document on the target from a draft resolve() built.
+     *
+     * A non-idempotent write, made exactly once. The caller holds the copy in
+     * `sending` and settles every outcome.
+     *
+     * @param  array<string, mixed>  $draft
+     * @return string|null The target's document number, or null when the
+     *                     target confirmed without a usable one.
+     *
+     * @throws EsbException see mayHaveBeenApplied()
+     * @throws EsbConfigurationException when the target is not configured;
+     *                                   nothing was sent
+     */
+    public function create(EsbConnectionScope $target, array $draft): ?string;
+
+    /**
+     * Authorize a document the gateway created on the target.
+     *
+     * @throws EsbException see mayHaveBeenApplied()
+     * @throws EsbConfigurationException when the target is not configured;
+     *                                   nothing was sent
+     */
+    public function authorize(EsbConnectionScope $target, string $number): void;
+
+    /**
+     * B4 "follow the source status": whether the source has authorized the
+     * document, so the target's copy is authorized too. Read from the stored
+     * source status, which every pull refreshes.
+     */
+    public function isAuthorizedAtSource(SyncDocument $document): bool;
 }

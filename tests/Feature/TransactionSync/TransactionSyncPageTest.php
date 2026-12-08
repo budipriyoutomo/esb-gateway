@@ -2,10 +2,13 @@
 
 namespace Tests\Feature\TransactionSync;
 
+use App\Authorization\Permission;
 use App\Authorization\Role;
 use App\Jobs\PullSyncDocuments;
+use App\Jobs\PushSyncDocuments;
 use App\Jobs\ValidateSyncDocuments;
 use App\Models\AuditLog;
+use App\Models\EsbConnection;
 use App\Models\SyncDocument;
 use App\Models\SyncDocumentEvent;
 use App\Models\SyncRun;
@@ -16,10 +19,12 @@ use App\Sync\SyncRunStatus;
 use App\Sync\SyncStep;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
 use Tests\TestCase;
 
 /**
@@ -184,6 +189,169 @@ class TransactionSyncPageTest extends TestCase
         $this->storedDocument();
 
         $this->actingAs($this->admin())->get(route('transaction-sync.index'))->assertOk();
+
+        Http::assertNothingSent();
+    }
+
+    // ----------------------------------------------------- source branches
+
+    private const DB2_HOST = 'https://esb.example.test/db2-core';
+
+    /**
+     * A db2 connection with its own token, and an ESB that answers GET
+     * /branch per host. Anything else is a failure of the test.
+     *
+     * @param  int  $db2Status  HTTP status db2 answers with
+     */
+    private function fakeBranches(int $db2Status = 200): void
+    {
+        config()->set('esb.auth.mechanism', 'static_token');
+        config()->set('esb.auth.static_token', 'token-db1');
+        config()->set('esb.retry.base_delay_ms', 0);
+        config()->set('esb.retry.max_attempts', 1);
+
+        EsbConnection::query()->create([
+            'connection' => 'db2',
+            'family' => 'core',
+            'environment' => 'staging_int',
+            'base_url' => self::DB2_HOST,
+            'auth_mechanism' => 'static_token',
+            'credentials' => ['static_token' => 'token-db2'],
+            'is_active' => true,
+        ]);
+
+        Http::fake(function (Request $request) use ($db2Status) {
+            if ($request->method() !== 'GET' || ! str_ends_with((string) parse_url($request->url(), PHP_URL_PATH), '/branch')) {
+                throw new RuntimeException('Unexpected request: '.$request->method().' '.$request->url());
+            }
+
+            if (str_starts_with($request->url(), self::DB2_HOST)) {
+                if ($db2Status !== 200) {
+                    return Http::response(['code' => 'EC03100099', 'message' => 'Internal error', 'status' => 'fail', 'result' => null], $db2Status);
+                }
+
+                $branches = [
+                    ['branchID' => 31, 'branchName' => 'Outlet Kemang', 'branchCode' => 'KMG'],
+                    ['branchID' => 30, 'branchName' => 'Outlet Bintaro', 'branchCode' => 'BTR'],
+                ];
+            } else {
+                $branches = [['branchID' => 3, 'branchName' => 'Outlet Senopati', 'branchCode' => 'SNP']];
+            }
+
+            return Http::response(['status' => 'ok', 'code' => 'EC03100000', 'message' => 'OK', 'result' => $branches, 'errors' => null]);
+        });
+    }
+
+    #[Test]
+    public function each_document_type_says_whether_a_pull_can_be_narrowed_to_branches(): void
+    {
+        $this->actingAs($this->admin())
+            ->get(route('transaction-sync.index'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('documentTypes', fn ($types): bool => collect($types)->every(
+                    fn (array $type): bool => is_bool($type['filtersByBranch'] ?? null),
+                ) && collect($types)->firstWhere('value', 'purchase-request')['filtersByBranch'] === true
+                    && collect($types)->firstWhere('value', 'memorial-journal')['filtersByBranch'] === false),
+            );
+    }
+
+    #[Test]
+    public function the_source_branches_are_read_only_when_the_form_asks_for_them(): void
+    {
+        $this->fakeBranches();
+
+        $this->actingAs($this->admin())
+            ->get(route('transaction-sync.index', ['branches_from' => 'db2']))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->missing('sourceBranches')
+                ->reloadOnly('sourceBranches', fn (AssertableInertia $reload) => $reload
+                    ->where('sourceBranches.connection', 'db2')
+                    ->where('sourceBranches.error', null)
+                    // Sorted by name, for a picker.
+                    ->where('sourceBranches.branches', [
+                        ['id' => 30, 'name' => 'Outlet Bintaro', 'code' => 'BTR'],
+                        ['id' => 31, 'name' => 'Outlet Kemang', 'code' => 'KMG'],
+                    ]),
+                ),
+            );
+
+        // Read from db2, with db2's own token, and nothing else.
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $request): bool => str_starts_with($request->url(), self::DB2_HOST)
+            && str_contains(implode(' ', $request->header('Authorization')), 'token-db2'));
+    }
+
+    #[Test]
+    public function the_default_connection_still_reads_its_own_branches(): void
+    {
+        $this->fakeBranches();
+
+        $this->actingAs($this->admin())
+            ->get(route('transaction-sync.index', ['branches_from' => 'default']))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->reloadOnly('sourceBranches', fn (AssertableInertia $reload) => $reload
+                    ->where('sourceBranches.connection', 'default')
+                    ->where('sourceBranches.branches', [['id' => 3, 'name' => 'Outlet Senopati', 'code' => 'SNP']]),
+                ),
+            );
+
+        Http::assertNotSent(fn (Request $request): bool => str_starts_with($request->url(), self::DB2_HOST));
+        Http::assertSent(fn (Request $request): bool => str_contains(implode(' ', $request->header('Authorization')), 'token-db1'));
+    }
+
+    #[Test]
+    public function an_unknown_connection_has_no_branches_and_calls_no_esb(): void
+    {
+        $this->fakeBranches();
+
+        foreach (['db9', 'Not a name!', ''] as $name) {
+            $this->actingAs($this->admin())
+                ->get(route('transaction-sync.index', ['branches_from' => $name]))
+                ->assertInertia(fn (AssertableInertia $page) => $page
+                    ->reloadOnly('sourceBranches', fn (AssertableInertia $reload) => $reload
+                        ->where('sourceBranches.branches', [])
+                        ->where('sourceBranches.error', fn (?string $error): bool => is_string($error) && str_contains($error, 'not set up')),
+                    ),
+                );
+        }
+
+        Http::assertNothingSent();
+    }
+
+    #[Test]
+    public function an_esb_failure_while_reading_branches_is_shown_not_thrown(): void
+    {
+        $this->fakeBranches(db2Status: 500);
+
+        $this->actingAs($this->admin())
+            ->get(route('transaction-sync.index', ['branches_from' => 'db2']))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->reloadOnly('sourceBranches', fn (AssertableInertia $reload) => $reload
+                    ->where('sourceBranches.connection', 'db2')
+                    ->where('sourceBranches.branches', [])
+                    ->where('sourceBranches.error', fn (?string $error): bool => is_string($error)
+                        && str_contains($error, 'reference:')
+                        && ! str_contains($error, 'token-db2')
+                        && ! str_contains($error, 'Internal error')),
+                ),
+            );
+    }
+
+    #[Test]
+    public function only_a_user_who_may_pull_can_read_the_source_branches(): void
+    {
+        $this->fakeBranches();
+        $viewer = User::factory()->create();
+        $viewer->givePermissionTo(Permission::ViewTransactionSync->value);
+
+        $this->actingAs($viewer)
+            ->get(route('transaction-sync.index', ['branches_from' => 'db2']))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('canRun', false)
+                ->reloadOnly('sourceBranches', fn (AssertableInertia $reload) => $reload
+                    ->where('sourceBranches', null),
+                ),
+            );
 
         Http::assertNothingSent();
     }
@@ -353,6 +521,153 @@ class TransactionSyncPageTest extends TestCase
         }
 
         $this->assertDatabaseCount('sync_runs', 0);
+    }
+
+    // ---------------------------------------------------------------- push
+
+    #[Test]
+    public function only_a_user_with_the_run_permission_may_push(): void
+    {
+        Queue::fake();
+
+        $this->actingAs($this->userWithRole(Role::IntegrationOperator))
+            ->post(route('transaction-sync.push'), $this->validatePayload())
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('sync_runs', 0);
+    }
+
+    #[Test]
+    public function a_push_queues_a_run_and_is_audited(): void
+    {
+        Queue::fake();
+        $admin = $this->admin();
+
+        $this->actingAs($admin)
+            ->post(route('transaction-sync.push'), $this->validatePayload())
+            ->assertRedirect(route('transaction-sync.index'));
+
+        $run = SyncRun::query()->sole();
+        $this->assertSame(SyncStep::Push, $run->step);
+        $this->assertSame($admin->id, $run->user_id);
+        Queue::assertPushed(PushSyncDocuments::class, fn (PushSyncDocuments $job): bool => $job->runId === $run->id);
+        $this->assertSame('transaction-sync.push-requested', AuditLog::query()->sole()->action);
+    }
+
+    #[Test]
+    public function a_push_waits_for_any_other_run_of_the_pair(): void
+    {
+        Queue::fake();
+        $admin = $this->admin();
+
+        $this->actingAs($admin)->post(route('transaction-sync.validate'), $this->validatePayload());
+        $this->actingAs($admin)->post(route('transaction-sync.push'), $this->validatePayload());
+
+        $this->assertDatabaseCount('sync_runs', 1);
+        Queue::assertNotPushed(PushSyncDocuments::class);
+    }
+
+    #[Test]
+    public function the_screen_names_the_environment_a_push_writes_to(): void
+    {
+        $this->actingAs($this->admin())
+            ->get(route('transaction-sync.index'))
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('environment', 'staging_int'));
+    }
+
+    // ------------------------------------------------- settling unconfirmed
+
+    #[Test]
+    public function an_unconfirmed_document_found_on_the_target_is_marked_sent_with_its_number(): void
+    {
+        $admin = $this->admin();
+        $document = $this->storedDocument(['status' => SyncDocumentStatus::Unconfirmed, 'last_error' => 'No clear answer']);
+
+        $this->actingAs($admin)
+            ->post(route('transaction-sync.mark-sent', $document), ['target_number' => 'PRDB20009'])
+            ->assertRedirect(route('transaction-sync.show', $document));
+
+        $document->refresh();
+        $this->assertSame(SyncDocumentStatus::Synced, $document->status);
+        $this->assertSame('PRDB20009', $document->target_number);
+        $this->assertNotNull($document->sent_at);
+        $this->assertNull($document->last_error);
+
+        $event = SyncDocumentEvent::query()->where('sync_document_id', $document->id)->sole();
+        $this->assertSame(['marked_sent', 'unconfirmed', 'synced', $admin->id], [$event->event, $event->from_status, $event->to_status, $event->user_id]);
+
+        $audit = AuditLog::query()->sole();
+        $this->assertSame('transaction-sync.document-marked', $audit->action);
+        $this->assertSame('sent', $audit->metadata['outcome']);
+        $this->assertSame('PRDB20009', $audit->metadata['target_number']);
+    }
+
+    #[Test]
+    public function an_unconfirmed_document_not_on_the_target_goes_back_to_ready(): void
+    {
+        $document = $this->storedDocument([
+            'status' => SyncDocumentStatus::Unconfirmed,
+            'resolved_payload' => ['branchId' => 30],
+            'validated_hash' => str_repeat('a', 64),
+        ]);
+
+        $this->actingAs($this->admin())
+            ->post(route('transaction-sync.mark-not-sent', $document))
+            ->assertRedirect(route('transaction-sync.show', $document));
+
+        $this->assertSame(SyncDocumentStatus::Ready, $document->refresh()->status);
+        $this->assertSame('not_sent', AuditLog::query()->sole()->metadata['outcome']);
+    }
+
+    #[Test]
+    public function an_unconfirmed_document_whose_draft_is_stale_goes_back_to_pulled(): void
+    {
+        $document = $this->storedDocument([
+            'status' => SyncDocumentStatus::Unconfirmed,
+            'resolved_payload' => ['branchId' => 30],
+            'validated_hash' => str_repeat('b', 64),
+        ]);
+
+        $this->actingAs($this->admin())->post(route('transaction-sync.mark-not-sent', $document));
+
+        $document->refresh();
+        $this->assertSame(SyncDocumentStatus::Pulled, $document->status);
+        $this->assertNull($document->resolved_payload);
+    }
+
+    #[Test]
+    public function only_an_unconfirmed_document_can_be_settled_by_hand(): void
+    {
+        $admin = $this->admin();
+        $document = $this->storedDocument(['status' => SyncDocumentStatus::Ready]);
+
+        $this->actingAs($admin)
+            ->post(route('transaction-sync.mark-sent', $document), ['target_number' => 'PRDB20009'])
+            ->assertSessionHasErrors('document');
+        $this->actingAs($admin)
+            ->post(route('transaction-sync.mark-not-sent', $document))
+            ->assertSessionHasErrors('document');
+
+        $this->assertSame(SyncDocumentStatus::Ready, $document->refresh()->status);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    #[Test]
+    public function settling_by_hand_needs_the_run_permission_and_a_plain_document_number(): void
+    {
+        $document = $this->storedDocument(['status' => SyncDocumentStatus::Unconfirmed]);
+
+        $this->actingAs($this->userWithRole(Role::IntegrationOperator))
+            ->post(route('transaction-sync.mark-not-sent', $document))
+            ->assertForbidden();
+
+        foreach (['', '../evil', str_repeat('x', 65)] as $number) {
+            $this->actingAs($this->admin())
+                ->post(route('transaction-sync.mark-sent', $document), ['target_number' => $number])
+                ->assertSessionHasErrors('target_number');
+        }
+
+        $this->assertSame(SyncDocumentStatus::Unconfirmed, $document->refresh()->status);
     }
 
     // ---------------------------------------------------------------- show

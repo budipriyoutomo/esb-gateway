@@ -66,6 +66,14 @@ class PullTransactionsRequest extends BaseFormRequest
                     $validator->errors()->add('date_to', sprintf('Pull at most %d days at a time.', self::MAX_PERIOD_DAYS));
                 }
             },
+            function (Validator $validator): void {
+                $type = SyncDocumentType::tryFrom((string) $this->input('document_type'));
+                $branchIds = $this->input('branch_ids');
+
+                if ($type !== null && ! $type->filtersByBranch() && is_array($branchIds) && $branchIds !== []) {
+                    $validator->errors()->add('branch_ids', sprintf('%s pulls cannot be narrowed to branches: their branches are on the lines.', $type->label()));
+                }
+            },
         ];
     }
 

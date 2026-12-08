@@ -1832,9 +1832,38 @@ Facts from the code that constrain the setup:
   listed. Nothing is sent with a guessed id.
 - **B3: every source status is sent.** Validation does not check the source document's
   status.
+- **B4: follow the source status** (Phase 4). After the gateway creates a document on the
+  target, it authorizes it there if the source has authorized it. A draft sent earlier is
+  authorized by a later send once the source authorizes it. For a purchase request,
+  "authorized" means source status name `Authorized`, the only one seen in a real
+  response. Status ids are undocumented. Any other status leaves the target's copy a
+  draft, which is the safe side.
+- **T6: the target token holds create and authorize rights** (confirmed by the business
+  owner).
+- **Sending** (Phase 4). A copy becomes `sending`, committed, before its create is sent.
+  A create is never retried. No answer, or no document number, makes the copy
+  `unconfirmed` and stops the run. A person settles it by hand: "found in the target"
+  with its number, or "not there, send again". A refusal for the document's own sake
+  makes it `failed` and the run goes on. A refusal every document would share (token,
+  rights, configuration) puts the copy back to `ready` and stops the run.
+- **B2: memorial journal is the second type** (Phase 5.1). A journal has no branch of
+  its own, so a pull of journals cannot be narrowed to branches. Each line is matched on
+  its own: the branch by its code, the currency by its sign (remembered in
+  `sync_reference_map` as `currency`), and the account number as it is. The account
+  must be an active account on the target, checked once per validation run. A line is on
+  exactly one side, with a rate above zero. Whether the lines balance is the ERP's to
+  judge. "Authorized" means status name `Authorized` (status 3 in the vendor's list).
+- **B2: disbursement is the third type** (Phase 5.1). The header and line branches are
+  matched by code, the currency by its sign, the supplier by its code (remembered as
+  `supplier`). Line accounts and the cash / bank account must be active accounts on the
+  target. The bank details are plain text and are copied as they are: the create of
+  `DisbursementSource` now takes an optional `DisbursementCarryOver` for them. The
+  gateway's form still sends none. Attachments, and the payments and settlements made
+  against a disbursement, are not synced. A pull for one branch asks the ESB for it; a
+  pull for several reads every branch and keeps theirs.
 
 **Open**
-- Whether documents are approved in DB 2 (B4), and whether DB 1 and DB 2 share a host
-  (T1). Neither changes this ADR. They decide Phase 4 of `TODO-sync-transaksi.md`.
-- Cost centers and projects have no adapter. A purchase request that carries either is
-  blocked until one is written from a real ESB response (ADR-019).
+- Whether DB 1 and DB 2 share a host (T1). This does not change this ADR.
+- Cost centers and projects have no adapter. A purchase request, a memorial journal
+  line or a disbursement that carries either is blocked until one is written from a real ESB response
+  (ADR-019).

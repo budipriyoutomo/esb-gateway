@@ -1,5 +1,5 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { DataTable } from '@/components/data-table';
 import type { DataTableColumn } from '@/components/data-table';
 import { DateRangeField } from '@/components/date-range-field';
@@ -7,6 +7,16 @@ import { ListPagination } from '@/components/list-pagination';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
     Select,
@@ -26,9 +36,27 @@ import type {
 import {
     index as transactionSyncIndex,
     pull as transactionSyncPull,
+    push as transactionSyncPush,
     show as transactionSyncShow,
     validate as transactionSyncValidate,
 } from '@/routes/transaction-sync';
+
+type DocumentTypeOption = {
+    value: string;
+    label: string;
+    /** False when a type's branches are on its lines (memorial journal). */
+    filtersByBranch: boolean;
+};
+
+/**
+ * The active branches of one connection, read only when the pull form asks
+ * for them (a partial reload with ?branches_from=).
+ */
+type SourceBranches = {
+    connection: string;
+    branches: { id: number; name: string; code: string | null }[];
+    error: string | null;
+};
 
 type Props = {
     documents: LaravelPaginator<SyncDocumentSummary>;
@@ -36,10 +64,12 @@ type Props = {
     filters: { status: string | null };
     runs: SyncRunSummary[];
     busy: boolean;
-    documentTypes: { value: string; label: string }[];
+    documentTypes: DocumentTypeOption[];
     connectionNames: string[];
     statuses: string[];
     canRun: boolean;
+    environment: string;
+    sourceBranches?: SourceBranches | null;
 };
 
 const POLL_MS = 3000;
@@ -100,14 +130,260 @@ const columns: DataTableColumn<SyncDocumentSummary>[] = [
     },
 ];
 
+/**
+ * The one control on this screen that writes to an ESB, behind a
+ * confirmation that names the target connection and its environment.
+ */
+function SendDialog({
+    pair,
+    typeLabel,
+    readyCount,
+    environment,
+    busy,
+}: {
+    pair: {
+        document_type: string;
+        source_connection: string;
+        target_connection: string;
+    };
+    typeLabel: string;
+    readyCount: number;
+    environment: string;
+    busy: boolean;
+}) {
+    const [open, setOpen] = useState(false);
+    const target = pair.target_connection;
+
+    return (
+        <>
+            <Button
+                type="button"
+                size="sm"
+                disabled={busy || target === ''}
+                onClick={() => {
+                    setOpen(true);
+                }}
+            >
+                Send ready documents
+            </Button>
+            <Dialog open={open} onOpenChange={setOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Send to {target}?</DialogTitle>
+                        <DialogDescription>
+                            This will write up to {readyCount}{' '}
+                            {typeLabel.toLowerCase()}s into {target} (
+                            {environment}). Documents authorized in{' '}
+                            {pair.source_connection} are authorized in {target}{' '}
+                            as well. A create cannot be undone from here.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter className="gap-2">
+                        <Button
+                            variant="outline"
+                            onClick={() => {
+                                setOpen(false);
+                            }}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            onClick={() => {
+                                setOpen(false);
+                                router.post(transactionSyncPush().url, pair, {
+                                    preserveScroll: true,
+                                });
+                            }}
+                        >
+                            Send to {target}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+        </>
+    );
+}
+
+function branchLabel(branch: SourceBranches['branches'][number]): string {
+    return branch.code ? `${branch.name} (${branch.code})` : branch.name;
+}
+
+/**
+ * Narrows a pull to some of the source's branches. Nothing chosen means
+ * every branch. The list is the source connection's own (its branch ids are
+ * what a pull filters on), and it is read from the ESB only on request.
+ */
+function BranchPicker({
+    source,
+    typeLabel,
+    enabled,
+    loaded,
+    selected,
+    onChange,
+}: {
+    source: string;
+    typeLabel: string;
+    enabled: boolean;
+    loaded: SourceBranches | null;
+    selected: number[];
+    onChange: (ids: number[]) => void;
+}) {
+    const [loading, setLoading] = useState(false);
+    const [query, setQuery] = useState('');
+
+    if (!enabled) {
+        return (
+            <p className="text-muted-foreground text-xs">
+                {typeLabel} pulls cannot be narrowed to branches: their branches
+                are on the lines, so every branch is pulled.
+            </p>
+        );
+    }
+
+    // A list read for another connection says nothing about this source.
+    const list = loaded?.connection === source ? loaded : null;
+    const needle = query.trim().toLowerCase();
+    const shown =
+        list?.branches.filter(
+            (branch) =>
+                needle === '' ||
+                branch.name.toLowerCase().includes(needle) ||
+                (branch.code ?? '').toLowerCase().includes(needle),
+        ) ?? [];
+
+    function read() {
+        setLoading(true);
+        router.reload({
+            only: ['sourceBranches'],
+            data: { branches_from: source },
+            onFinish: () => {
+                setLoading(false);
+            },
+        });
+    }
+
+    function toggle(id: number, checked: boolean) {
+        onChange(
+            checked
+                ? [...selected, id]
+                : selected.filter((selectedId) => selectedId !== id),
+        );
+    }
+
+    return (
+        <fieldset className="grid gap-2">
+            <legend className="text-sm font-medium">Branches</legend>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-muted-foreground">
+                    {selected.length === 0
+                        ? 'All branches'
+                        : `${String(selected.length)} branch${selected.length === 1 ? '' : 'es'} chosen`}
+                </span>
+                {list === null && (
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={loading}
+                        onClick={read}
+                    >
+                        {loading ? 'Reading branches…' : 'Choose branches'}
+                    </Button>
+                )}
+                {list !== null && selected.length > 0 && (
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                            onChange([]);
+                        }}
+                    >
+                        Clear
+                    </Button>
+                )}
+            </div>
+
+            {list?.error && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <p className="text-destructive">{list.error}</p>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={loading}
+                        onClick={read}
+                    >
+                        Try again
+                    </Button>
+                </div>
+            )}
+
+            {list !== null && list.error === null && (
+                <div className="grid gap-2">
+                    <Input
+                        type="search"
+                        aria-label="Find a branch"
+                        placeholder="Find a branch by name or code"
+                        className="w-72"
+                        value={query}
+                        onChange={(event) => {
+                            setQuery(event.target.value);
+                        }}
+                    />
+                    <ul className="grid max-h-56 gap-1.5 overflow-y-auto rounded-md border p-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {shown.map((branch) => {
+                            const id = `sync-branch-${String(branch.id)}`;
+
+                            return (
+                                <li
+                                    key={branch.id}
+                                    className="flex items-center gap-2"
+                                >
+                                    <Checkbox
+                                        id={id}
+                                        checked={selected.includes(branch.id)}
+                                        onCheckedChange={(checked) => {
+                                            toggle(branch.id, checked === true);
+                                        }}
+                                    />
+                                    <Label
+                                        htmlFor={id}
+                                        className="text-xs font-normal"
+                                    >
+                                        {branchLabel(branch)}
+                                    </Label>
+                                </li>
+                            );
+                        })}
+                        {shown.length === 0 && (
+                            <li className="text-muted-foreground text-xs">
+                                {list.branches.length === 0
+                                    ? `${source} has no active branch.`
+                                    : 'No branch matches.'}
+                            </li>
+                        )}
+                    </ul>
+                </div>
+            )}
+        </fieldset>
+    );
+}
+
 function PullForm({
     documentTypes,
     connectionNames,
     busy,
+    readyCount,
+    environment,
+    sourceBranches,
 }: {
     documentTypes: Props['documentTypes'];
     connectionNames: string[];
     busy: boolean;
+    readyCount: number;
+    environment: string;
+    sourceBranches: SourceBranches | null;
 }) {
     const form = useForm({
         document_type: documentTypes[0]?.value ?? '',
@@ -116,7 +392,12 @@ function PullForm({
             connectionNames.find((name) => name !== 'default') ?? '',
         date_from: '',
         date_to: '',
+        branch_ids: [] as number[],
     });
+
+    const chosenType = documentTypes.find(
+        (type) => type.value === form.data.document_type,
+    );
 
     const targets = connectionNames.filter(
         (name) => name !== form.data.source_connection,
@@ -151,8 +432,8 @@ function PullForm({
                 <p className="text-muted-foreground text-xs">
                     Pull reads the source connection and stores a copy of each
                     document here, then checks every branch, template and
-                    product against the target by code. Nothing is written to
-                    any ESB.
+                    product against the target by code. Only “Send ready
+                    documents” writes, and only to the target.
                 </p>
             </div>
 
@@ -162,7 +443,18 @@ function PullForm({
                     <Select
                         value={form.data.document_type}
                         onValueChange={(value) => {
-                            form.setData('document_type', value);
+                            const filtersByBranch =
+                                documentTypes.find(
+                                    (type) => type.value === value,
+                                )?.filtersByBranch ?? false;
+
+                            form.setData({
+                                ...form.data,
+                                document_type: value,
+                                branch_ids: filtersByBranch
+                                    ? form.data.branch_ids
+                                    : [],
+                            });
                         }}
                     >
                         <SelectTrigger id="sync-type" className="w-48">
@@ -183,7 +475,12 @@ function PullForm({
                     <Select
                         value={form.data.source_connection}
                         onValueChange={(value) => {
-                            form.setData('source_connection', value);
+                            // Branch ids belong to one connection.
+                            form.setData({
+                                ...form.data,
+                                source_connection: value,
+                                branch_ids: [],
+                            });
                         }}
                     >
                         <SelectTrigger id="sync-source" className="w-40">
@@ -239,6 +536,17 @@ function PullForm({
                 </Button>
             </div>
 
+            <BranchPicker
+                source={form.data.source_connection}
+                typeLabel={chosenType?.label ?? 'Document'}
+                enabled={chosenType?.filtersByBranch ?? false}
+                loaded={sourceBranches}
+                selected={form.data.branch_ids}
+                onChange={(ids) => {
+                    form.setData('branch_ids', ids);
+                }}
+            />
+
             <div className="flex flex-wrap items-center gap-2">
                 <Button
                     type="button"
@@ -262,6 +570,17 @@ function PullForm({
                 >
                     Reload mapping and validate
                 </Button>
+                <SendDialog
+                    pair={{
+                        document_type: form.data.document_type,
+                        source_connection: form.data.source_connection,
+                        target_connection: form.data.target_connection,
+                    }}
+                    typeLabel={chosenType?.label ?? 'Document'}
+                    readyCount={readyCount}
+                    environment={environment}
+                    busy={busy}
+                />
                 <span className="text-muted-foreground text-xs">
                     Matched branches and templates are remembered per connection
                     pair. Reload them after master data changes in the target.
@@ -319,6 +638,15 @@ function RunsTable({ runs }: { runs: SyncRunSummary[] }) {
                                     {formatDate(run.filters.date_to)}
                                 </span>
                             )}
+                            {(run.filters.branch_ids?.length ?? 0) > 0 && (
+                                <span className="text-muted-foreground">
+                                    {String(run.filters.branch_ids?.length)}{' '}
+                                    branch
+                                    {run.filters.branch_ids?.length === 1
+                                        ? ''
+                                        : 'es'}
+                                </span>
+                            )}
                             {run.filters.refresh_mapping === true && (
                                 <span className="text-muted-foreground">
                                     mapping reloaded
@@ -361,6 +689,8 @@ export default function TransactionSyncIndex({
     connectionNames,
     statuses,
     canRun,
+    environment,
+    sourceBranches = null,
 }: Props) {
     // While a run holds the pair, refresh what it has done so far.
     useEffect(() => {
@@ -400,6 +730,9 @@ export default function TransactionSyncIndex({
                         documentTypes={documentTypes}
                         connectionNames={connectionNames}
                         busy={busy}
+                        readyCount={counts.ready ?? 0}
+                        environment={environment}
+                        sourceBranches={sourceBranches}
                     />
                 )}
 
@@ -465,8 +798,9 @@ export default function TransactionSyncIndex({
                 <RunsTable runs={runs} />
 
                 <p className="text-muted-foreground text-xs">
-                    Copies are read-only. Sending to the target connection is
-                    not available yet. See{' '}
+                    A stored copy is never edited. A send whose outcome is
+                    unknown is never repeated on its own: settle it on the
+                    document&apos;s page. See{' '}
                     <Link
                         href="/esb-connections"
                         className="underline underline-offset-2"

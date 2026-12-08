@@ -3023,3 +3023,153 @@ against **our own contract revision 3 proposal** (TBD, not yet confirmed by sync
 - `php artisan test`: 2165 test, 2139 pass, 0 gagal (26 skipped).
 - `vp test`: 504 pass. `vp check`, `tsc`, PHPStan (seluruh proyek), Pint — pass.
 - `npm run build` — pass.
+
+## Update 2026-12-07 — Sinkronisasi transaksi, Fase 4: kirim ke DB 2 (Purchase Request)
+
+**Selesai**
+- Keputusan: **B4 = ikuti status DB 1**, **T6 dikonfirmasi** (ADR-035 "Decided since").
+- `SyncableDocument::create()` / `authorize()` / `isAuthorizedAtSource()`;
+  `PurchaseRequestSync` (status sumber `Authorized` = authorized, TBD).
+- `App\Actions\TransactionSync\PushSyncDocuments` (+ `PushStopped`) dan job
+  `App\Jobs\PushSyncDocuments`: `sending` di-commit sebelum create, tanpa retry,
+  `synced` / `failed` / `unconfirmed` sesuai ADR-021; authorize setelah create (B4).
+- `SyncDocument::markUnconfirmed()`; command `transaction-sync:settle-stale` (dijadwalkan
+  tiap 15 menit di `routes/console.php`).
+- Route `transaction-sync.push`, `transaction-sync.mark-sent`,
+  `transaction-sync.mark-not-sent`; request `MarkSyncDocumentSentRequest`.
+- Audit: `transaction-sync.push-requested`, `.document-sent`, `.document-approved`,
+  `.document-unconfirmed`, `.document-marked`.
+- UI: tombol "Send ready documents" + konfirmasi (target + environment); halaman dokumen:
+  "Settle this send" untuk `unconfirmed`, label event baru.
+- `GuardedEsbWrite::run` mendokumentasikan `@throws EsbConfigurationException`.
+- Test: `PushSyncDocumentsTest.php` (18), `TransactionSyncPageTest.php` (+9 → 26),
+  `index.test.tsx` (+1 → 8), `show.test.tsx` (3, baru).
+
+**Tersisa**
+- **Uji coba di staging** dengan token DB 2 sungguhan (1 dokumen, 10, satu periode).
+  Blocked oleh lingkungan: tidak ada akses staging dari sesi ini.
+- T4 (cari dokumen di DB 2 lewat penanda notes), ulang authorize dari layar,
+  pemilih cabang di form tarik, Fase 5 (jenis transaksi berikutnya), Fase 6.
+
+**Known issues**
+- `approve_failed` / `approve_unconfirmed` tidak dicoba lagi otomatis (dijaga
+  `last_error`); diselesaikan langsung di DB 2.
+- Cost center / project dan PR tanpa template tetap `blocked` (Fase 3).
+
+**Assumptions / TBD**
+- "Authorized di sumber" = nama status `Authorized`
+  (`PurchaseRequestSync::AUTHORIZED_STATUS_NAMES`); status lanjutan (setelah PO) belum
+  ikut — dokumen tetap draft di DB 2 (sisi aman).
+- Dokumen yang `sending` > 60 menit dianggap `unconfirmed`
+  (`SettleStaleSyncSendsCommand::STALE_AFTER_MINUTES`), di atas timeout job 30 menit.
+
+**Checks dijalankan**
+- TDD: test push (17 merah), halaman (9 merah), UI (3 merah) → hijau. Satu test
+  tambahan (target tidak dikonfigurasi) hijau sejak awal: mengunci perilaku yang ada.
+- `php artisan test`: 2192 test, 2166 pass, 0 gagal (26 skipped).
+- `vp test`: 508 pass. `vp check`, `tsc`, PHPStan (seluruh proyek), Pint — pass.
+- `npm run build` — pass.
+
+## Update 2026-12-07 — Sinkronisasi transaksi, Fase 5.1: Memorial Journal
+
+**Selesai**
+- Keputusan: **B2 = Memorial Journal** sebagai jenis kedua (ADR-035 "Decided since").
+- `SyncDocumentType::MemorialJournal` (`memorial-journal`) + `filtersByBranch()`;
+  `App\Sync\Types\MemorialJournalSync` terdaftar di `SyncDocumentTypes`.
+- `ReferenceResolver::currency()` (cocok lewat sign, diingat di `sync_reference_map`
+  sebagai `currency`) dan `ReferenceResolver::account()` (`coaNo` harus akun aktif di
+  target; dicek sekali per run).
+- `PullTransactionsRequest`: tarik Memorial Journal tidak bisa difilter cabang
+  (error `branch_ids`).
+- Tarik, validasi, kirim, authorize (B4) memakai alur Fase 2–4 tanpa perubahan.
+- Test: `MemorialJournalSyncTest.php` (17).
+
+**Tersisa**
+- **Uji coba di staging** untuk Memorial Journal (dan PR) dengan token DB 2.
+- Jenis berikutnya di Fase 5 (B2 belum menentukan urutan setelah Memorial Journal).
+
+**Known issues**
+- Baris dengan cost center/project di-block (belum ada adapter pencocokan).
+- Keseimbangan debit/kredit tidak dicek gateway; jurnal yang tidak seimbang akan
+  `failed` saat dikirim dengan pesan ESB.
+
+**Assumptions / TBD**
+- Currency dicocokkan lewat `currencySign` (B1 "lewat kode"); nama boleh berbeda.
+- Akun CoA dianggap global; `branchID` akun di DB 2 tidak dicek
+  (`ReferenceResolver::account()`).
+- "Authorized di sumber" = nama status `Authorized`
+  (`MemorialJournalSync::AUTHORIZED_STATUS_NAMES`).
+
+**Checks dijalankan**
+- TDD: `MemorialJournalSyncTest` 17 merah → hijau.
+- `php artisan test`: 2209 test, 2183 pass, 0 gagal (26 skipped).
+- PHPStan (seluruh proyek), Pint — pass. UI tidak berubah (jenis dokumen dikirim dari
+  server), jadi `vp test`/build tidak dijalankan ulang.
+
+## Update 2026-12-07 — Sinkronisasi transaksi, Fase 5.1: Disbursement
+
+**Selesai**
+- Keputusan: **B2** — Disbursement sebagai jenis ketiga (ADR-035 "Decided since").
+- `SyncDocumentType::Disbursement` (`disbursement`); `App\Sync\Types\DisbursementSync`
+  terdaftar di `SyncDocumentTypes`.
+- `ReferenceResolver::supplier()` (cocok lewat kode, diingat sebagai `supplier`);
+  pencocokan currency dan supplier memakai satu helper `listed()`.
+- `DisbursementSource::createDisbursement()` menerima `DisbursementCarryOver` opsional
+  (data bank); form gateway tidak berubah.
+- Tarik: satu cabang → filter `branchID` di ESB; beberapa cabang → disaring di gateway.
+- Test: `DisbursementSyncTest.php` (17).
+
+**Tersisa**
+- **Uji coba di staging** untuk Disbursement, Memorial Journal dan PR.
+- Jenis berikutnya di Fase 5 (Goods Transfer Request, Item Journal, Simple Transfer).
+
+**Known issues**
+- Disbursement dengan cost center/project di-block (belum ada adapter pencocokan).
+- `supplierBankID` sumber tidak dikirim (endpoint create tidak memakainya); data bank
+  dikirim sebagai teks.
+
+**Assumptions / TBD**
+- Supplier dicocokkan lewat `supplierCode`; supplier tanpa kode di DB 1 di-block.
+- `cashBankCoaNo` hanya dicek ada dan aktif, tidak dicek benar-benar akun kas/bank.
+
+**Checks dijalankan**
+- TDD: `DisbursementSyncTest` 17 merah → hijau; `MemorialJournalSyncTest` tetap hijau.
+- PHPStan (seluruh proyek), Pint — pass.
+- `php artisan test`: 2226 test, 2200 pass, 0 gagal (26 skipped) — termasuk test form
+  Disbursement yang memakai `createDisbursement()`.
+
+## Update 2026-12-08 — Sinkronisasi transaksi: pemilih cabang di form tarik
+
+**Selesai**
+- `TransactionSyncController::index` punya prop Inertia `optional` `sourceBranches`
+  (`{connection, branches[{id,name,code}], error}`). Prop ini hanya dihitung lewat partial
+  reload dengan `?branches_from=<koneksi>`: membaca `GET /branch?flagActive=1` di koneksi
+  itu (`EsbAdapters::for()` + `PurchaseRequestSource::listBranches()`, sama dengan yang
+  dipakai `ReferenceResolver`), diurutkan menurut nama. Kunjungan biasa tetap tidak
+  memanggil ESB.
+- Koneksi tidak dikenal / tidak dikonfigurasi → `error`, tanpa panggilan ESB. Error ESB →
+  `safeMessage()` (dengan reference), bukan exception. User tanpa
+  `transaction-sync.run` → `null`.
+- `SyncDocumentTypes::options()` menyertakan `filtersByBranch`.
+- UI (`transaction-sync/index`): `BranchPicker` di form tarik ("All branches" →
+  "Choose branches" → daftar checkbox + cari nama/kode + Clear). Pilihan dikirim sebagai
+  `branch_ids`. Ganti koneksi sumber mengosongkan pilihan; jenis tanpa filter cabang
+  (Memorial Journal) menampilkan penjelasan, bukan pemilih. Riwayat run menyebut jumlah
+  cabang yang dipilih.
+
+**Tersisa**
+- Uji coba di staging (semua jenis) — tidak berubah.
+
+**Checks dijalankan**
+- TDD: `TransactionSyncPageTest` 6 merah → hijau (32 total); `index.test.tsx` 6 merah →
+  hijau (14 total).
+- `tsc`, `vp check`, Pint, PHPStan (seluruh proyek) — pass.
+- `npm run build` — pass.
+- PHPUnit (tanpa peringkas `laravel/pao`): Unit 336 pass; Feature 1896 pass,
+  26 skipped, 0 gagal — termasuk 6 test baru.
+- Exit code 1 pada `php artisan test` (sejak sebelum sesi ini, padahal 0 test gagal)
+  ternyata **PHPUnit warning**: `MasterDataImportTest::it_needs_the_modules_own_manage_permission`
+  menerima 4 argumen dari data provider `kinds()` yang memberi 5. Diperbaiki (parameter
+  `$landing` ditambahkan). Catatan untuk agent: `laravel/pao` meringkas output PHPUnit jadi
+  JSON dan menyembunyikan warning; jalankan dengan `env -u CLAUDECODE -u CLAUDE_CODE -u AI_AGENT`
+  untuk melihat output asli.

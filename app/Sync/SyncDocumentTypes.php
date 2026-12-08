@@ -2,6 +2,8 @@
 
 namespace App\Sync;
 
+use App\Sync\Types\DisbursementSync;
+use App\Sync\Types\MemorialJournalSync;
 use App\Sync\Types\PurchaseRequestSync;
 use Illuminate\Contracts\Container\Container;
 
@@ -16,16 +18,23 @@ final class SyncDocumentTypes
     {
         return $this->container->make(match ($type) {
             SyncDocumentType::PurchaseRequest => PurchaseRequestSync::class,
+            SyncDocumentType::MemorialJournal => MemorialJournalSync::class,
+            SyncDocumentType::Disbursement => DisbursementSync::class,
         });
     }
 
     /**
-     * @return list<array{value: string, label: string}>
+     * @return list<array{value: string, label: string, filtersByBranch: bool}>
      */
     public static function options(): array
     {
         return array_map(
-            static fn (SyncDocumentType $type): array => ['value' => $type->value, 'label' => $type->label()],
+            static fn (SyncDocumentType $type): array => [
+                'value' => $type->value,
+                'label' => $type->label(),
+                // Whether the pull form offers a branch picker for this type.
+                'filtersByBranch' => $type->filtersByBranch(),
+            ],
             SyncDocumentType::cases(),
         );
     }

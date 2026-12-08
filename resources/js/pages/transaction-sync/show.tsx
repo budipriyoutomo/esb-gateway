@@ -1,4 +1,5 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
+import { useState } from 'react';
 import {
     DetailField,
     DetailFields,
@@ -6,6 +7,9 @@ import {
 } from '@/components/detail-fields';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
     Table,
     TableBody,
@@ -17,7 +21,11 @@ import {
 import { formatDate, formatDateTime } from '@/lib/format';
 import { syncStatusLabel, syncStatusVariant } from '@/lib/transaction-sync';
 import type { SyncDocumentSummary } from '@/lib/transaction-sync';
-import { index as transactionSyncIndex } from '@/routes/transaction-sync';
+import {
+    index as transactionSyncIndex,
+    markNotSent as transactionSyncMarkNotSent,
+    markSent as transactionSyncMarkSent,
+} from '@/routes/transaction-sync';
 
 type Scalar = string | number | boolean | null;
 
@@ -44,6 +52,7 @@ type Props = {
         sentAt: string | null;
     };
     events: SyncEvent[];
+    canRun: boolean;
 };
 
 const EVENT_LABEL: Record<string, string> = {
@@ -52,7 +61,105 @@ const EVENT_LABEL: Record<string, string> = {
     source_changed:
         'The source changed after this copy was sent (or while a send was unsettled). The stored copy was kept.',
     validated: 'Validated against the target',
+    sent: 'Created in the target',
+    failed: 'The target refused the create',
+    unconfirmed:
+        'Sent, but no clear answer came back: it may or may not exist in the target',
+    approved: 'Authorized in the target, as at the source',
+    approve_failed: 'Created, but the target refused to authorize it',
+    approve_unconfirmed: 'Created; whether the target authorized it is unknown',
+    marked_sent: 'Settled by hand: found in the target',
+    marked_not_sent: 'Settled by hand: not in the target, may be sent again',
 };
+
+/**
+ * A send whose outcome is unknown is never repeated on its own. Whoever may
+ * run a sync looks in the target (the notes carry "[SYNC …]") and says what
+ * they found.
+ */
+function SettleUnconfirmed({
+    documentId,
+    target,
+}: {
+    documentId: number;
+    target: string;
+}) {
+    const [number, setNumber] = useState('');
+    const [messages, setMessages] = useState<string[]>([]);
+    const options = {
+        preserveScroll: true,
+        onStart: () => {
+            setMessages([]);
+        },
+        onError: (errors: Record<string, string>) => {
+            setMessages(Object.values(errors));
+        },
+    };
+
+    return (
+        <section
+            aria-label="Settle this send"
+            className="grid gap-3 rounded-xl border p-4"
+        >
+            <div>
+                <h2 className="text-sm font-medium">Settle this send</h2>
+                <p className="text-muted-foreground text-xs">
+                    Look in {target} for a purchase request whose notes carry
+                    this document&apos;s sync marker. It is not sent again until
+                    you say what you found.
+                </p>
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+                <div className="grid gap-1.5">
+                    <Label htmlFor="sync-target-number">
+                        Number in {target}
+                    </Label>
+                    <Input
+                        id="sync-target-number"
+                        className="w-56 font-mono"
+                        value={number}
+                        onChange={(event) => {
+                            setNumber(event.target.value);
+                        }}
+                    />
+                </div>
+                <Button
+                    size="sm"
+                    disabled={number.trim() === ''}
+                    onClick={() => {
+                        router.post(
+                            transactionSyncMarkSent(documentId).url,
+                            { target_number: number.trim() },
+                            options,
+                        );
+                    }}
+                >
+                    It is in {target}
+                </Button>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                        router.post(
+                            transactionSyncMarkNotSent(documentId).url,
+                            {},
+                            options,
+                        );
+                    }}
+                >
+                    Not in {target}, send again
+                </Button>
+            </div>
+            {messages.length > 0 && (
+                <ul className="text-destructive list-disc pl-5 text-xs">
+                    {messages.map((message) => (
+                        <li key={message}>{message}</li>
+                    ))}
+                </ul>
+            )}
+        </section>
+    );
+}
 
 function isScalar(value: unknown): value is Scalar {
     return (
@@ -133,7 +240,11 @@ function RecordTable({
     );
 }
 
-export default function TransactionSyncShow({ document, events }: Props) {
+export default function TransactionSyncShow({
+    document,
+    events,
+    canRun,
+}: Props) {
     return (
         <>
             <Head title={`Sync ${document.sourceNumber}`} />
@@ -211,6 +322,13 @@ export default function TransactionSyncShow({ document, events }: Props) {
                     <p className="text-destructive text-sm">
                         {document.lastError}
                     </p>
+                )}
+
+                {document.status === 'unconfirmed' && canRun && (
+                    <SettleUnconfirmed
+                        documentId={document.id}
+                        target={document.targetConnection}
+                    />
                 )}
 
                 {document.resolvedPayload !== null && (
