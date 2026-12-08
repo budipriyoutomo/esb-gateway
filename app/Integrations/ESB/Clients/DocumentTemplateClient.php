@@ -10,6 +10,7 @@ use App\Domain\Canonical\ProductUnits;
 use App\Integrations\Contracts\DocumentTemplateSource;
 use App\Integrations\ESB\EsbFamily;
 use App\Integrations\ESB\Exceptions\EsbException;
+use App\Integrations\ESB\Exceptions\EsbNotFoundException;
 use App\Integrations\ESB\Mappers\DocumentTemplateMapper;
 
 /**
@@ -163,6 +164,20 @@ class DocumentTemplateClient implements DocumentTemplateSource
             $this->productUnits(...),
             $this->mapper->productIdsFromRows($envelope->rows(), $code),
         );
+    }
+
+    /**
+     * @throws EsbException
+     *
+     * @see https://developers.esb.co.id/esb-core/#/paths/product-productID/get
+     */
+    public function findProduct(int $productId): ?ProductUnits
+    {
+        try {
+            return $this->productUnits($productId);
+        } catch (EsbNotFoundException) {
+            return null;
+        }
     }
 
     /**

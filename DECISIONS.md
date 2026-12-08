@@ -1861,9 +1861,40 @@ Facts from the code that constrain the setup:
   gateway's form still sends none. Attachments, and the payments and settlements made
   against a disbursement, are not synced. A pull for one branch asks the ESB for it; a
   pull for several reads every branch and keeps theirs.
+- **Goods transfer request is the fourth type** (Phase 5.1, 2026-12-08). B2 names no
+  order after disbursement, so this follows the order in `TODO-sync-transaksi.md`. The
+  origin and destination branches are matched by code. The origin location has no code,
+  so it is matched by its name among the matched branch's locations (remembered as
+  `location`). Each line's product is matched by its exact code and its unit, read
+  through `GET /product/list?productCode=` + `GET /product/{id}`, the same way the
+  template import does. This is read once per run and not remembered. A request raised
+  from purchase requests points at their target numbers, so those requests must have
+  been sent by this sync first (`synced`, `approved` or `changed_at_source`). Until then
+  the request is blocked. The create of `InventoryDocumentSource` now takes an optional
+  `InventoryCarryOver` for those numbers. The gateway's form still sends none. Asset
+  requests are blocked. "Authorized" means `Authorized`, `Delivering` or `Finished`:
+  the vendor documents the last two, and a request reaches them only after it has been
+  authorized. The list gives the origin branch's name but not its id, so a pull for
+  several branches compares names against the source's own branch list.
+- **Item journal and simple transfer are the fifth and sixth types** (Phase 5.1,
+  2026-12-08). Branches by code, locations by name on the matched branch, products by
+  code and unit, as for the transfer request. Their detail lines name the product detail
+  but not the product code, so the code is read from the source first: from
+  `GET /product/{productID}` when the line names the product (item journal), else from the
+  source's `GET /product/browse-transfer` for the origin branch (simple transfer). A
+  product detail the source no longer lists blocks the line. An item journal line's
+  purpose has no code either, so it is matched by name (remembered as `purpose`). A
+  journal's quantity may be negative, as on the form; its cost (HPP) is copied; a date in
+  the future blocks it. The request template a journal was filled from is **not**
+  carried: it only records where the lines came from, and it is not known to be one of
+  the purchase request templates the sync can match. A simple transfer's list takes no
+  branch, so every row is given its branch by the source's own branch names. The ERP
+  takes the same product on two simple transfer lines, so that is not blocked.
+  "Authorized" is `Authorized`, `Waiting For Approval` or `Approved` for a journal (it
+  reaches the last two only once authorized) and `Authorized` for a simple transfer.
 
 **Open**
 - Whether DB 1 and DB 2 share a host (T1). This does not change this ADR.
 - Cost centers and projects have no adapter. A purchase request, a memorial journal
-  line or a disbursement that carries either is blocked until one is written from a real ESB response
-  (ADR-019).
+  line, a disbursement, a goods transfer request or a simple transfer that carries
+  either is blocked until one is written from a real ESB response (ADR-019).

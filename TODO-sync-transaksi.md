@@ -87,10 +87,11 @@ Tidak ada kode yang ditulis sebelum minimal item bertanda ⭐ terjawab.
     tidak dibuka; tabel `sync_*` di sini punya cakupan sendiri;
   - amandemen ADR-009 (satu token per instalasi → satu token per koneksi) dan ADR-018
     (unique `(family, environment)` → `(connection, family, environment)`);
-  - keputusan B1, B3, B4 yang sudah dijawab. → **masih terbuka**; ADR-035 sudah ditulis
-    untuk fondasi multi-koneksi (Fase 1). Tambahkan jawaban B1/B3/B4 ke bagian *Open*
-    ADR-035 saat terjawab.
-- [ ] Update `docs/04-functional-requirements.md`: modul baru "Sinkronisasi Transaksi".
+  - keputusan B1, B3, B4 yang sudah dijawab. → **tercatat** di ADR-035 "Decided since"
+    (beserta B2, T6, aturan kirim, dan tiap jenis transaksi). Jawaban berikutnya
+    (B5–B9, T1, T3–T8) ditambahkan di sana juga.
+- [x] Update `docs/04-functional-requirements.md`: modul baru "Sinkronisasi Transaksi"
+      ✅ 2026-12-08 (§7 "Transaction Sync"; modul provider bergeser ke §8).
 
 ---
 
@@ -305,7 +306,31 @@ Usulan §6.5–6.6.
 - [ ] Belum ada cara ulang authorize dari layar untuk `approve_failed`/`approve_unconfirmed`;
       orang di DB 2 meng-authorize langsung.
 - [ ] **Uji coba di staging** dengan token 2 staging: 1 dokumen, lalu 10, lalu satu
-      periode. Catat hasilnya di `docs/project-state.md`.
+      periode. Catat hasilnya di `docs/project-state.md`. Dijalankan user (sesi agent
+      tidak punya akses staging). Langkah:
+  1. Pastikan koneksi `db2` di layar ESB Connections menunjuk host **staging** dan probe
+     hijau. `php artisan app:check-production-readiness` harus lolos.
+  2. Tarik PR satu hari, satu cabang. Periksa halaman dokumen: "What db2 will receive"
+     berisi ID DB 2 yang benar (cabang, template, produk), dan alasan `blocked` masuk
+     akal.
+  3. Bila belum ada cabang/master yang cocok, siapkan di DB 2 staging (kode cabang,
+     nama template, kode produk + satuan sama), lalu "Reload mapping and validate".
+  4. Kirim **1 dokumen** (periode/cabang yang hanya berisi 1 dokumen `ready`). Cek di DB 2:
+     nomor sama dengan `target_number`, isi baris benar, notes berisi `[SYNC …]`,
+     status authorize sesuai sumber (B4).
+  5. Tekan "Send" sekali lagi: harus tidak ada dokumen kedua di DB 2.
+  6. Ulangi untuk ±10 dokumen, lalu satu periode penuh. Catat jumlah `failed` /
+     `unconfirmed` beserta pesan ESB-nya.
+  7. Ulangi langkah 2–6 untuk Memorial Journal, Disbursement, Goods Transfer Request
+     (GTR yang berasal dari PR: kirim PR-nya dulu), Item Journal, dan Simple Transfer.
+     Khusus dua yang terakhir, periksa:
+     - apakah detail IJ/ST dari ESB membawa `productCode` (asumsi: tidak, sehingga kode
+       dibaca dari `/product/{productID}` atau `/product/browse-transfer` sumber);
+     - apakah respons create ST membawa `simpleTransferNum` (kalau tidak → `unconfirmed`);
+     - nama purpose IJ sama di kedua database;
+     - nama status IJ setelah authorize (`Waiting For Approval` / `Approved`).
+  8. Catat hal yang ternyata beda dari asumsi (nama status `Authorized`, satuan, batas
+     notes, nomor dokumen dari respons create) di `docs/project-state.md`.
 
 ---
 
@@ -326,9 +351,29 @@ referensi + draft builder + test Fase 2–4 untuk jenis itu.
       currency lewat sign, supplier lewat kode, akun baris dan `cashBankCoaNo` harus aktif
       di DB 2; data bank ikut terkirim. Lampiran dan pembayaran terkait **tidak**
       disinkron. Cost center/project di-block. Belum diuji di staging.
-- [ ] Goods Transfer Request (`InventoryDocumentSource::createDocument`).
-- [ ] Item Journal.
-- [ ] Simple Transfer.
+- [x] Goods Transfer Request (`InventoryDocumentSource::createDocument`) ✅ 2026-12-08
+      (`App\Sync\Types\GoodsTransferRequestSync`, `GoodsTransferRequestSyncTest`, 19
+      test). Cabang asal/tujuan lewat kode, lokasi asal lewat nama di cabang tujuan
+      (`location`), produk lewat kode + satuan (`/product/list` + `/product/{id}`). GTR
+      dari PR menunjuk nomor PR di DB 2, jadi PR-nya harus sudah terkirim dulu (kalau
+      belum, `blocked`). GTR aset, cost center, dan project di-block. Authorize bila
+      sumber `Authorized`/`Delivering`/`Finished`. Belum diuji di staging.
+- [x] Item Journal ✅ 2026-12-08 (`App\Sync\Types\ItemJournalSync`,
+      `ItemJournalSyncTest`, 16 test). Cabang lewat kode, lokasi lewat nama di cabang
+      DB 2, purpose lewat nama (`purpose`), produk lewat kode + satuan. Baris jurnal
+      tidak membawa kode produk, jadi kodenya dibaca dulu dari produk sumber
+      (`GET /product/{productID}`). Qty boleh negatif (seperti form), HPP ikut, tanggal di
+      masa depan di-block. Request template jurnal **tidak** dibawa. Tarik per cabang
+      (`branchID`). Authorize bila sumber `Authorized`/`Waiting For Approval`/`Approved`.
+      Belum diuji di staging.
+- [x] Simple Transfer ✅ 2026-12-08 (`App\Sync\Types\SimpleTransferSync`,
+      `SimpleTransferSyncTest`, 13 test). Lokasi asal/tujuan lewat nama di cabang DB 2
+      yang cocok lewat kode. Baris tidak membawa kode maupun productID, jadi kodenya
+      dibaca dari `GET /product/browse-transfer?branchID=<cabang asal>` di sumber. List
+      tidak bisa difilter cabang: baris dicocokkan lewat nama cabang asal. Produk yang
+      sama di dua baris diizinkan (ERP mengizinkan). Aset, cost center, project di-block.
+      Authorize hanya bila sumber `Authorized`. Respons create hanya terdokumentasi "map
+      of strings": kalau tanpa `simpleTransferNum` → `unconfirmed`. Belum diuji di staging.
 
 ### 5.2 Dokumen turunan (rantai, Usulan §6.8)
 

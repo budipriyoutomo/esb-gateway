@@ -110,7 +110,11 @@ class PullSyncDocuments
 
             array_push($items, ...$result->items);
             $page++;
-        } while ($result->hasMorePages && $result->items !== []);
+            // A page can hold none of the pull's documents when the type keeps
+            // its rows by branch name (simple transfers, several branches of a
+            // transfer request), so an empty page does not end the read. The
+            // total is at most MAX_DOCUMENTS, which bounds the pages.
+        } while ($result->hasMorePages && $page <= intdiv(self::MAX_DOCUMENTS, self::PAGE_SIZE) + 1);
 
         // A document listed twice across pages (the list moved while it was
         // read) is pulled once.

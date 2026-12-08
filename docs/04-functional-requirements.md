@@ -124,7 +124,81 @@ Configuration should distinguish:
 - business configuration;
 - integration configuration, per provider (ESB today, others later).
 
-### 7. Provider & Sync Management (foundational, not yet implemented)
+### 7. Transaction Sync (one ESB database to another)
+
+**Implemented** (ADR-035), for purchase requests, memorial journals, disbursements, goods
+transfer requests, item journals and simple transfers. **Not yet tried on staging** with a real second token. The plan
+is `TODO-sync-transaksi.md`, and the design and its reasons are in
+`docs/usulan-sinkronisasi-antar-koneksi-esb.md`.
+
+Purpose: copy transactions from one ESB database (DB 1, the `default` connection) into
+another (DB 2, a *named* connection with its own token), without anyone retyping them.
+
+The gateway does not pass documents straight through. It works in four steps, and a
+person starts each one from the Transaction sync page (System):
+
+1. **Pull.** Read the documents of one type for a period (at most 31 days) from the
+   source, optionally narrowed to branches, and keep a read-only copy in the gateway.
+   Only reads are made. A copy that is not sent yet is replaced when the source changes.
+   A copy that is already sent is marked `changed_at_source` and is not replaced.
+2. **Validate.** Match every reference on the target. Branches, currencies and suppliers
+   are matched by code. Request templates, locations and purposes are matched by name,
+   because they have no code. Products are matched by code and unit. Account numbers must be
+   active accounts on the target. No source id is ever sent to the target. A document
+   whose references all match becomes `ready`, with a preview of exactly what the target
+   will receive. Otherwise it becomes `blocked`, with every reason listed. Validation
+   runs by itself after a pull that finishes.
+3. **Send.** Create the `ready` documents on the target, oldest first, at most 100 per
+   run. Before asking for confirmation, the page names the target connection and its
+   environment. A create is never retried. When the target refuses a document it becomes
+   `failed` and the run goes on. When the outcome is unclear (no answer, or no document
+   number) the document becomes `unconfirmed` and the run stops.
+4. **Authorize** (follows the source, B4). A sent document whose source copy is
+   authorized is authorized on the target too. A refused or unanswered authorize leaves
+   the copy `synced` with the reason. It is not tried again by itself.
+
+Rules that do not change:
+
+- The `default` connection behaves exactly as before. A named connection never falls
+  back to `.env`, `config/esb.php` or the `default` credentials.
+- The gateway's copy of a document cannot be edited. An operator can only reload the
+  remembered matches, validate again, and settle an `unconfirmed` send ("it is in the
+  target" with its number, or "not there, send again").
+- The gateway never deletes or cancels anything on the target by itself.
+- The target's document number is always the one the target gave. The source number
+  goes into the notes as `[SYNC <source>: <number>]`.
+- Tokens, credentials and document contents never go into logs, audit rows or error
+  messages.
+- Only one run (pull, validate or send) at a time per type and connection pair.
+
+Per type:
+
+| Type | Pull narrowed by branch | Notes |
+|---|---|---|
+| Purchase request | yes | Lines are matched through the target's request template. A request without a template is blocked. |
+| Memorial journal | no (the branch is on each line) | Currency by sign. Whether the lines balance is the ERP's to judge. |
+| Disbursement | yes | Supplier by code. Bank details are copied as text. Attachments and payments are not synced. |
+| Goods transfer request | yes | Origin location by name on the matched branch. A request raised from purchase requests needs those sent first, and then points at their target numbers. Asset requests are not synced. |
+| Item journal | yes | Location by name, each line's purpose by name. The product code is read from the source product first. Negative quantities and the cost are copied; the request template is not. |
+| Simple transfer | yes (by the origin branch's name) | Origin and destination locations by name on their matched branches. The product code is read from the source's transfer products. Asset transfers are not synced. |
+
+Not supported yet. A document that uses any of these is blocked: cost centers and
+projects (there is no adapter, ADR-019), and asset transfers.
+
+Not built yet: goods deliveries, goods receipts, purchase orders, purchase invoices, simple purchases; resending a change made after a
+send; scheduled runs; failure notifications; payload retention (TODO Phases 5–6).
+
+Permissions (Super Admin only until the business decides otherwise):
+`transaction-sync.view` to see the page and the copies, and `transaction-sync.run` to
+pull, validate, send and settle.
+Every pull, validate and send request, and every sent, authorized, unconfirmed and
+manually settled document, writes an audit row. What happened to each document is
+recorded in `sync_document_events`, which is append-only.
+
+See `docs/07-database-design.md` (`sync_runs`, `sync_documents`,
+`sync_document_events`, `sync_reference_map`) and `DECISIONS.md` (ADR-035).
+
+### 8. Provider & Sync Management (foundational, not yet implemented)
 
 As soon as a second external system is contracted, this module governs it:
 

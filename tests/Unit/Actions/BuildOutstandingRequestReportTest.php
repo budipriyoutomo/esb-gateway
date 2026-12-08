@@ -294,7 +294,7 @@ class BuildOutstandingRequestReportTest extends TestCase
                 throw new LogicException('The report never writes.');
             }
 
-            public function createDocument(InventoryKind $kind, InventoryDraft $draft): ?string
+            public function createDocument(InventoryKind $kind, InventoryDraft $draft, InventoryCarryOver $carryOver = new InventoryCarryOver): ?string
             {
                 throw new LogicException('The report never writes.');
             }

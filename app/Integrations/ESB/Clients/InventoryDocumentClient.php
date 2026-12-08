@@ -142,12 +142,12 @@ class InventoryDocumentClient implements InventoryDocumentSource
      * @see https://developers.esb.co.id/esb-core/#/paths/inventory-item-journal/post
      * @see https://developers.esb.co.id/esb-core/#/paths/simple-transfer/post
      */
-    public function createDocument(InventoryKind $kind, InventoryDraft $draft): ?string
+    public function createDocument(InventoryKind $kind, InventoryDraft $draft, InventoryCarryOver $carryOver = new InventoryCarryOver): ?string
     {
         $envelope = $this->client->post(
             self::FAMILY,
             $this->path($kind),
-            $this->body($kind, $draft, new InventoryCarryOver),
+            $this->body($kind, $draft, $carryOver),
             operation: $kind->value.'.create',
         );
 

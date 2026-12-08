@@ -61,4 +61,12 @@ interface DocumentTemplateSource extends OutboundAdapter
      * @throws EsbException
      */
     public function findProductsByCode(string $code): array;
+
+    /**
+     * One product with its active units, or null when the ERP has none with
+     * this id: to learn the code of a product a document names by id only.
+     *
+     * @throws EsbException
+     */
+    public function findProduct(int $productId): ?ProductUnits;
 }

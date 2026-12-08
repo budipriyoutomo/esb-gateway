@@ -2278,6 +2278,16 @@ Decisions and open points:
   not in the future (Asia/Jakarta; the stock period is the ERP's to check), notes up to
   1000 (the vendor gives none for ST: same cap). A negative item journal qty is allowed
   (an adjustment out). Up to 500 lines (gateway bound).
+- **Transaction sync (ADR-035, 2026-12-08).** `createDocument()` takes an optional
+  `InventoryCarryOver`, so the sync can create a transfer request that points at the
+  target numbers of the purchase requests it was raised from (`purchaseRequestNum`).
+  The form still sends none. Because the GTR create documents only "a map of strings",
+  a create that answers without `transferNum` leaves a synced copy `unconfirmed` and
+  stops the run. Check this on staging before a large send. The same holds for the
+  simple transfer (`simpleTransferNum`); the item journal documents `itemJournalNum`.
+  The sync also reads the source's `GET /product/{productID}` (item journal) and
+  `GET /product/browse-transfer?branchID=` (simple transfer) to learn a line's product
+  code, which those details do not carry (`DocumentTemplateSource::findProduct()`).
 - **An update reads the document first** (outside the lock, so a failed read is never an
   "unconfirmed update") and sends back what the form does not show: the purchase
   requests a transfer request came from, a simple transfer's cost center and project, an

@@ -6,14 +6,18 @@ use App\Domain\Canonical\Branch;
 use App\Domain\Canonical\LookupKind;
 use App\Domain\Canonical\LookupOption;
 use App\Domain\Canonical\LookupQuery;
+use App\Domain\Canonical\ProductDetailOption;
+use App\Domain\Canonical\ProductUnits;
 use App\Domain\Canonical\PurchaseRequestTemplateLine;
 use App\Domain\Canonical\RequestTemplate;
 use App\Integrations\Contracts\CoaAccountSource;
+use App\Integrations\Contracts\DocumentTemplateSource;
 use App\Integrations\Contracts\LookupSource;
 use App\Integrations\Contracts\PurchaseRequestSource;
 use App\Integrations\ESB\EsbConnectionScope;
 use App\Integrations\ESB\Exceptions\EsbException;
 use App\Integrations\ESB\Exceptions\EsbNotFoundException;
+use App\Models\SyncDocument;
 use App\Models\SyncReferenceMapping;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -32,6 +36,18 @@ use Illuminate\Database\Eloquent\Builder;
  * code, both remembered; an account number is the same on both sides, so it is only
  * checked to be an active account on the target, once per run.
  *
+ * Since the goods transfer request: a location -- which has no code -- is
+ * matched by its name among the matched branch's locations, and remembered;
+ * a product by its code and unit, read per run and not remembered (units
+ * change); a document this one was raised from by the target number the
+ * sync gave it.
+ *
+ * Since the item journal and the simple transfer: a purpose -- no code
+ * either -- by its name, remembered; and, as their lines name a product
+ * detail but not its code, the code is read from the source first: from
+ * the product when the line names it, else from the source's transfer
+ * products for the branch.
+ *
  * Built for one validation run. Every list is read at most once per run.
  * Only reads, from both connections.
  */
@@ -44,6 +60,10 @@ final class ReferenceResolver
     public const CURRENCY = 'currency';
 
     public const SUPPLIER = 'supplier';
+
+    public const LOCATION = 'location';
+
+    public const PURPOSE = 'purpose';
 
     /**
      * Enough for a whole currency or supplier list in one read: the ESB
@@ -77,6 +97,20 @@ final class ReferenceResolver
      * @var array<string, string|null>
      */
     private array $accounts = [];
+
+    /**
+     * Target products by upper-cased code, read once per run.
+     *
+     * @var array<string, list<ProductUnits>>
+     */
+    private array $products = [];
+
+    /**
+     * Source products by id, read once per run (null: not found).
+     *
+     * @var array<int, ProductUnits|null>
+     */
+    private array $sourceProducts = [];
 
     public function __construct(
         private readonly EsbConnectionScope $source,
@@ -295,6 +329,220 @@ final class ReferenceResolver
     }
 
     /**
+     * The target location with the same name as the source location, among
+     * the target branch's own locations. Locations have no code (B1 falls
+     * back to the name, as for request templates).
+     *
+     * @param  string|null  $label  How the document names the location.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function location(int $sourceLocationId, ?string $label, ResolvedReference $targetBranch): ResolvedReference
+    {
+        $key = (string) $sourceLocationId;
+
+        if (($remembered = $this->remembered(self::LOCATION, $key)) !== null) {
+            return $remembered;
+        }
+
+        $sourceLocation = $this->find(
+            $this->optionsOf('source', LookupKind::Locations),
+            static fn (LookupOption $option): bool => $option->value === $key,
+        );
+        $name = $sourceLocation->label ?? $label ?? '#'.$sourceLocationId;
+
+        if ($sourceLocation === null) {
+            throw new UnresolvedReference(sprintf(
+                'Location "%s" is not an active location at %s, so it cannot be matched in %s.',
+                $name, $this->sourceName(), $this->targetName(),
+            ));
+        }
+
+        $wanted = self::normalise($sourceLocation->label);
+
+        $matches = array_values(array_filter(
+            $this->optionsOf('target', LookupKind::Locations),
+            static fn (LookupOption $option): bool => ($option->meta['branchId'] ?? null) === $targetBranch->targetId
+                && self::normalise($option->label) === $wanted,
+        ));
+
+        if (count($matches) !== 1) {
+            throw new UnresolvedReference(sprintf(
+                'Location "%s": %s has %s active location%s with this name for branch %s.',
+                $sourceLocation->label, $this->targetName(),
+                $matches === [] ? 'no' : (string) count($matches),
+                count($matches) > 1 ? 's' : '',
+                $targetBranch->matchedOn,
+            ));
+        }
+
+        return $this->remember(self::LOCATION, $key, new ResolvedReference((int) $matches[0]->value, $sourceLocation->label, $matches[0]->label));
+    }
+
+    /**
+     * The target's product detail -- the product in one unit -- with this
+     * product code (exactly, ignoring case) and unit (ignoring case and
+     * spacing). Nothing looser: a near miss is reported, not guessed.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function productDetail(string $code, string $unit): ResolvedReference
+    {
+        $key = mb_strtoupper(trim($code));
+        $products = $this->products[$key] ??= $this->target->make(DocumentTemplateSource::class)->findProductsByCode(trim($code));
+
+        if ($products === []) {
+            throw new UnresolvedReference(sprintf('product %s is not in %s.', $code, $this->targetName()));
+        }
+
+        $active = array_values(array_filter($products, static fn (ProductUnits $product): bool => $product->active !== false));
+
+        if ($active === []) {
+            throw new UnresolvedReference(sprintf('product %s is inactive in %s.', $code, $this->targetName()));
+        }
+
+        $units = array_merge(...array_map(static fn (ProductUnits $product): array => $product->units, $active));
+        $sameUnit = static fn (?string $unit): string => mb_strtolower((string) preg_replace('/\s+/u', '', (string) $unit));
+
+        $matches = array_values(array_filter(
+            $units,
+            static fn (ProductDetailOption $option): bool => $sameUnit($option->uomName) === $sameUnit($unit),
+        ));
+
+        if (count($matches) !== 1) {
+            $names = array_values(array_unique(array_filter(array_map(
+                static fn (ProductDetailOption $option): ?string => $option->uomName,
+                $units,
+            ))));
+
+            throw new UnresolvedReference($matches === []
+                ? sprintf('product %s has no unit "%s" in %s (it has: %s).', $code, $unit, $this->targetName(), $names === [] ? 'none' : implode(', ', $names))
+                : sprintf('product %s has %d units "%s" in %s.', $code, count($matches), $unit, $this->targetName()));
+        }
+
+        return new ResolvedReference($matches[0]->productDetailId, $code.' '.$unit, $matches[0]->productName);
+    }
+
+    /**
+     * The target purpose with the same name as the source purpose. Purposes
+     * have no code (B1 falls back to the name).
+     *
+     * @param  string|null  $label  How the document names the purpose, used
+     *                              when the source no longer lists it.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function purpose(int $sourcePurposeId, ?string $label = null): ResolvedReference
+    {
+        $key = (string) $sourcePurposeId;
+
+        if (($remembered = $this->remembered(self::PURPOSE, $key)) !== null) {
+            return $remembered;
+        }
+
+        $sourcePurpose = $this->find(
+            $this->optionsOf('source', LookupKind::Purposes),
+            static fn (LookupOption $option): bool => $option->value === $key,
+        );
+        $name = $sourcePurpose->label ?? $label;
+
+        if ($name === null || trim($name) === '') {
+            throw new UnresolvedReference(sprintf(
+                'purpose #%d is not an active purpose at %s, so it cannot be matched in %s.',
+                $sourcePurposeId, $this->sourceName(), $this->targetName(),
+            ));
+        }
+
+        $wanted = self::normalise($name);
+
+        $matches = array_values(array_filter(
+            $this->optionsOf('target', LookupKind::Purposes),
+            static fn (LookupOption $option): bool => self::normalise($option->label) === $wanted,
+        ));
+
+        if (count($matches) !== 1) {
+            throw new UnresolvedReference(sprintf(
+                'purpose "%s": %s has %s active purpose%s with this name.',
+                trim($name), $this->targetName(),
+                $matches === [] ? 'no' : (string) count($matches),
+                count($matches) > 1 ? 's' : '',
+            ));
+        }
+
+        return $this->remember(self::PURPOSE, $key, new ResolvedReference((int) $matches[0]->value, trim($name), $matches[0]->label));
+    }
+
+    /**
+     * The source's code for a product detail a document names without one:
+     * from the product when its id is known, else from the source's transfer
+     * products for the branch.
+     *
+     * @param  string|null  $label  How the document names the product.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function sourceProductCode(int $productDetailId, ?int $productId, ?int $sourceBranchId, ?string $label = null): string
+    {
+        $code = null;
+
+        if ($productId !== null) {
+            $product = array_key_exists($productId, $this->sourceProducts)
+                ? $this->sourceProducts[$productId]
+                : ($this->sourceProducts[$productId] = $this->source->make(DocumentTemplateSource::class)->findProduct($productId));
+
+            $code = $product?->productCode;
+        } elseif ($sourceBranchId !== null) {
+            $option = $this->find(
+                $this->transferProductsOf($sourceBranchId),
+                static fn (LookupOption $option): bool => $option->value === (string) $productDetailId,
+            );
+
+            $code = $option?->code;
+        }
+
+        if ($code === null || trim($code) === '') {
+            throw new UnresolvedReference(sprintf(
+                'product detail #%d%s cannot be found at %s, so its code is not known.',
+                $productDetailId, $label === null ? '' : ' ('.$label.')', $this->sourceName(),
+            ));
+        }
+
+        return trim($code);
+    }
+
+    /**
+     * The target number of a document this sync already sent for the same
+     * connection pair: what a document raised from it must point at.
+     *
+     * @throws UnresolvedReference when it has not been sent (or its send is
+     *                             not settled)
+     */
+    public function sentDocument(SyncDocumentType $type, string $sourceNumber): string
+    {
+        $sent = SyncDocument::query()
+            ->where('document_type', $type)
+            ->where('source_connection', $this->sourceName())
+            ->where('target_connection', $this->targetName())
+            ->where('source_number', $sourceNumber)
+            ->whereIn('status', [SyncDocumentStatus::Synced, SyncDocumentStatus::Approved, SyncDocumentStatus::ChangedAtSource])
+            ->whereNotNull('target_number')
+            ->value('target_number');
+
+        if (! is_string($sent) || $sent === '') {
+            throw new UnresolvedReference(sprintf(
+                '%s %s has not been sent to %s yet: send it first, then validate again.',
+                $type->label(), $sourceNumber, $this->targetName(),
+            ));
+        }
+
+        return $sent;
+    }
+
+    /**
      * Check that the target has this account number, active.
      *
      * @throws UnresolvedReference
@@ -373,6 +621,21 @@ final class ReferenceResolver
             ->make(LookupSource::class)
             ->lookup($kind, new LookupQuery(limit: self::WHOLE_LIST_LIMIT))
             ->options;
+    }
+
+    /**
+     * The source's transfer products for one branch, read whole once.
+     *
+     * @return list<LookupOption>
+     *
+     * @throws EsbException
+     */
+    private function transferProductsOf(int $sourceBranchId): array
+    {
+        return $this->options['source:'.LookupKind::TransferProducts->value.':'.$sourceBranchId]
+            ??= $this->source->make(LookupSource::class)
+                ->lookup(LookupKind::TransferProducts, new LookupQuery(branchId: $sourceBranchId, limit: self::WHOLE_LIST_LIMIT))
+                ->options;
     }
 
     /**

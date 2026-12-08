@@ -277,6 +277,7 @@ class InventoryDocumentMapper
                 notes: $this->nullableString($line['notes'] ?? null),
                 purpose: $this->nullableString($line['purposeName'] ?? null),
                 purposeId: $this->nullableId($line['purposeID'] ?? null),
+                productId: $this->nullableId($line['productID'] ?? null),
             );
         }
 

@@ -51,9 +51,13 @@ interface InventoryDocumentSource
      * Create a document (an InventoryKind::editable() one). The new number,
      * or null when the provider does not say it.
      *
+     * The gateway's form creates from the draft alone. The transaction sync
+     * also gives a transfer request the purchase requests it was raised from
+     * (their numbers on the target), through the carry-over.
+     *
      * @throws EsbException
      */
-    public function createDocument(InventoryKind $kind, InventoryDraft $draft): ?string;
+    public function createDocument(InventoryKind $kind, InventoryDraft $draft, InventoryCarryOver $carryOver = new InventoryCarryOver): ?string;
 
     /**
      * Replace a document with the draft, sending back what the form does not

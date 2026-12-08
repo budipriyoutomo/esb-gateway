@@ -3215,3 +3215,113 @@ against **our own contract revision 3 proposal** (TBD, not yet confirmed by sync
 - PHPStan (seluruh proyek), Pint — pass. `tsc`, `vp check` (file yang diubah), `npm run build` — pass.
 - `vp test`: `customer-pricelists/form.test.tsx` + `list-exports.test.tsx` — 16 pass.
 
+
+## Update 2026-12-08 — Sinkronisasi transaksi, Fase 5.1: Goods Transfer Request + docs/04
+
+**Selesai**
+- `SyncDocumentType::GoodsTransferRequest` (`goods-transfer-request`);
+  `App\Sync\Types\GoodsTransferRequestSync` terdaftar di `SyncDocumentTypes`. Urutan
+  mengikuti `TODO-sync-transaksi.md` (B2 belum menentukan jenis setelah Disbursement).
+- `ReferenceResolver`:
+  - `location()`: lokasi lewat nama di antara lokasi cabang tujuan yang sudah dicocokkan,
+    diingat sebagai `location`;
+  - `productDetail()`: produk lewat kode persis + satuan (`/product/list?productCode=` +
+    `/product/{id}`, aturan sama dengan import template), dibaca sekali per run, tidak
+    diingat;
+  - `sentDocument()`: nomor DB 2 dokumen yang sudah dikirim sync ini (dipakai GTR untuk
+    PR asalnya; siap dipakai rantai Fase 5.2).
+- `InventoryDocumentSource::createDocument()` menerima `InventoryCarryOver` opsional
+  (nomor PR di DB 2). Form gateway tidak berubah.
+- Tarik: satu cabang → `originBranchID` di ESB; beberapa cabang → baris list (yang hanya
+  membawa nama cabang asal) dicocokkan dengan daftar cabang sumber.
+- Docs: `docs/04-functional-requirements.md` §7 "Transaction Sync" (modul provider jadi
+  §8), ADR-035 "Decided since" (GTR), `docs/05` [ESB-035], `docs/07`
+  (`sync_reference_map.reference_type`). `TODO-sync-transaksi.md`: catatan ADR-035 yang
+  basi dibetulkan, checklist uji staging ditulis di Fase 4.
+- Test: `tests/Feature/TransactionSync/GoodsTransferRequestSyncTest.php` (19).
+
+**Tersisa**
+- **Uji coba di staging** semua jenis (checklist di `TODO-sync-transaksi.md` Fase 4).
+  Blocked oleh lingkungan: sesi agent tidak punya akses staging.
+- Fase 5.1 berikutnya: Item Journal, Simple Transfer.
+
+**Known issues**
+- GTR aset, cost center, project → `blocked`.
+- Respons create GTR hanya terdokumentasi sebagai "a map of strings". Bila ESB tidak
+  mengembalikan `transferNum`, dokumen jadi `unconfirmed` dan run berhenti. Cek di
+  staging.
+- Tarik beberapa cabang memakai total list tanpa filter untuk batas 500 dokumen (sama
+  dengan Disbursement). Bisa berhenti lebih cepat dari perlu.
+
+**Assumptions / TBD**
+- "Authorized di sumber" untuk GTR = `Authorized`, `Delivering`, `Finished`.
+- Nama cabang sumber unik dalam satu database (dipakai untuk filter beberapa cabang).
+- Nama lokasi sama di kedua database (lokasi tidak punya kode).
+
+**Checks dijalankan**
+- TDD: `GoodsTransferRequestSyncTest` 19 merah → hijau.
+- `php artisan test`: 2306 test, 2270 pass, 0 gagal, 36 skipped.
+- PHPStan (seluruh proyek), Pint — pass. UI tidak berubah (jenis dokumen dikirim dari
+  server), jadi `vp test`/build tidak dijalankan ulang.
+
+
+## Update 2026-12-08 (2) — Sinkronisasi transaksi, Fase 5.1: Item Journal + Simple Transfer
+
+**Selesai**
+- `SyncDocumentType::ItemJournal` (`item-journal`) dan `::SimpleTransfer`
+  (`simple-transfer`); `App\Sync\Types\ItemJournalSync` dan `SimpleTransferSync` terdaftar
+  di `SyncDocumentTypes`. Fase 5.1 selesai (semua jenis tercentang).
+- Helper bersama ketiga jenis inventory dipindah ke trait
+  `App\Sync\Types\Concerns\ReadsInventoryPayload`; `GoodsTransferRequestSync` memakainya
+  (perilaku sama, test GTR tetap hijau).
+- `ReferenceResolver`:
+  - `purpose()`: purpose lewat nama (tidak punya kode), diingat sebagai `purpose`;
+  - `sourceProductCode()`: baris IJ/ST tidak membawa kode produk, jadi kodenya dibaca dari
+    sumber: `GET /product/{productID}` bila baris menyebut produk (IJ), selain itu
+    `GET /product/browse-transfer?branchID=` cabang asal (ST). Dibaca sekali per run.
+- `DocumentTemplateSource::findProduct(int)` (null bila tidak ditemukan).
+  `InventoryLine` kini membawa `productId` (dari `productID` ESB).
+- IJ: tarik per cabang (`branchID`), qty boleh negatif, HPP ikut, tanggal masa depan
+  di-block, request template tidak dibawa. Authorize bila sumber `Authorized` /
+  `Waiting For Approval` / `Approved`.
+- ST: list tanpa filter cabang → cabang tiap baris dari nama cabang asal; lokasi asal &
+  tujuan lewat nama di cabang DB 2 masing-masing; produk sama di dua baris diizinkan;
+  aset / cost center / project di-block. Authorize hanya bila `Authorized`.
+- Docs: ADR-035 "Decided since", `docs/04` §7 (tabel per jenis), `docs/05` [ESB-035],
+  `docs/07` (`reference_type` + `purpose`), `TODO-sync-transaksi.md` 5.1.
+- `DECISIONS.md` dan `TODO-sync-transaksi.md` dikembalikan ke LF (sesi sebelumnya tidak
+  sengaja menulis CRLF).
+- **Perbaikan tarik:** `PullSyncDocuments` dulu berhenti di halaman pertama yang tidak
+  berisi dokumen yang dicari. Untuk ST per cabang (dan GTR beberapa cabang) itu bisa
+  melewatkan dokumen di halaman berikutnya. Sekarang lanjut selama ESB bilang masih ada
+  halaman, dibatasi `MAX_DOCUMENTS / PAGE_SIZE + 1` halaman. Test:
+  `a_pull_for_a_branch_reads_on_past_a_page_that_holds_none_of_its_transfers`.
+- Test: `ItemJournalSyncTest` (16), `SimpleTransferSyncTest` (13).
+
+**Tersisa**
+- **Uji coba di staging** semua jenis (checklist `TODO-sync-transaksi.md` Fase 4, langkah 7
+  kini menyebut hal khusus IJ/ST). Blocked karena **lingkungan**: sesi agent tidak punya
+  akses staging; dijalankan user.
+- Pertanyaan vendor (blocked karena **vendor**, `docs/esb/open-questions.md` 3.3): key
+  nomor dokumen di respons create GTR/ST.
+- Belum di-commit (user commit per fase): GTR, IJ, ST, perbaikan tarik, dan docs.
+- Fase 5.2 (Goods Delivery / Goods Receipt, dokumen turunan) dan Fase 6.
+
+**Known issues**
+- Respons create ST (seperti GTR) hanya "a map of strings": tanpa `simpleTransferNum`
+  → `unconfirmed`, run berhenti. Cek di staging dengan 1 dokumen.
+- Produk ST yang tidak muncul di browse-transfer cabang asal (mis. sudah nonaktif) →
+  baris di-block "its code is not known".
+- Tarik IJ beberapa cabang: satu request per cabang per halaman; total = jumlah total
+  per cabang.
+
+**Assumptions / TBD**
+- Detail IJ/ST memang tidak membawa `productCode` (mengikuti fixture dari dokumentasi
+  vendor). Bila ternyata ada, kode baris dipakai langsung tanpa baca sumber.
+- Nama purpose sama di kedua database.
+- Request template IJ sengaja tidak dibawa (belum diketahui sama dengan template PR).
+
+**Checks dijalankan**
+- TDD: 29 test baru merah → hijau; `tests/Feature/TransactionSync` 177 pass.
+- `php artisan test`: 2334 test, 2298 pass, 0 gagal, 36 skipped.
+- PHPStan (seluruh proyek), Pint — pass.
