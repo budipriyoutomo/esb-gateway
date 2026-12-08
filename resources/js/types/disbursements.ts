@@ -91,3 +91,11 @@ export const DISBURSEMENT_STATUS = {
     authorized: 3,
     waitingForApproval: 38,
 } as const;
+
+/** The statuses the vendor lets be deleted ([ESB-038]). */
+export const DELETABLE_STATUSES: readonly number[] = [
+    DISBURSEMENT_STATUS.new,
+    DISBURSEMENT_STATUS.rejected,
+    DISBURSEMENT_STATUS.authorized,
+    DISBURSEMENT_STATUS.waitingForApproval,
+];

@@ -26,7 +26,11 @@ import {
 import { store as attachmentsRoute } from '@/routes/disbursements/attachments';
 import { store as decisionRoute } from '@/routes/disbursements/decisions';
 import type { Disbursement, DisbursementLine } from '@/types/disbursements';
-import { DISBURSEMENT_STATUS, PAYMENT } from '@/types/disbursements';
+import {
+    DELETABLE_STATUSES,
+    DISBURSEMENT_STATUS,
+    PAYMENT,
+} from '@/types/disbursements';
 
 type Props = {
     disbursement: Disbursement;
@@ -40,13 +44,6 @@ const ATTACHMENT_TYPES = '.pdf,.bmp,.gif,.jpg,.jpeg,.png';
 
 const DECIDABLE: number[] = [
     DISBURSEMENT_STATUS.new,
-    DISBURSEMENT_STATUS.waitingForApproval,
-];
-
-const DELETABLE: number[] = [
-    DISBURSEMENT_STATUS.new,
-    DISBURSEMENT_STATUS.rejected,
-    DISBURSEMENT_STATUS.authorized,
     DISBURSEMENT_STATUS.waitingForApproval,
 ];
 
@@ -122,7 +119,9 @@ function DisbursementActions({ disbursement }: Props) {
                     DECIDABLE.includes(status)
                 }
                 canDelete={
-                    manage && status !== null && DELETABLE.includes(status)
+                    manage &&
+                    status !== null &&
+                    DELETABLE_STATUSES.includes(status)
                 }
                 rejectReason={{ max: REASON_MAX, required: false }}
             />

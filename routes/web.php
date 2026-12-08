@@ -499,6 +499,9 @@ Route::middleware('auth')->group(function () {
             ->name('disbursements.store');
         Route::post('disbursements/form-lines', [DisbursementFormLinesController::class, 'store'])
             ->name('disbursements.form-lines');
+        // Several at once from the list (permissions on the form request).
+        Route::post('disbursements/bulk-delete', [DisbursementWriteController::class, 'destroyMany'])
+            ->name('disbursements.bulk-destroy');
         Route::get('disbursements', [DisbursementController::class, 'index'])
             ->name('disbursements.index');
         Route::get('disbursements/{number}', [DisbursementController::class, 'show'])
