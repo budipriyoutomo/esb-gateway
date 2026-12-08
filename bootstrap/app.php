@@ -9,7 +9,6 @@ use App\Integrations\ESB\Exceptions\EsbException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
-use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
@@ -60,10 +59,14 @@ return Application::configure(basePath: dirname(__DIR__))
         // which is the most exposed surface in the application.
         $middleware->append(SecurityHeaders::class);
 
+        // No AddLinkHeadersForPreloadedAssets: its Link header lists every
+        // preloaded Vite chunk, and on the larger pages that pushed the
+        // response headers past Nginx Proxy Manager's 4k proxy buffer -- a
+        // 502 on every full page load. The Blade template already emits the
+        // same modulepreload tags (tests/Feature/Hardening/NoPreloadLinkHeaderTest).
         $middleware->web(append: [
             HandleAppearance::class,
             HandleInertiaRequests::class,
-            AddLinkHeadersForPreloadedAssets::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
