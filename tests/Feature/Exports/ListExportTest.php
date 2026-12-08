@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Fixtures\CoreAccounting;
 use Tests\Fixtures\CoreCoaAccount;
+use Tests\Fixtures\CoreCustomerPricelist;
 use Tests\Fixtures\CoreDisbursement;
 use Tests\Fixtures\CoreIntercash;
 use Tests\Fixtures\CorePricelist;
@@ -235,6 +236,7 @@ class ListExportTest extends TestCase
             'product sub-categories' => ['product-sub-categories.export', [], fn () => CoreProductSubCategory::listResponse(), 'ID,Name,Dead stock days,Notes,Active'],
             'products' => ['products.export', [], fn () => self::productListResponse(), 'ID,Code,Name,Category,Sub-category,Category type,Bill of material,Active'],
             'pricelists' => ['pricelists.export', [], fn () => CorePricelist::listResponse(), 'Pricelist no.,Product code,Product,Unit,Supplier,Currency,Price,Price date,Expires,Branches'],
+            'customer pricelists' => ['customer-pricelists.export', [], fn () => CoreCustomerPricelist::listResponse(), 'ID,Customer,Product code,Product,Unit,Currency,Price,Price date,Expires'],
             'chart of accounts' => ['coa-accounts.export', [], fn () => CoreCoaAccount::listResponse(), 'Account no.,Description,Level,Currency,Module account,Budget allowed,Active'],
             'suppliers' => ['suppliers.export', [], fn () => CoreSupplier::listResponse(), 'ID,Code,Name,Category,Address,Contact,Cell phone,Credit days,VAT subject,Active'],
             'disbursements' => ['disbursements.export', [], fn () => CoreDisbursement::listResponse([CoreDisbursement::row()]), 'Number,Date,Branch,Supplier,Payment,Reference,Grand total,Due date,Overdue,Status,Notes'],

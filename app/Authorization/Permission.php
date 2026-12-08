@@ -160,6 +160,13 @@ enum Permission: string
     case ManagePricelists = 'pricelists.manage';
 
     /**
+     * Permission to create, change and delete customer prices in the ERP
+     * ([ESB-070]). A change applies straight away: the ERP documents no
+     * approval step for them. No role holds it yet (docs/06).
+     */
+    case ManageCustomerPricelists = 'customer-pricelists.manage';
+
+    /**
      * Permission to delete and restore products in the ERP. No role holds it
      * yet (docs/06).
      */

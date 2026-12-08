@@ -3867,6 +3867,86 @@ Decisions and open points:
   no attachments (read first): remove all, then attach every file again.
 - No Excel import is documented for intercash.
 
+### [ESB-070] Customer Pricelist, S1–S4 (list, detail, create, update, delete, import)
+
+```
+Purpose:         Prices agreed per customer, one row per customer + product unit +
+                 currency + date range (master data).
+Family:          Core (group "Master - Product - Customer Pricelist")
+Method / Path:   list    GET    {{base_url}}/customer-pricelist           (paginated)
+                 detail  GET    {{base_url}}/customer-pricelist/{id}
+                 create  POST   {{base_url}}/customer-pricelist
+                 update  PATCH  {{base_url}}/customer-pricelist/{id}
+                 delete  DELETE {{base_url}}/customer-pricelist/{id}
+                 import  POST   {{base_url}}/customer-pricelist/import    (multipart file)
+                 picker  GET    {{base_url}}/product/browse-customer-pricelist
+Query (used):    list: page, limit, customerName, productName
+                 picker: page, limit, productName
+Query (unused):  list: priceDate, productCode, uomName, currencyID, expireDate, price,
+                 sort (documented examples: priceDate, price)
+Request Body:    create: {customerID*, currencyID*, priceDate*, expireDate* (YYYY-MM-DD),
+                 formDetail*[] {productDetailID*, price (min 0)}} -- min 1 line
+                 update: {customerID*, currencyID*, priceDate*, expireDate*,
+                 productDetailID*, price} -- one row
+Response:        code "EC03100000".
+                 list rows: ID, customerName, productCode, productName, uomName,
+                 currencyName, price, priceDate, expireDate (null if not set)
+                 detail: customerID, customerName, productDetailID, productName,
+                 uomName, currencyID, currencyName, price, priceDate, expireDate,
+                 createdBy/Date, editedBy/Date -- NO id field
+                 create / update / delete / import: result null
+                 picker rows: productDetailID, productID, productCode, productName,
+                 uom (not uomName), uomID, category, subCategory
+Errors:          EC03100003 validation (errors[].attribute = request field);
+                 EC03100004 not found -> 404 (assumed, as the other Core details)
+Retry Policy:    reads -- the GET policy; writes and import -- one attempt
+Laravel:         Integrations\Contracts\CustomerPricelistSource;
+                 ESB\Clients\CustomerPricelistClient; ESB\Mappers\CustomerPricelistMapper;
+                 Domain\Canonical\{CustomerPricelist, CustomerPricelistEntry,
+                 CustomerPricelistPage, CustomerPricelistQuery, CustomerPricelistDraft};
+                 Actions\CustomerPricelists\CustomerPricelistWrites;
+                 Http\Controllers\CustomerPricelists\*; LookupKind::CustomerPricelistProducts;
+                 MasterDataImport::CustomerPricelists; ListColumns::customerPricelists()
+Routes:          GET /customer-pricelists (+ /export, /create), POST /customer-pricelists,
+                 GET /customer-pricelists/{id} (+ /edit), PUT / DELETE
+                 /customer-pricelists/{id} (positive integer);
+                 /imports/customer-pricelists; /lookups/customer-pricelist-products
+Permissions:     esb.invoke to read and export; + customer-pricelists.manage to
+                 create, edit, delete and import
+Audit:           customer-pricelist.created / .updated / .deleted /
+                 .write-unconfirmed; master-data.imported
+Log operations:  customer-pricelist.list / .view / .create / .update / .delete,
+                 import.customer-pricelists, lookup.customer-pricelist-products
+Tests:           tests/Feature/CustomerPricelists/*, tests/Unit/Integrations/ESB/
+                 CustomerPricelistMapperTest.php, fixture tests/Fixtures/
+                 CoreCustomerPricelist.php; rows in ListExportTest,
+                 MasterDataImportTest, LookupTest
+Source:          vendor OpenAPI esb-core/openapi.json, downloaded 2026-12-08
+```
+
+Decisions and open points:
+
+- **The detail has no id.** The gateway takes it from the path; a successful detail
+  without a `productDetailID` is treated as no record (404).
+- **Two filters, no search.** The vendor documents no free-text search; the page's
+  main field is the customer name, the product name sits under "More filters". No
+  `sort` is sent: only `priceDate` / `price` are documented as sort fields.
+- **A create may price many products, an update changes one row.** The edit form
+  therefore holds exactly one product (the form request refuses more). The create
+  returns nothing, so it lands on the list.
+- **Price is required** by the gateway (the vendor marks it optional, min 0), at most
+  four decimals, like the supplier pricelist (assumed: the column size is not
+  documented). The expiry must be on or after the price date (assumed; the vendor
+  states no order).
+- **Prices apply at once.** Unlike the supplier pricelist ([ESB-027]) no temporary /
+  approval step is documented, so there is no `.approve` permission.
+- **Not built:** `/check` (the ERP checks duplicates itself on create), `/export` (the
+  gateway builds its CSV, ADR-031), `/pull` and `/push` (copy between parent and child
+  companies — a business decision, not master data maintenance). `[!]` Ask ESB what a
+  create does when a row for the same customer, product, currency and dates exists.
+- The Customer Category Pricelist group (`/customer-category-pricelist`) is a separate
+  module and is not built.
+
 ## Integration Principles
 
 - Laravel is the only component that communicates with the ESB (ADR-006).

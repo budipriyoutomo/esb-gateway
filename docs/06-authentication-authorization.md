@@ -131,6 +131,12 @@ Rules that the implementation enforces:
   `pricelists.manage`; moving a COA account up / down needs `coa.manage` — each **and**
   `esb.invoke`. Audited as `product.created` / `.updated`, `pricelist.created` /
   `.updated`, `coa.moved`, plus `*.write-unconfirmed`.
+- Customer pricelist (2026-12-08, `[ESB-070]`): reading and exporting need
+  `esb.invoke`; creating, editing, deleting and importing need
+  `customer-pricelists.manage` **and** `esb.invoke`. No role holds it yet. A saved price
+  applies at once (the ERP documents no approval step). Audited as
+  `customer-pricelist.created` / `.updated` / `.deleted`, plus
+  `customer-pricelist.write-unconfirmed`; imports as `master-data.imported`.
 - Master data imports and attachments (2026-10-19, `[ESB-032]`): importing a sheet needs
   `esb.invoke` **and** the module's own manage permission (units, product categories,
   sub-categories, products, pricelists, suppliers, COA — checked per kind); audited as

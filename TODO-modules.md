@@ -112,6 +112,7 @@ memberi usulan pesan commit.
 | P38 | Finance S3 batch 1 `[ESB-064]`: Receipt create / update (+ form Cash received terkunci Cash) | `[x]` siap commit (status yang boleh diedit, update mengosongkan field, amount 0 `[!]` ESB §9.1, §9.3, §9.4) |
 | P39 | Finance S3 batch 2 `[ESB-068]`: Intercash create / update | `[x]` siap commit (cara mengosongkan biaya lain saat update, arti biaya lain & kurs `[!]` ESB §9.8, §9.9) |
 | P40 | Finance S4 `[ESB-065]`, `[ESB-069]`: import Excel Receipt, lampiran Receipt / Intercash, Receipts di kartu Pending approvals dashboard | `[x]` siap commit (format `existing`, template import `[!]` ESB §9.5, §9.6, §9.10) |
+| P41 | Master Data §2.13 Customer Pricelist S1–S4 `[ESB-070]`: list (filter customer / product) + detail + export CSV, create multi-produk / edit satu baris / delete, import Excel, lookup produk `browse-customer-pricelist`, permission `customer-pricelists.manage` | `[x]` siap commit (create untuk baris yang sudah ada `[!]` ESB) |
 
 Item `[!]` (butuh jawaban ESB/bisnis) dilewati dalam phase-nya dan tidak memblokir
 commit phase tersebut.
@@ -805,6 +806,25 @@ feat: receipt import, finance attachments and dashboard count
   38 for receipts.approve holders.
 ```
 
+Usulan pesan commit P41:
+
+```
+feat: customer pricelist master data module
+
+[ESB-070]. Master data -> Customer pricelist, read live from ESB Core
+/customer-pricelist.
+
+- List filtered by customer and product name (the vendor has no free
+  search), detail by id (taken from the path: the vendor's detail
+  carries none), CSV export built by the gateway.
+- Create prices for many products at once (formDetail[]), edit one
+  saved row (PATCH), delete; Excel import through the shared import
+  screen. Product picker from /product/browse-customer-pricelist.
+- New permission customer-pricelists.manage (no role holds it yet);
+  writes are one attempt on a per-row lock, audited as
+  customer-pricelist.created / .updated / .deleted / .write-unconfirmed.
+```
+
 ---
 
 ## 1. Fondasi sebelum batch modul (kerjakan PERTAMA)
@@ -1013,6 +1033,21 @@ Dikerjakan sebelum Inventory/Finance karena menyuplai picker.
       staging-int).
 - [ ] Keputusan bisnis: apakah `POST /api/v1/closing-totals` menolak `visitPurposeName`
       yang tidak terdaftar (mengubah kontrak sync-api).
+
+### 2.13 Customer Pricelist (`/customer-pricelist`)
+
+- [x] (2026-12-08, `[ESB-070]`, P41) S1: list (filter nama customer + nama produk; vendor
+      tidak punya search bebas) + detail (id dari path — detail vendor tidak membawa id).
+- [x] S2: delete (`customer-pricelists.manage`). Vendor tidak punya deactivate / restore.
+- [x] S3: create multi-produk (`formDetail[]`) → kembali ke list (vendor tidak
+      mengembalikan id); edit satu baris (`PATCH`, tepat satu produk). Picker produk dari
+      `/product/browse-customer-pricelist`. Harga wajib di gateway (vendor: opsional).
+- [x] S4: import Excel (di-queue ERP); export CSV dibuat gateway (ADR-031).
+- Tidak dibangun: `/check`, `/export` vendor, `/pull` / `/push` (parent ↔ child company).
+- [!] Tanya ESB: apa yang terjadi bila create mengirim baris yang sudah ada (customer,
+      produk, mata uang, tanggal sama) — ditolak, ditimpa, atau duplikat.
+- [ ] Customer Category Pricelist (`/customer-category-pricelist`) — modul terpisah,
+      belum diminta.
 
 ---
 

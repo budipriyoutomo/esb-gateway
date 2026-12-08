@@ -57,6 +57,13 @@ class LookupMapper
                     $row['productCode'] ?? null,
                     ['productId' => $this->intOrNull($row['productID'] ?? null), 'uomName' => $this->text($row['uomName'] ?? null)],
                 ),
+                // This browse names the unit "uom", not "uomName".
+                LookupKind::CustomerPricelistProducts => $this->option(
+                    $this->id($row['productDetailID'] ?? null),
+                    $row['productName'] ?? null,
+                    $row['productCode'] ?? null,
+                    ['productId' => $this->intOrNull($row['productID'] ?? null), 'uomName' => $this->text($row['uom'] ?? null)],
+                ),
                 LookupKind::Purposes => $this->inactive($row) ? null : $this->option($this->id($row['purposeID'] ?? null), $row['purposeName'] ?? null, $row['purposeCoaNo'] ?? null),
                 LookupKind::BillsOfMaterial => $this->inactive($row) ? null : $this->option(
                     $this->id($row['bomID'] ?? null),

@@ -27,6 +27,7 @@ class ImportMasterDataRequest extends BaseFormRequest
             MasterDataImport::ProductSubCategories => Permission::ManageProductSubCategories,
             MasterDataImport::NewProducts, MasterDataImport::ProductChanges => Permission::ManageProducts,
             MasterDataImport::Pricelists => Permission::ManagePricelists,
+            MasterDataImport::CustomerPricelists => Permission::ManageCustomerPricelists,
             MasterDataImport::NewSuppliers, MasterDataImport::SupplierChanges => Permission::ManageSuppliers,
             MasterDataImport::CoaAccounts => Permission::ManageCoa,
             MasterDataImport::SimpleTransfers => Permission::ManageSimpleTransfers,

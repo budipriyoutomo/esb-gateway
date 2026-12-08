@@ -31,6 +31,7 @@ class MasterDataImportController extends Controller
             MasterDataImport::ProductSubCategories => 'product-sub-categories.index',
             MasterDataImport::NewProducts, MasterDataImport::ProductChanges => 'products.index',
             MasterDataImport::Pricelists => 'pricelists.index',
+            MasterDataImport::CustomerPricelists => 'customer-pricelists.index',
             MasterDataImport::NewSuppliers, MasterDataImport::SupplierChanges => 'suppliers.index',
             MasterDataImport::CoaAccounts => 'coa-accounts.index',
             MasterDataImport::SimpleTransfers => 'simple-transfers.index',

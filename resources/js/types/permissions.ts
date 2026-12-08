@@ -31,6 +31,7 @@ export type Permission =
     | 'coa.manage'
     | 'pricelists.approve'
     | 'pricelists.manage'
+    | 'customer-pricelists.manage'
     | 'products.manage'
     | 'goods-transfer-requests.approve'
     | 'goods-transfer-requests.manage'

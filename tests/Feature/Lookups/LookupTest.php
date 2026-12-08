@@ -230,6 +230,32 @@ class LookupTest extends TestCase
     }
 
     #[Test]
+    public function customer_pricelist_products_come_from_their_own_browse(): void
+    {
+        $sent = null;
+        $path = null;
+        Http::fake(function (Request $request) use (&$sent, &$path) {
+            $sent = self::sentQuery($request);
+            $path = parse_url($request->url(), PHP_URL_PATH);
+
+            return Http::response(CoreLookup::pageResponse([
+                ['productDetailID' => 1051, 'productID' => 80, 'productCode' => 'SL00048', 'productName' => 'Nata de Coco', 'uom' => 'PCS', 'uomID' => 3, 'category' => 'Topping', 'subCategory' => 'Jelly'],
+            ], 1, 1, 20, '/product/browse-customer-pricelist'));
+        });
+
+        $this->lookup('customer-pricelist-products', ['search' => 'nata'])
+            ->assertOk()
+            ->assertJsonPath('options.0.value', '1051')
+            ->assertJsonPath('options.0.label', 'Nata de Coco')
+            ->assertJsonPath('options.0.code', 'SL00048')
+            ->assertJsonPath('options.0.meta.uomName', 'PCS')
+            ->assertJsonPath('hasMore', false);
+
+        $this->assertSame('/core-int/product/browse-customer-pricelist', $path);
+        $this->assertSame(['productName' => 'nata', 'page' => '1', 'limit' => '20'], $sent);
+    }
+
+    #[Test]
     public function active_purposes_are_searched_by_name_in_the_erp(): void
     {
         $sent = null;

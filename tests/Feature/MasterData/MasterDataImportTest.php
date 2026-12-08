@@ -56,6 +56,7 @@ class MasterDataImportTest extends TestCase
         yield 'new products' => ['products-create', 'POST', '/product/import', 'products.manage', 'products.index'];
         yield 'product changes' => ['products-update', 'PUT', '/product/import', 'products.manage', 'products.index'];
         yield 'pricelists' => ['pricelists', 'POST', '/pricelist/import', 'pricelists.manage', 'pricelists.index'];
+        yield 'customer pricelists' => ['customer-pricelists', 'POST', '/customer-pricelist/import', 'customer-pricelists.manage', 'customer-pricelists.index'];
         yield 'new suppliers' => ['suppliers-create', 'POST', '/supplier/upload', 'suppliers.manage', 'suppliers.index'];
         yield 'supplier changes' => ['suppliers-update', 'PATCH', '/supplier/upload', 'suppliers.manage', 'suppliers.index'];
         yield 'COA accounts' => ['coa-accounts', 'POST', '/accounting/coa/upload', 'coa.manage', 'coa-accounts.index'];

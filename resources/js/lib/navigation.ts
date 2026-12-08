@@ -25,6 +25,7 @@ import {
     ShoppingBag,
     Landmark,
     BadgeDollarSign,
+    BookUser,
     BadgePercent,
     LayoutList,
     Link2,
@@ -83,6 +84,7 @@ import { extras as masterMenuExtras } from '@/routes/master-menus';
 import { index as menuCategoriesIndex } from '@/routes/menu-categories';
 import { index as menusIndex } from '@/routes/menus';
 import { index as pricelistsIndex } from '@/routes/pricelists';
+import { index as customerPricelistsIndex } from '@/routes/customer-pricelists';
 import { show as tempPricelistShow } from '@/routes/pricelists/temp';
 import { index as promotionsIndex } from '@/routes/promotions';
 import { index as visitPurposesIndex } from '@/routes/visit-purposes';
@@ -229,6 +231,12 @@ export const mainNavigation: GatedNavEntry[] = [
                 title: 'Pricelist',
                 href: pricelistsIndex(),
                 icon: BadgeDollarSign,
+                permission: 'esb.invoke',
+            },
+            {
+                title: 'Customer pricelist',
+                href: customerPricelistsIndex(),
+                icon: BookUser,
                 permission: 'esb.invoke',
             },
             {

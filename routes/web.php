@@ -16,6 +16,9 @@ use App\Http\Controllers\ClosingRecaps\ClosingRecapController;
 use App\Http\Controllers\ClosingRecaps\ClosingRecapProcessController;
 use App\Http\Controllers\CoaAccounts\CoaAccountController;
 use App\Http\Controllers\CoaAccounts\CoaAccountWriteController;
+use App\Http\Controllers\CustomerPricelists\CustomerPricelistController;
+use App\Http\Controllers\CustomerPricelists\CustomerPricelistFormController;
+use App\Http\Controllers\CustomerPricelists\CustomerPricelistWriteController;
 use App\Http\Controllers\Dashboard\DashboardController;
 use App\Http\Controllers\Disbursements\DisbursementAttachmentController;
 use App\Http\Controllers\Disbursements\DisbursementController;
@@ -129,6 +132,7 @@ Route::middleware('auth')->group(function () {
         Route::get('product-sub-categories/export', [ListExportController::class, 'productSubCategories'])->name('product-sub-categories.export');
         Route::get('products/export', [ListExportController::class, 'products'])->name('products.export');
         Route::get('pricelists/export', [ListExportController::class, 'pricelists'])->name('pricelists.export');
+        Route::get('customer-pricelists/export', [ListExportController::class, 'customerPricelists'])->name('customer-pricelists.export');
         Route::get('coa-accounts/export', [ListExportController::class, 'coaAccounts'])->name('coa-accounts.export');
         Route::get('suppliers/export', [ListExportController::class, 'suppliers'])->name('suppliers.export');
         Route::get('disbursements/export', [ListExportController::class, 'disbursements'])->name('disbursements.export');
@@ -839,6 +843,35 @@ Route::middleware('auth')->group(function () {
             ->where('pricelistNum', '[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
             ->middleware(['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManagePricelists->value])
             ->name('pricelists.temp.destroy');
+
+        // Customer prices ([ESB-070]). The list's authorization (esb.invoke)
+        // is on its form request; create / edit / delete also need
+        // customer-pricelists.manage. The id is held to a positive number:
+        // /customer-pricelist/{check,export,import,pull,push} are vendor paths.
+        Route::get('customer-pricelists', [CustomerPricelistController::class, 'index'])
+            ->name('customer-pricelists.index');
+        Route::get('customer-pricelists/create', [CustomerPricelistFormController::class, 'create'])
+            ->middleware(['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManageCustomerPricelists->value])
+            ->name('customer-pricelists.create');
+        Route::post('customer-pricelists', [CustomerPricelistFormController::class, 'store'])
+            ->middleware(['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManageCustomerPricelists->value])
+            ->name('customer-pricelists.store');
+        Route::get('customer-pricelists/{customerPricelistId}', [CustomerPricelistController::class, 'show'])
+            ->where('customerPricelistId', '[1-9][0-9]{0,9}')
+            ->middleware('can:'.Permission::InvokeEsbOperations->value)
+            ->name('customer-pricelists.show');
+        Route::get('customer-pricelists/{customerPricelistId}/edit', [CustomerPricelistFormController::class, 'edit'])
+            ->where('customerPricelistId', '[1-9][0-9]{0,9}')
+            ->middleware(['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManageCustomerPricelists->value])
+            ->name('customer-pricelists.edit');
+        Route::put('customer-pricelists/{customerPricelistId}', [CustomerPricelistFormController::class, 'update'])
+            ->where('customerPricelistId', '[1-9][0-9]{0,9}')
+            ->middleware(['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManageCustomerPricelists->value])
+            ->name('customer-pricelists.update');
+        Route::delete('customer-pricelists/{customerPricelistId}', [CustomerPricelistWriteController::class, 'destroy'])
+            ->where('customerPricelistId', '[1-9][0-9]{0,9}')
+            ->middleware(['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManageCustomerPricelists->value])
+            ->name('customer-pricelists.destroy');
 
         // Read-only ESB Core document templates ([ESB-016]). Authorization
         // for the list is on its form request (esb.invoke). The id is

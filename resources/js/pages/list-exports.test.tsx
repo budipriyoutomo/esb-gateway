@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import CoaAccountsIndex from '@/pages/coa-accounts/index';
+import CustomerPricelistsIndex from '@/pages/customer-pricelists/index';
 import DisbursementIndex from '@/pages/disbursements/index';
 import GeneralJournalIndex from '@/pages/general-journals/index';
 import GeneralLedgerIndex from '@/pages/general-ledger/index';
@@ -69,6 +70,15 @@ const cases: [string, ReactElement, string][] = [
         'pricelists',
         <PricelistsIndex entries={[]} pagination={null} filters={paged} />,
         '/pricelists/export',
+    ],
+    [
+        'customer pricelists',
+        <CustomerPricelistsIndex
+            entries={[]}
+            pagination={null}
+            filters={{ ...paged, customer: 'Serlok' }}
+        />,
+        '/customer-pricelists/export?customer=Serlok',
     ],
     [
         'chart of accounts',

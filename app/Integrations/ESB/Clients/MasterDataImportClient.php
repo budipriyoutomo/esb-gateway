@@ -36,6 +36,7 @@ class MasterDataImportClient implements MasterDataImportSource
      * @see https://developers.esb.co.id/esb-core/#/paths/product-import/post
      * @see https://developers.esb.co.id/esb-core/#/paths/product-import/put
      * @see https://developers.esb.co.id/esb-core/#/paths/pricelist-import/post
+     * @see https://developers.esb.co.id/esb-core/#/paths/customer-pricelist-import/post
      * @see https://developers.esb.co.id/esb-core/#/paths/supplier-upload/post
      * @see https://developers.esb.co.id/esb-core/#/paths/supplier-upload/patch
      * @see https://developers.esb.co.id/esb-core/#/paths/accounting-coa-upload/post
@@ -53,6 +54,7 @@ class MasterDataImportClient implements MasterDataImportSource
             MasterDataImport::NewProducts => ['POST', '/product/import'],
             MasterDataImport::ProductChanges => ['PUT', '/product/import'],
             MasterDataImport::Pricelists => ['POST', '/pricelist/import'],
+            MasterDataImport::CustomerPricelists => ['POST', '/customer-pricelist/import'],
             MasterDataImport::NewSuppliers => ['POST', '/supplier/upload'],
             MasterDataImport::SupplierChanges => ['PATCH', '/supplier/upload'],
             MasterDataImport::CoaAccounts => ['POST', '/accounting/coa/upload'],

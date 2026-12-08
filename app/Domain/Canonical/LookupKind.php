@@ -24,6 +24,9 @@ enum LookupKind: string
     case Units = 'units';
     case Currencies = 'currencies';
     case ProductDetails = 'product-details';
+
+    /** The products a customer price may be set for ([ESB-070]). */
+    case CustomerPricelistProducts = 'customer-pricelist-products';
     case Purposes = 'purposes';
     case BillsOfMaterial = 'bills-of-material';
 

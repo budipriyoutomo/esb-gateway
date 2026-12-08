@@ -3,6 +3,7 @@
 namespace App\Exports;
 
 use App\Domain\Canonical\CoaAccountSummary;
+use App\Domain\Canonical\CustomerPricelistEntry;
 use App\Domain\Canonical\DisbursementSummary;
 use App\Domain\Canonical\GeneralJournalEntry;
 use App\Domain\Canonical\IntercashSummary;
@@ -94,6 +95,22 @@ final class ListColumns
             'Price date' => fn (PricelistEntry $e) => $e->priceDate,
             'Expires' => fn (PricelistEntry $e) => $e->expireDate,
             'Branches' => fn (PricelistEntry $e) => $e->branches->all === true ? 'All' : implode('; ', $e->branches->names),
+        ];
+    }
+
+    /** @return array<string, Closure(CustomerPricelistEntry): (string|int|float|bool|null)> */
+    public static function customerPricelists(): array
+    {
+        return [
+            'ID' => fn (CustomerPricelistEntry $e) => $e->id,
+            'Customer' => fn (CustomerPricelistEntry $e) => $e->customerName,
+            'Product code' => fn (CustomerPricelistEntry $e) => $e->productCode,
+            'Product' => fn (CustomerPricelistEntry $e) => $e->productName,
+            'Unit' => fn (CustomerPricelistEntry $e) => $e->unit,
+            'Currency' => fn (CustomerPricelistEntry $e) => $e->currencyName,
+            'Price' => fn (CustomerPricelistEntry $e) => $e->price,
+            'Price date' => fn (CustomerPricelistEntry $e) => $e->priceDate,
+            'Expires' => fn (CustomerPricelistEntry $e) => $e->expireDate,
         ];
     }
 

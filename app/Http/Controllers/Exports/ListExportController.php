@@ -16,6 +16,7 @@ use App\Http\Requests\Accounting\ListLedgerEntriesRequest;
 use App\Http\Requests\Accounting\ListLedgerSummaryRequest;
 use App\Http\Requests\Accounting\ListMemorialJournalsRequest;
 use App\Http\Requests\CoaAccounts\ListCoaAccountsRequest;
+use App\Http\Requests\CustomerPricelists\ListCustomerPricelistsRequest;
 use App\Http\Requests\Disbursements\ListDisbursementsRequest;
 use App\Http\Requests\Finance\ListIntercashRequest;
 use App\Http\Requests\Finance\ListReceiptsRequest;
@@ -29,6 +30,7 @@ use App\Http\Requests\Sales\ListSimpleSalesRequest;
 use App\Http\Requests\Suppliers\ListSuppliersRequest;
 use App\Http\Requests\Units\ListUnitsRequest;
 use App\Integrations\Contracts\CoaAccountSource;
+use App\Integrations\Contracts\CustomerPricelistSource;
 use App\Integrations\Contracts\DisbursementSource;
 use App\Integrations\Contracts\GeneralJournalSource;
 use App\Integrations\Contracts\GeneralLedgerSource;
@@ -101,6 +103,15 @@ class ListExportController extends Controller
     {
         return $this->export('pricelists', 'pricelists.index', $request->validatedFilters(), ListColumns::pricelists(), function (int $page) use ($request, $pricelists): array {
             $result = $pricelists->listPrices(PagedQuery::at($request->toQuery(), $page));
+
+            return [$result->entries, $result->pagination];
+        });
+    }
+
+    public function customerPricelists(ListCustomerPricelistsRequest $request, CustomerPricelistSource $prices): Response|RedirectResponse
+    {
+        return $this->export('customer-pricelists', 'customer-pricelists.index', $request->validatedFilters(), ListColumns::customerPricelists(), function (int $page) use ($request, $prices): array {
+            $result = $prices->listPrices(PagedQuery::at($request->toQuery(), $page));
 
             return [$result->entries, $result->pagination];
         });

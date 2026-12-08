@@ -17,6 +17,7 @@ export type LookupKind =
     | 'units'
     | 'currencies'
     | 'product-details'
+    | 'customer-pricelist-products'
     | 'purposes'
     | 'bills-of-material'
     | 'customers'

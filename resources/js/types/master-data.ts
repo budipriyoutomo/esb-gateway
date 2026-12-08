@@ -261,6 +261,43 @@ export type PricelistEntry = {
     branches: BranchScope;
 };
 
+/** Mirrors App\Domain\Canonical\CustomerPricelistEntry ([ESB-070]). */
+export type CustomerPricelistEntry = {
+    provider: string;
+    id: number | null;
+    customerName: string | null;
+    productCode: string | null;
+    productName: string | null;
+    unit: string | null;
+    currencyName: string | null;
+    /** Display only. */
+    price: number | null;
+    priceDate: string | null;
+    expireDate: string | null;
+};
+
+/** Mirrors App\Domain\Canonical\CustomerPricelist ([ESB-070]). */
+export type CustomerPricelist = {
+    provider: string;
+    id: number;
+    customerId: number | null;
+    customerName: string | null;
+    productDetailId: number;
+    productName: string | null;
+    unit: string | null;
+    currencyId: number | null;
+    currencyName: string | null;
+    price: number | null;
+    priceDate: string | null;
+    expireDate: string | null;
+    createdBy: string | null;
+    createdAt: string | null;
+    editedBy: string | null;
+    editedAt: string | null;
+    /** The ERP keeps no active flag on a customer price: always null. */
+    active: boolean | null;
+};
+
 export type TempPricelistSummary = {
     provider: string;
     number: string;

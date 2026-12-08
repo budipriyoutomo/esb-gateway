@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-07
+2026-12-08
 
 ## Current Phase
 
@@ -3173,3 +3173,45 @@ against **our own contract revision 3 proposal** (TBD, not yet confirmed by sync
   `$landing` ditambahkan). Catatan untuk agent: `laravel/pao` meringkas output PHPUnit jadi
   JSON dan menyembunyikan warning; jalankan dengan `env -u CLAUDECODE -u CLAUDE_CODE -u AI_AGENT`
   untuk melihat output asli.
+
+## Update 2026-12-08 — Master Data: Customer Pricelist (`[ESB-070]`, P41)
+
+**Selesai**
+- Modul baru Master data → Customer pricelist, ESB Core `/customer-pricelist`
+  (kontrak di `docs/05-api-integration.md` `[ESB-070]`, rencana `TODO-modules.md` §2.13 / P41).
+- Backend: `CustomerPricelistSource` / `CustomerPricelistClient` / `CustomerPricelistMapper`,
+  DTO `CustomerPricelist*` di `Domain\Canonical`, `Actions\CustomerPricelists\CustomerPricelistWrites`
+  (lock `customer-pricelist-write:{id}`), controller `CustomerPricelists\*`, form request list + save.
+- Route `customer-pricelists.*` (index, show, create, store, edit, update, destroy, export);
+  import kind `customer-pricelists` (`POST /customer-pricelist/import`); lookup
+  `customer-pricelist-products` (`/product/browse-customer-pricelist`, field unit `uom`).
+- Permission baru `customer-pricelists.manage` (belum dipegang role mana pun); audit
+  `customer-pricelist.created` / `.updated` / `.deleted` / `.write-unconfirmed`.
+- Frontend: `pages/customer-pricelists/{index,show,form}.tsx`, entri sidebar, tipe TS,
+  permission union, export CSV.
+
+**Tersisa**
+- Uji coba di staging (create multi-produk, edit, delete, import).
+- `/check`, `/export` vendor, `/pull`, `/push` sengaja tidak dibangun.
+- Customer Category Pricelist (`/customer-category-pricelist`) belum diminta.
+- Memberi role `customer-pricelists.manage` — keputusan bisnis.
+
+**Known issues**
+- Halaman detail menampilkan Status "—": vendor tidak punya flag aktif untuk baris ini
+  (komponen `ReferenceDataShow` bersama selalu menampilkan baris Status).
+
+**Assumptions / TBD**
+- Detail vendor tidak membawa id → id diambil dari path; detail tanpa `productDetailID` = 404
+  (`CustomerPricelistMapper::fromDetail`).
+- Harga wajib dan maks. 4 desimal, `expireDate >= priceDate` (vendor tidak menyebut) —
+  `SaveCustomerPricelistRequest`.
+- `sort` tidak dikirim (hanya `priceDate` / `price` yang terdokumentasi).
+- `[!]` ESB: perilaku create untuk baris yang sudah ada.
+
+**Checks dijalankan**
+- TDD: test baru merah dulu (route/kelas belum ada) → hijau.
+- `php artisan test`: 2287 test, 2251 pass, 0 gagal, 36 skipped (10 skip baru = kasus
+  deactivate/restore `MasterDataWriteTestCase` yang tidak ditawarkan modul ini).
+- PHPStan (seluruh proyek), Pint — pass. `tsc`, `vp check` (file yang diubah), `npm run build` — pass.
+- `vp test`: `customer-pricelists/form.test.tsx` + `list-exports.test.tsx` — 16 pass.
+

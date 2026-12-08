@@ -57,6 +57,7 @@ class LookupClient implements LookupSource
      * @see https://developers.esb.co.id/esb-core/#/paths/units-list/get
      * @see https://developers.esb.co.id/esb-core/#/paths/common-currency-active/get
      * @see https://developers.esb.co.id/esb-core/#/paths/product-detail-browse/get
+     * @see https://developers.esb.co.id/esb-core/#/paths/product-browse-customer-pricelist/get
      * @see https://developers.esb.co.id/esb-core/#/paths/purpose/get
      * @see https://developers.esb.co.id/esb-core/#/paths/product-bom/get
      * @see https://developers.esb.co.id/esb-core/#/paths/customer/get
@@ -86,6 +87,9 @@ class LookupClient implements LookupSource
             LookupKind::Units => $this->whole($kind, '/units/list', ['flagActive' => 1], $query),
             LookupKind::Currencies => $this->whole($kind, '/common/currency/active', [], $query),
             LookupKind::ProductDetails => $this->paged($kind, '/product-detail/browse', [
+                'productName' => $this->searchOrNull($query->search),
+            ], $query),
+            LookupKind::CustomerPricelistProducts => $this->paged($kind, '/product/browse-customer-pricelist', [
                 'productName' => $this->searchOrNull($query->search),
             ], $query),
             LookupKind::CoaAccounts => $this->paged($kind, '/accounting/coa/active-non-module', [

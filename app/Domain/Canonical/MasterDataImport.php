@@ -16,6 +16,7 @@ enum MasterDataImport: string
     case NewProducts = 'products-create';
     case ProductChanges = 'products-update';
     case Pricelists = 'pricelists';
+    case CustomerPricelists = 'customer-pricelists';
     case NewSuppliers = 'suppliers-create';
     case SupplierChanges = 'suppliers-update';
     case CoaAccounts = 'coa-accounts';
@@ -35,6 +36,7 @@ enum MasterDataImport: string
             self::NewProducts => 'new products',
             self::ProductChanges => 'changes to existing products',
             self::Pricelists => 'pricelists',
+            self::CustomerPricelists => 'customer pricelists',
             self::NewSuppliers => 'new suppliers',
             self::SupplierChanges => 'changes to existing suppliers',
             self::CoaAccounts => 'COA accounts and account mappings',

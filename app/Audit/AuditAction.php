@@ -214,6 +214,18 @@ enum AuditAction: string
 
     case PricelistWriteUnconfirmed = 'pricelist.write-unconfirmed';
 
+    /**
+     * Customer prices were created, or one was changed or deleted, in the
+     * ERP ([ESB-070]).
+     */
+    case CustomerPricelistCreated = 'customer-pricelist.created';
+
+    case CustomerPricelistUpdated = 'customer-pricelist.updated';
+
+    case CustomerPricelistDeleted = 'customer-pricelist.deleted';
+
+    case CustomerPricelistWriteUnconfirmed = 'customer-pricelist.write-unconfirmed';
+
     case ProductDeleted = 'product.deleted';
 
     case ProductRestored = 'product.restored';
