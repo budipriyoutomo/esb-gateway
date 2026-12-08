@@ -3672,3 +3672,25 @@ Tidak ada kirim; integration log hanya berisi GET). Sumber `default`, tujuan `db
 - TDD: `SupplierCategoryMasterSyncTest` (16) dan `MasterSyncPageTest` (10) merah → hijau;
   `show.test.tsx` (4).
 - PHPStan, Pint, `tsc --noEmit`, `vp check`, `npm run build`: pass.
+
+## Update 2026-12-09 (2) — Master sync Customer Pricelist (ADR-036)
+
+**Selesai**
+- `App\Sync\Masters\Types\CustomerPricelistMaster` + `SyncMasterType::CustomerPricelist`
+  ("Customer price"). Kunci: nama customer + kode produk + satuan + currency + tanggal
+  harga; update mengubah harga dan tanggal kedaluwarsa.
+- `ReferenceResolver::customerNamed()` (list customer db2 per halaman, dibaca sekali) dan
+  `currencyNamed()` (nama atau sign).
+- `PullSyncMasters`: kunci ganda di sumber → baris pertama dipakai, sisanya dihitung
+  `duplicate` (counts run punya kunci baru `duplicate`).
+- ADR-036 "Decided since" dan `TODO-master-sync.md` M4 diperbarui.
+
+**Assumptions / TBD (cek di staging)**
+- ERP menerima beberapa baris customer + produk + currency dengan tanggal harga berbeda.
+- `currencyName` di list customer pricelist berisi nama atau sign (keduanya dicocokkan).
+- Create dijawab tanpa id → list db2 dibaca ulang; tidak tepat satu baris → `unconfirmed`.
+
+**Checks dijalankan**
+- TDD: `CustomerPricelistMasterSyncTest` (10) + 1 test di `MasterSyncPageTest` merah → hijau;
+  seluruh `tests/Feature/MasterSync` (37) hijau.
+- PHPStan, Pint: pass. Suite penuh: 2437 test, 2401 lulus, 36 skipped, 0 gagal.

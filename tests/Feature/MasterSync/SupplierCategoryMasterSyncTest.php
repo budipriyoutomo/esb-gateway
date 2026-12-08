@@ -239,7 +239,7 @@ class SupplierCategoryMasterSyncTest extends TestCase
         $run = $this->pull();
 
         $this->assertSame(SyncRunStatus::Finished, $run->status);
-        $this->assertSame(['new' => 2, 'repulled' => 0, 'unchanged' => 0, 'held' => 0], $run->counts);
+        $this->assertSame(['new' => 2, 'repulled' => 0, 'unchanged' => 0, 'held' => 0, 'duplicate' => 0], $run->counts);
 
         $record = $this->record('bahan pokok');
         $this->assertSame(SyncMasterType::SupplierCategory, $record->master_type);
@@ -265,7 +265,7 @@ class SupplierCategoryMasterSyncTest extends TestCase
         $this->sourceRows[0]['flagActive'] = 0;
         $run = $this->pull();
 
-        $this->assertSame(['new' => 0, 'repulled' => 1, 'unchanged' => 0, 'held' => 0], $run->counts);
+        $this->assertSame(['new' => 0, 'repulled' => 1, 'unchanged' => 0, 'held' => 0, 'duplicate' => 0], $run->counts);
         $record = $this->record('bahan pokok');
         $this->assertSame(SyncMasterStatus::Pulled, $record->status);
         $this->assertNull($record->comparison, 'A new payload has to be compared again.');
@@ -273,7 +273,7 @@ class SupplierCategoryMasterSyncTest extends TestCase
         $this->assertFalse($record->payload['active']);
 
         $run = $this->pull();
-        $this->assertSame(['new' => 0, 'repulled' => 0, 'unchanged' => 1, 'held' => 0], $run->counts);
+        $this->assertSame(['new' => 0, 'repulled' => 0, 'unchanged' => 1, 'held' => 0, 'duplicate' => 0], $run->counts);
     }
 
     #[Test]

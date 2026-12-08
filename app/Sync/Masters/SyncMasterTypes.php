@@ -2,6 +2,7 @@
 
 namespace App\Sync\Masters;
 
+use App\Sync\Masters\Types\CustomerPricelistMaster;
 use App\Sync\Masters\Types\SupplierCategoryMaster;
 use Illuminate\Contracts\Container\Container;
 
@@ -16,6 +17,7 @@ final class SyncMasterTypes
     {
         return $this->container->make(match ($type) {
             SyncMasterType::SupplierCategory => SupplierCategoryMaster::class,
+            SyncMasterType::CustomerPricelist => CustomerPricelistMaster::class,
         });
     }
 

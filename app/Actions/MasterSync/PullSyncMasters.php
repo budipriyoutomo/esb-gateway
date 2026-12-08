@@ -25,7 +25,10 @@ use Illuminate\Support\Facades\DB;
  * - changed: the payload is replaced and the record goes back to `pulled`,
  *   to be compared again, even after it was synced;
  * - changed while a send is unsettled (`sending`, `unconfirmed`): held; the
- *   change is recorded as an event only.
+ *   change is recorded as an event only;
+ * - a key the source already gave in this run: the first row is kept and the
+ *   later one only counted (`duplicate`) and recorded as an event on it, so
+ *   two source rows never take turns as the record.
  *
  * An ESB failure stops the run; what was pulled before it stays.
  */
@@ -36,8 +39,11 @@ class PullSyncMasters
 
     private const PAGE_SIZE = 100;
 
-    /** @var array{new: int, repulled: int, unchanged: int, held: int} */
+    /** @var array{new: int, repulled: int, unchanged: int, held: int, duplicate: int} */
     private array $counts;
+
+    /** @var array<string, true> keys pulled in this run */
+    private array $seen = [];
 
     public function __construct(
         private readonly EsbAdapters $adapters,
@@ -46,7 +52,8 @@ class PullSyncMasters
 
     public function handle(SyncMasterRun $run): void
     {
-        $this->counts = ['new' => 0, 'repulled' => 0, 'unchanged' => 0, 'held' => 0];
+        $this->counts = ['new' => 0, 'repulled' => 0, 'unchanged' => 0, 'held' => 0, 'duplicate' => 0];
+        $this->seen = [];
 
         $type = $this->types->for($run->master_type);
 
@@ -110,6 +117,21 @@ class PullSyncMasters
         if ($key === '') {
             return;
         }
+
+        if (isset($this->seen[$key])) {
+            $this->counts['duplicate']++;
+            $kept = SyncMasterRecord::query()
+                ->where('master_type', $run->master_type)
+                ->where('source_connection', $run->source_connection)
+                ->where('target_connection', $run->target_connection)
+                ->where('source_key', $key)
+                ->first();
+            $kept?->recordEvent('source_duplicate', $kept->status, $kept->status, $run->user_id, $run->id, ['source_id' => $item->sourceId]);
+
+            return;
+        }
+
+        $this->seen[$key] = true;
 
         $hash = hash('sha256', (string) json_encode($type->fingerprint($payload), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION));
 

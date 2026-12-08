@@ -7,16 +7,19 @@ namespace App\Sync\Masters;
  * TODO-master-sync.md).
  *
  * A case is added together with its SyncableMaster implementation in
- * SyncMasterTypes. Supplier category is the first (Phase M4).
+ * SyncMasterTypes. Supplier category is the first (Phase M4), then customer
+ * prices.
  */
 enum SyncMasterType: string
 {
     case SupplierCategory = 'supplier-category';
+    case CustomerPricelist = 'customer-pricelist';
 
     public function label(): string
     {
         return match ($this) {
             self::SupplierCategory => 'Supplier category',
+            self::CustomerPricelist => 'Customer price',
         };
     }
 
@@ -25,6 +28,7 @@ enum SyncMasterType: string
     {
         return match ($this) {
             self::SupplierCategory => 'supplier categories',
+            self::CustomerPricelist => 'customer prices',
         };
     }
 }

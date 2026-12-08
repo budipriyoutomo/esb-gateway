@@ -214,6 +214,42 @@ class MasterSyncPageTest extends TestCase
     }
 
     #[Test]
+    public function a_customer_price_is_listed_under_its_own_type_and_its_update_explained(): void
+    {
+        $label = 'PT Serlok Mulyosari — SL00048 Nata de Coco (PCS, IDR) from 2026-11-01';
+        $record = $this->storedRecord([
+            'master_type' => SyncMasterType::CustomerPricelist,
+            'source_key' => 'pt serlok mulyosari|SL00048|pcs|IDR|2026-11-01',
+            'source_id' => 31,
+            'source_label' => $label,
+            'payload' => ['id' => 31, 'customerName' => 'PT Serlok Mulyosari', 'productCode' => 'SL00048', 'price' => 12500.5],
+            'comparison' => SyncMasterComparison::Different,
+            'status' => SyncMasterStatus::Compared,
+            'draft' => ['customerId' => 70, 'productDetailId' => 5001, 'currencyId' => 10, 'price' => 12500.5],
+            'target_id' => 77,
+            'target_snapshot' => ['id' => 77, 'price' => 12000.0],
+            'differences' => [
+                ['field' => 'price', 'label' => 'Price', 'target' => '12000', 'source' => '12500.5'],
+                ['field' => 'expireDate', 'label' => 'Expire date', 'target' => '2026-12-15', 'source' => '2026-12-31'],
+            ],
+            'compared_hash' => str_repeat('b', 64),
+        ]);
+        $this->storedRecord();
+
+        $this->actingAs($this->admin())->get(route('master-sync.index', ['type' => 'customer-pricelist']))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('filters.type', 'customer-pricelist')
+                ->where('masterTypes.1', ['value' => 'customer-pricelist', 'label' => 'Customer price'])
+                ->has('records.data', 1)
+                ->where('records.data.0.sourceLabel', $label));
+
+        $this->actingAs($this->admin())->get(route('master-sync.show', $record))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('actions.0.description', sprintf('Overwrites customer price "%s" (id 77) in db2 with the data from default. 2 fields below change; every other field stays as it is.', $label)));
+    }
+
+    #[Test]
     public function sending_writes_the_record_with_the_chosen_action(): void
     {
         $writes = [];

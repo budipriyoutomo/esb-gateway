@@ -2078,7 +2078,7 @@ edited / nothing is changed on the target" rule for master data only
 - Whether "update" of a pricelist should edit the active pricelist (`PUT
   /pricelist/{id}`) or propose a new temporary pricelist and authorize it.
 
-**Decided since** (2026-12-09, Phases M1–M4 for supplier category)
+**Decided since** (2026-12-09, Phases M1–M4 for supplier category and customer price)
 - Master runs have their own table, `sync_master_runs`, rather than a `master_type`
   column on `sync_runs`: the transaction run model casts `document_type` to its enum,
   and the transaction screen's run list stays free of master runs.
@@ -2098,3 +2098,17 @@ edited / nothing is changed on the target" rule for master data only
   Two spellings of the same name compare as `different`, and an update makes the
   target's spelling the source's. The target's list is read whole once per run: its
   name filter is not documented to match exactly.
+- A key the source lists twice in one pull keeps the first row; the later one is only
+  counted (`duplicate`) and recorded as an event on the kept record, so two rows never
+  take turns as the record.
+- **Customer price** (2026-12-09) key: customer name, product code, unit, currency and
+  price date, which is what both sides' lists carry; the source is read from its list
+  alone. The price date is in the key because the ERP keeps a price per date: a later
+  price is a new row (Create), not an update of the earlier one. Price and expire date
+  are what an update changes. The target customer is matched by name (no code on the
+  price), the product detail by product code and unit, the currency by name or sign;
+  each one missing is a block reason ("sync the customer first"). The ERP answers a
+  create with no id, so the target's list is read again for the key: exactly one row
+  is the new one; otherwise the send is `unconfirmed`. Whether the ERP allows two
+  rows for one customer, product and currency on different dates is to be checked on
+  staging.

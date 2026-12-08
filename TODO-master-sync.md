@@ -137,6 +137,8 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
       perbandingan berikutnya menunjukkan apakah write terjadi (tidak perlu operator
       memasukkan id).
 - [ ] Kirim beberapa data terpilih sekaligus (sekarang satu per satu).
+- [x] Kunci yang muncul dua kali di sumber dalam satu tarik: baris pertama dipakai,
+      berikutnya dihitung `duplicate` + event `source_duplicate` (2026-12-09).
 - [ ] Data DB 2 yang dibuat/di-update dicatat di `sync_reference_map` — dikerjakan
       bersama modul Supplier (resolver transaksi memakai tipe `supplier`).
 
@@ -156,8 +158,17 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
 - [ ] **Customer** — kunci: kode. Butuh client baru (`POST /customer`,
       `PUT /customer/{id}`, detail `GET /customer/{id}`); referensi: kategori customer,
       cabang customer, sales rep, COA, currency.
-- [ ] **Customer Pricelist** — kunci (asumsi): customer + produk + satuan + currency.
-      Adapter create/update ada; "create untuk baris yang sudah ada" masih `[!]` ESB.
+- [x] **Customer Pricelist** ✅ 2026-12-09 — kunci: nama customer + kode produk +
+      satuan + currency + tanggal harga (yang dibawa list kedua sisi; sumber hanya dibaca
+      dari list). Tanggal harga ikut kunci: harga tanggal lain = baris baru (Create).
+      Update mengubah harga + tanggal kedaluwarsa. Referensi db2: customer lewat nama
+      (`ReferenceResolver::customerNamed`, list customer db2 dibaca per halaman), produk
+      lewat kode + satuan, currency lewat nama/sign. ERP tidak mengembalikan id saat
+      create → list db2 dibaca ulang; tepat satu baris = id baru, selain itu
+      `unconfirmed`. Test: `CustomerPricelistMasterSyncTest` (10) + 1 di
+      `MasterSyncPageTest`. Cek di staging: apakah ERP menerima dua baris customer +
+      produk + currency dengan tanggal berbeda, dan apakah `currencyName` di list berisi
+      nama atau sign.
 - [ ] Modul berikutnya sesuai keputusan owner.
 
 ## Fase M5 — Uji staging dan dokumentasi

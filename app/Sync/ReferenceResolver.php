@@ -48,6 +48,10 @@ use Illuminate\Database\Eloquent\Builder;
  * the product when the line names it, else from the source's transfer
  * products for the branch.
  *
+ * Since the customer price master sync (ADR-036): a customer by its name and a
+ * currency by its name or sign, both read per run and not remembered, as the
+ * price names them only that way.
+ *
  * Built for one validation run. Every list is read at most once per run.
  * Only reads, from both connections.
  */
@@ -72,6 +76,11 @@ final class ReferenceResolver
      * returns it whole and LookupPage pages it.
      */
     private const WHOLE_LIST_LIMIT = 100000;
+
+    /** The target's customer list is read in pages of this many, at most MAX_CUSTOMER_PAGES. */
+    private const CUSTOMER_PAGE_SIZE = 100;
+
+    private const MAX_CUSTOMER_PAGES = 200;
 
     private readonly PurchaseRequestSource $sourceRequests;
 
@@ -270,6 +279,62 @@ final class ReferenceResolver
     public function supplier(int $sourceSupplierId, ?string $label = null): ResolvedReference
     {
         return $this->listed(self::SUPPLIER, LookupKind::Suppliers, $sourceSupplierId, $label, ['Supplier', 'supplier', 'suppliers', 'code']);
+    }
+
+    /**
+     * The target's active customer with this name (ignoring case and
+     * spacing). A customer price names its customer only by name, on both
+     * sides (ADR-036). Not remembered: a name is no stable key.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function customerNamed(string $name): ResolvedReference
+    {
+        $wanted = self::normalise($name);
+        $matches = array_values(array_filter(
+            $this->wholeTargetCustomers(),
+            static fn (LookupOption $option): bool => self::normalise($option->label) === $wanted,
+        ));
+
+        if (count($matches) !== 1) {
+            throw new UnresolvedReference(sprintf(
+                'Customer "%s": %s has %s with this name.%s',
+                trim($name),
+                $this->targetName(),
+                $matches === [] ? 'no active customer' : count($matches).' active customers',
+                $matches === [] ? ' Sync the customer first.' : '',
+            ));
+        }
+
+        return new ResolvedReference((int) $matches[0]->value, trim($name), $matches[0]->label);
+    }
+
+    /**
+     * The target's active currency whose name or sign is this one (ignoring
+     * case and spacing). A customer price names its currency by one of them.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function currencyNamed(string $name): ResolvedReference
+    {
+        $wanted = self::normalise($name);
+        $matches = array_values(array_filter(
+            $this->optionsOf('target', LookupKind::Currencies),
+            static fn (LookupOption $option): bool => self::normalise($option->label) === $wanted || self::normalise($option->code) === $wanted,
+        ));
+
+        if (count($matches) !== 1) {
+            throw new UnresolvedReference(sprintf(
+                'Currency "%s": %s has %s with this name or sign.',
+                trim($name),
+                $this->targetName(),
+                $matches === [] ? 'no active currency' : count($matches).' active currencies',
+            ));
+        }
+
+        return new ResolvedReference((int) $matches[0]->value, trim($name), $matches[0]->label);
     }
 
     /**
@@ -694,6 +759,35 @@ final class ReferenceResolver
             ->make(LookupSource::class)
             ->lookup($kind, new LookupQuery(limit: self::WHOLE_LIST_LIMIT))
             ->options;
+    }
+
+    /**
+     * Every active target customer, read page by page once: the customer
+     * list is paged by the ESB, and a run may need any of them.
+     *
+     * @return list<LookupOption>
+     *
+     * @throws EsbException
+     */
+    private function wholeTargetCustomers(): array
+    {
+        $cacheKey = 'target:'.LookupKind::Customers->value.':whole';
+
+        if (isset($this->options[$cacheKey])) {
+            return $this->options[$cacheKey];
+        }
+
+        $lookups = $this->target->make(LookupSource::class);
+        $options = [];
+        $page = 1;
+
+        do {
+            $result = $lookups->lookup(LookupKind::Customers, new LookupQuery(page: $page, limit: self::CUSTOMER_PAGE_SIZE));
+            array_push($options, ...$result->options);
+            $page++;
+        } while ($result->hasMore && $result->options !== [] && $page <= self::MAX_CUSTOMER_PAGES);
+
+        return $this->options[$cacheKey] = $options;
     }
 
     /**
