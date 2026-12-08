@@ -113,6 +113,7 @@ memberi usulan pesan commit.
 | P39 | Finance S3 batch 2 `[ESB-068]`: Intercash create / update | `[x]` siap commit (cara mengosongkan biaya lain saat update, arti biaya lain & kurs `[!]` ESB §9.8, §9.9) |
 | P40 | Finance S4 `[ESB-065]`, `[ESB-069]`: import Excel Receipt, lampiran Receipt / Intercash, Receipts di kartu Pending approvals dashboard | `[x]` siap commit (format `existing`, template import `[!]` ESB §9.5, §9.6, §9.10) |
 | P41 | Master Data §2.13 Customer Pricelist S1–S4 `[ESB-070]`: list (filter customer / product) + detail + export CSV, create multi-produk / edit satu baris / delete, import Excel, lookup produk `browse-customer-pricelist`, permission `customer-pricelists.manage` | `[x]` siap commit (create untuk baris yang sudah ada `[!]` ESB) |
+| P42 | Master Data Customer S1–S3 `[ESB-074]`: list + detail (kontak, cabang customer, rekening bank, alamat pajak), create / edit (semua baris dikirim ulang dengan id-nya), delete (pre-check `validation-before-delete`) / restore, lookup `customer-categories`, greeting kontak dari config `ESB_CUSTOMER_GREETINGS`, permission `customers.manage`; + master sync Customer (ADR-036) | `[x]` siap commit (greetingID lintas company, PUT mengosongkan field yang tidak dikirim `[!]` ESB §2.9) |
 
 Item `[!]` (butuh jawaban ESB/bisnis) dilewati dalam phase-nya dan tidak memblokir
 commit phase tersebut.

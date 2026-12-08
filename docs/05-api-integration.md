@@ -4112,6 +4112,83 @@ Decisions and open points:
 - **Not built:** update (`PUT …/{cashPurchaseNum}`), validate, uploads, asset images,
   and a gateway form.
 
+### [ESB-074] Customer, S1–S3 (list, detail, create, update, delete, restore) + master sync
+
+```
+Purpose:         Customers with their contacts (PIC), own branches, bank accounts and
+                 tax address (master data); copied between connections by the master
+                 sync (ADR-036).
+Family:          Core (group "Master - Customer")
+Method / Path:   list     GET    {{base_url}}/customer                        (paginated)
+                 detail   GET    {{base_url}}/customer/{customerID}
+                 create   POST   {{base_url}}/customer
+                 update   PUT    {{base_url}}/customer/{customerID}
+                 delete   DELETE {{base_url}}/customer/{customerID}
+                 restore  PATCH  {{base_url}}/customer/{customerID}/restore
+                 pre-check POST  {{base_url}}/customer/{customerID}/validation-before-delete
+                 picker   GET    {{base_url}}/customer/category?flagActive=1   (all rows)
+Query (used):    list: page, limit, customerName, customerCode, flagActive
+Request Body:    customerName* (max 50, unique), customerCode (20), customerCategoryID,
+                 paymentID* (1 cash, 2 credit), paymentDueDays (1–999), salesRepID,
+                 receivableCoaNo (20), vatSubject*, lockVAT*, NPWP (50), customerTaxName
+                 (50), address (200), block/number/rt/rw/zipCode (10), subDistrict/
+                 district/city/state/country (50), phone1/phone2/fax (20), notes (200),
+                 customerTax* {flagReferAddress*, addressTax, ..., phoneTax},
+                 customerPic*[] (min 1) {picCustomerID, greetingID*, picName*, cellPhone,
+                 email, flagDefault*, flagSendingSOEmail, flagActive},
+                 customerBranch[] {customerBranchID, branchName, flagActive},
+                 customerBank[] {customerBankID, bankName, bankAccountName,
+                 bankAccountNumber, flagActive}
+Response:        code "EC03100000". list rows: customerID, customerCode, customerName,
+                 customerCategoryID/Name, address, picName, picPhone, paymentDueDays,
+                 lockVat, flagActive. detail: every request field + customerTax,
+                 customerPic[], customerBranch[], customerBank[], image[], created/edited.
+                 create: "returns its customerID" (result.customerID, assumed);
+                 update / delete / restore: result null; pre-check: a map of
+                 transaction type => reference numbers, null when nothing blocks.
+Errors:          EC03100003 validation (errors[].attribute = request field);
+                 EC03100004 not found -> 404
+Retry Policy:    reads and the pre-check (postRead, documented "Nothing is saved") --
+                 the GET policy; writes -- one attempt
+Laravel:         Integrations\Contracts\CustomerSource; ESB\Clients\CustomerClient;
+                 ESB\Mappers\CustomerMapper; Domain\Canonical\{Customer, CustomerSummary,
+                 CustomerPage, CustomerQuery, CustomerDraft, CustomerContact,
+                 CustomerBranch, CustomerBankAccount, CustomerTaxAddress};
+                 Actions\Customers\CustomerWrites; Http\Controllers\Customers\*;
+                 Support\CustomerGreetings; LookupKind::CustomerCategories;
+                 Sync\Masters\Types\CustomerMaster
+Routes:          GET /customers (+ /create), POST /customers, GET /customers/{id}
+                 (+ /edit), PUT / DELETE /customers/{id}, PATCH /customers/{id}/restore
+                 (positive integer); /lookups/customer-categories
+Permissions:     esb.invoke to read; + customers.manage to create, edit, delete, restore
+Audit:           customer.created / .updated / .deleted / .restored / .write-unconfirmed
+Log operations:  customer.list / .view / .create / .update / .delete / .restore /
+                 .check-delete, lookup.customer-categories
+Tests:           tests/Feature/Customers/*, tests/Feature/MasterSync/
+                 CustomerMasterSyncTest.php, fixture tests/Fixtures/CoreCustomer.php;
+                 a row in LookupTest; resources/js/pages/customers/form.test.tsx
+Source:          vendor OpenAPI esb-core/openapi.json, downloaded 2026-12-09
+```
+
+Decisions and open points:
+
+- **Greetings come from config.** Every contact needs a `greetingID` and the ERP lists no
+  greetings (open-questions 2.8). The owner keeps the list in `ESB_CUSTOMER_GREETINGS`
+  ("1:Bapak,2:Ibu"); the form offers and accepts only those ids (owner, 2026-12-09). The
+  master sync copies a contact's id as it is, assuming the ids are the same in every
+  company. `[!]` Confirm with ESB.
+- **The update replaces the rows.** The form therefore sends every contact, branch and
+  bank account back with its id; a saved row removed on the form is removed in the ERP.
+  Exactly one contact is the default (assumed: the ERP's rule is not documented).
+- **Empty optional fields are left out** of the body, on create and update. `[!]` Whether
+  the PUT clears a field that is left out, or keeps it, is to be checked on staging.
+- **Delete is preceded by the pre-check**; any reference number it returns keeps the
+  customer ("still in use"). There is no deactivate: the ERP's delete is its soft delete,
+  undone by restore.
+- **Not built:** `/customer/list`, `/export`, `/upload`, `/cross-customer`,
+  `/asset-images`, `/by-customer-category`, `/active-multi-company-user-customer`, and
+  `/pull`, `/push` (ADR-036: the master sync copies between connections instead).
+
 ## Integration Principles
 
 - Laravel is the only component that communicates with the ESB (ADR-006).

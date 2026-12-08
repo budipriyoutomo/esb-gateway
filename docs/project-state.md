@@ -3694,3 +3694,33 @@ Tidak ada kirim; integration log hanya berisi GET). Sumber `default`, tujuan `db
 - TDD: `CustomerPricelistMasterSyncTest` (10) + 1 test di `MasterSyncPageTest` merah → hijau;
   seluruh `tests/Feature/MasterSync` (37) hijau.
 - PHPStan, Pint: pass. Suite penuh: 2437 test, 2401 lulus, 36 skipped, 0 gagal.
+
+## Update 2026-12-09 (3) — Master data Customer + master sync Customer ([ESB-074], ADR-036)
+
+**Selesai**
+- Modul Master data → **Customers**: daftar, detail (kontak, cabang customer, rekening
+  bank, alamat pajak), create / edit, delete (didahului `validation-before-delete`) /
+  restore. Client `CustomerClient` + `CustomerMapper`, action `CustomerWrites`,
+  controller `Customers\*`, halaman `customers/{index,show,form}`, sidebar "Customers".
+- Permission `customers.manage` (belum dipegang role); audit `customer.*`.
+- Lookup `customer-categories` (`GET /customer/category?flagActive=1`).
+- Greeting kontak: config `esb.customer_greetings` (`ESB_CUSTOMER_GREETINGS="1:Bapak,2:Ibu"`),
+  `App\Support\CustomerGreetings`. Keputusan owner 2026-12-09.
+- Master sync **Customer** (`CustomerMaster`); `ReferenceResolver::customerCategory()`
+  (nama) dan `salesRepresentative()` (kode).
+- Diperbaiki sekalian (sisa fase M1–M3): `navigation.test.ts` belum memuat "Master sync";
+  `master-sync/show.tsx` memakai warna palet mentah → token `bg-warning/10`.
+
+**Perlu dari owner**
+- Isi `ESB_CUSTOMER_GREETINGS` di `.env` dengan ID greeting yang benar dari ERP. Tanpa
+  itu form customer tidak bisa disimpan (ada peringatan di form).
+
+**Assumptions / TBD** — `docs/esb/open-questions.md` 2.9
+- ID greeting sama di semua company; PUT dengan field kosong tidak dikirim; tepat satu
+  kontak default; hasil create `result.customerID`.
+
+**Checks dijalankan**
+- TDD: `CustomerTest`, `CustomerFormTest`, `CustomerWriteTest`, `CustomerMasterSyncTest`,
+  baris baru di `LookupTest`, `customers/form.test.tsx` merah → hijau.
+- PHPStan, Pint, `tsc --noEmit`, `vp check`, `vp test` (528), `npm run build`: pass.
+- Suite PHP penuh: 2487 test, 2446 lulus, 41 skipped, 0 gagal.

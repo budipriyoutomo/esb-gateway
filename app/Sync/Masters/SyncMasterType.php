@@ -14,12 +14,14 @@ enum SyncMasterType: string
 {
     case SupplierCategory = 'supplier-category';
     case CustomerPricelist = 'customer-pricelist';
+    case Customer = 'customer';
 
     public function label(): string
     {
         return match ($this) {
             self::SupplierCategory => 'Supplier category',
             self::CustomerPricelist => 'Customer price',
+            self::Customer => 'Customer',
         };
     }
 
@@ -29,6 +31,7 @@ enum SyncMasterType: string
         return match ($this) {
             self::SupplierCategory => 'supplier categories',
             self::CustomerPricelist => 'customer prices',
+            self::Customer => 'customers',
         };
     }
 }

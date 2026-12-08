@@ -137,6 +137,10 @@ Rules that the implementation enforces:
   applies at once (the ERP documents no approval step). Audited as
   `customer-pricelist.created` / `.updated` / `.deleted`, plus
   `customer-pricelist.write-unconfirmed`; imports as `master-data.imported`.
+- Customers (2026-12-09, `[ESB-074]`): reading needs `esb.invoke`; creating, editing,
+  deleting and restoring need `customers.manage` **and** `esb.invoke`. No role holds it
+  yet. Audited as `customer.created` / `.updated` / `.deleted` / `.restored`, plus
+  `customer.write-unconfirmed`.
 - Master data imports and attachments (2026-10-19, `[ESB-032]`): importing a sheet needs
   `esb.invoke` **and** the module's own manage permission (units, product categories,
   sub-categories, products, pricelists, suppliers, COA — checked per kind); audited as

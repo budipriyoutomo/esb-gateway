@@ -330,3 +330,106 @@ export type TempPricelist = TempPricelistSummary & {
     rejectedBy: string | null;
     rejectedAt: string | null;
 };
+
+/** Mirrors App\Domain\Canonical\CustomerSummary ([ESB-074]). */
+export type CustomerSummary = {
+    provider: string;
+    id: number | null;
+    code: string | null;
+    name: string;
+    categoryName: string | null;
+    address: string | null;
+    picName: string | null;
+    picPhone: string | null;
+    paymentDueDays: number | null;
+    active: boolean | null;
+};
+
+/** Mirrors App\Domain\Canonical\CustomerContact. */
+export type CustomerContact = {
+    id: number | null;
+    greetingId: number | null;
+    name: string;
+    cellPhone: string | null;
+    email: string | null;
+    isDefault: boolean;
+    sendSoEmail: boolean;
+    active: boolean;
+};
+
+/** Mirrors App\Domain\Canonical\CustomerBranch. */
+export type CustomerBranch = {
+    id: number | null;
+    name: string;
+    active: boolean;
+};
+
+/** Mirrors App\Domain\Canonical\CustomerBankAccount. */
+export type CustomerBankAccount = {
+    id: number | null;
+    bankName: string | null;
+    accountName: string | null;
+    accountNumber: string | null;
+    active: boolean;
+};
+
+/** Mirrors App\Domain\Canonical\CustomerTaxAddress. */
+export type CustomerTaxAddress = {
+    referMain: boolean;
+    address: string | null;
+    block: string | null;
+    number: string | null;
+    rt: string | null;
+    rw: string | null;
+    subDistrict: string | null;
+    district: string | null;
+    city: string | null;
+    state: string | null;
+    country: string | null;
+    zipCode: string | null;
+    phone: string | null;
+};
+
+/** The address fields a customer and its form share. */
+export type CustomerAddressField =
+    | 'address'
+    | 'block'
+    | 'number'
+    | 'rt'
+    | 'rw'
+    | 'subDistrict'
+    | 'district'
+    | 'city'
+    | 'state'
+    | 'country'
+    | 'zipCode';
+
+/** Mirrors App\Domain\Canonical\Customer. paymentId: 1 cash, 2 credit. */
+export type Customer = Audit &
+    Record<CustomerAddressField, string | null> & {
+        provider: string;
+        id: number;
+        name: string;
+        code: string | null;
+        categoryId: number | null;
+        paymentId: number;
+        paymentDueDays: number | null;
+        salesRepId: number | null;
+        receivableCoaNo: string | null;
+        vatSubject: boolean;
+        lockVat: boolean;
+        npwp: string | null;
+        taxName: string | null;
+        phone1: string | null;
+        phone2: string | null;
+        fax: string | null;
+        notes: string | null;
+        taxAddress: CustomerTaxAddress;
+        pics: CustomerContact[];
+        branches: CustomerBranch[];
+        banks: CustomerBankAccount[];
+        active: boolean | null;
+    };
+
+/** A greeting a contact may have (config esb.customer_greetings). */
+export type GreetingOption = { value: number; label: string };

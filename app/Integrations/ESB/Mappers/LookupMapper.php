@@ -83,6 +83,7 @@ class LookupMapper
                 ),
                 LookupKind::CustomerBranches => $this->inactive($row) ? null : $this->option($this->id($row['customerBranchID'] ?? null), $row['branchName'] ?? null),
                 LookupKind::SalesRepresentatives => $this->inactive($row) ? null : $this->option($this->id($row['salesRepID'] ?? null), $row['salesRepName'] ?? null, $row['salesRepCode'] ?? null),
+                LookupKind::CustomerCategories => $this->inactive($row) ? null : $this->option($this->id($row['customerCategoryID'] ?? null), $row['customerCategoryName'] ?? null),
                 LookupKind::TransferProducts => $this->option(
                     $this->id($row['productDetailID'] ?? null),
                     $row['productName'] ?? null,

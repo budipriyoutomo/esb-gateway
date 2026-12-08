@@ -19,6 +19,9 @@ use App\Http\Controllers\CoaAccounts\CoaAccountWriteController;
 use App\Http\Controllers\CustomerPricelists\CustomerPricelistController;
 use App\Http\Controllers\CustomerPricelists\CustomerPricelistFormController;
 use App\Http\Controllers\CustomerPricelists\CustomerPricelistWriteController;
+use App\Http\Controllers\Customers\CustomerController;
+use App\Http\Controllers\Customers\CustomerFormController;
+use App\Http\Controllers\Customers\CustomerWriteController;
 use App\Http\Controllers\Dashboard\DashboardController;
 use App\Http\Controllers\Disbursements\DisbursementAttachmentController;
 use App\Http\Controllers\Disbursements\DisbursementController;
@@ -873,6 +876,39 @@ Route::middleware('auth')->group(function () {
             ->where('customerPricelistId', '[1-9][0-9]{0,9}')
             ->middleware(['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManageCustomerPricelists->value])
             ->name('customer-pricelists.destroy');
+
+        // Customers ([ESB-074]). The list's authorization (esb.invoke) is on
+        // its form request; create / edit / delete / restore also need
+        // customers.manage. The id is held to a positive number:
+        // /customer/{list,export,upload,pull,push,...} are vendor paths.
+        Route::get('customers', [CustomerController::class, 'index'])
+            ->name('customers.index');
+        Route::get('customers/create', [CustomerFormController::class, 'create'])
+            ->middleware(['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManageCustomers->value])
+            ->name('customers.create');
+        Route::post('customers', [CustomerFormController::class, 'store'])
+            ->middleware(['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManageCustomers->value])
+            ->name('customers.store');
+        Route::get('customers/{customerId}', [CustomerController::class, 'show'])
+            ->where('customerId', '[1-9][0-9]{0,9}')
+            ->middleware('can:'.Permission::InvokeEsbOperations->value)
+            ->name('customers.show');
+        Route::get('customers/{customerId}/edit', [CustomerFormController::class, 'edit'])
+            ->where('customerId', '[1-9][0-9]{0,9}')
+            ->middleware(['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManageCustomers->value])
+            ->name('customers.edit');
+        Route::put('customers/{customerId}', [CustomerFormController::class, 'update'])
+            ->where('customerId', '[1-9][0-9]{0,9}')
+            ->middleware(['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManageCustomers->value])
+            ->name('customers.update');
+        Route::delete('customers/{customerId}', [CustomerWriteController::class, 'destroy'])
+            ->where('customerId', '[1-9][0-9]{0,9}')
+            ->middleware(['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManageCustomers->value])
+            ->name('customers.destroy');
+        Route::patch('customers/{customerId}/restore', [CustomerWriteController::class, 'restore'])
+            ->where('customerId', '[1-9][0-9]{0,9}')
+            ->middleware(['can:'.Permission::InvokeEsbOperations->value, 'can:'.Permission::ManageCustomers->value])
+            ->name('customers.restore');
 
         // Read-only ESB Core document templates ([ESB-016]). Authorization
         // for the list is on its form request (esb.invoke). The id is

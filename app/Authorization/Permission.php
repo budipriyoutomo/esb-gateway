@@ -167,6 +167,13 @@ enum Permission: string
     case ManageCustomerPricelists = 'customer-pricelists.manage';
 
     /**
+     * Permission to create, change, delete and restore customers in the ERP
+     * ([ESB-074]). A customer's payment terms and tax settings flow into
+     * every sale to it. No role holds it yet (docs/06).
+     */
+    case ManageCustomers = 'customers.manage';
+
+    /**
      * Permission to delete and restore products in the ERP. No role holds it
      * yet (docs/06).
      */

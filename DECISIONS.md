@@ -2112,3 +2112,14 @@ edited / nothing is changed on the target" rule for master data only
   is the new one; otherwise the send is `unconfirmed`. Whether the ERP allows two
   rows for one customer, product and currency on different dates is to be checked on
   staging.
+- **Customer** (2026-12-09) key: the customer code without case, or the name (case and
+  spacing ignored) when there is no code. The source's detail is read per customer. The
+  target's category is matched by name, its sales representative by code, and the
+  receivable account must be an active account there with the same number. A contact's
+  `greetingID` is copied as it is (the ERP lists none; assumed the same in every
+  company). The ERP's `PUT` replaces contacts, branches and bank accounts, and the sync
+  never deletes in the target, so an update sends the source's rows -- each with the id
+  of the target row it matches (contacts and branches by name, bank accounts by account
+  number) -- followed by every row only the target has, unchanged except that it stops
+  being the default contact when the source names one. The comparison compares exactly
+  what the update would leave.

@@ -52,6 +52,7 @@ import {
     Users,
     UtensilsCrossed,
     Wallet,
+    Contact,
 } from 'lucide-react';
 import { toUrl } from '@/lib/utils';
 import { dashboard } from '@/routes';
@@ -87,6 +88,7 @@ import { index as menuCategoriesIndex } from '@/routes/menu-categories';
 import { index as menusIndex } from '@/routes/menus';
 import { index as pricelistsIndex } from '@/routes/pricelists';
 import { index as customerPricelistsIndex } from '@/routes/customer-pricelists';
+import { index as customersIndex } from '@/routes/customers';
 import { show as tempPricelistShow } from '@/routes/pricelists/temp';
 import { index as promotionsIndex } from '@/routes/promotions';
 import { index as visitPurposesIndex } from '@/routes/visit-purposes';
@@ -233,6 +235,12 @@ export const mainNavigation: GatedNavEntry[] = [
                 title: 'Pricelist',
                 href: pricelistsIndex(),
                 icon: BadgeDollarSign,
+                permission: 'esb.invoke',
+            },
+            {
+                title: 'Customers',
+                href: customersIndex(),
+                icon: Contact,
                 permission: 'esb.invoke',
             },
             {

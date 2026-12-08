@@ -249,7 +249,7 @@ function SideBySide({ record }: { record: Props['record'] }) {
                                 key={field}
                                 className={
                                     changed.has(field)
-                                        ? 'bg-amber-50 dark:bg-amber-950/30'
+                                        ? 'bg-warning/10'
                                         : undefined
                                 }
                             >

@@ -138,7 +138,9 @@ describe('Master sync record', () => {
         unmount();
 
         renderShow({ canRun: false });
-        expect(screen.queryByRole('button', { name: 'Update in db2' })).toBeNull();
+        expect(
+            screen.queryByRole('button', { name: 'Update in db2' }),
+        ).toBeNull();
     });
 
     it('lets an unconfirmed send be settled by comparing again', async () => {

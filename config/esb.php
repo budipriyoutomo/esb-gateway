@@ -227,4 +227,19 @@ return [
         'costing' => env('ESB_SIMPLE_MANUFACTURING_COSTING', 'standard'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Customer contact greetings ([ESB-074])
+    |--------------------------------------------------------------------------
+    |
+    | Every customer contact (PIC) needs a greetingID, and the ERP documents no
+    | list of greetings (docs/esb/open-questions.md 2.8). The owner keeps the
+    | list here: "id:label" pairs separated by commas, e.g. "1:Bapak,2:Ibu".
+    | Only these ids are offered and accepted by the customer form. The
+    | master sync copies a contact's greetingID as it is (ADR-036).
+    |
+    */
+
+    'customer_greetings' => env('ESB_CUSTOMER_GREETINGS', ''),
+
 ];

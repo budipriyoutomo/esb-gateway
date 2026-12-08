@@ -490,6 +490,25 @@ class LookupTest extends TestCase
             ]);
     }
 
+    #[Test]
+    public function customer_categories_are_read_whole_and_only_active_ones_offered(): void
+    {
+        Http::fake(['*' => Http::response(CoreLookup::listResponse([
+            ['customerCategoryID' => 2, 'customerCategoryName' => 'Corporate', 'flagActive' => 1],
+            ['customerCategoryID' => 3, 'customerCategoryName' => 'Retail (old)', 'flagActive' => 0],
+        ], '/customer/category'))]);
+
+        $this->lookup('customer-categories', ['search' => 'corp'])
+            ->assertOk()
+            ->assertExactJson([
+                'options' => [['value' => '2', 'label' => 'Corporate', 'code' => null, 'meta' => []]],
+                'hasMore' => false,
+            ]);
+
+        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/customer/category?')
+            && (self::sentQuery($request)['flagActive'] ?? null) === '1');
+    }
+
     // ------------------------------------------------------------- validation
 
     #[Test]

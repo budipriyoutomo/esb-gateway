@@ -32,6 +32,7 @@ export type Permission =
     | 'pricelists.approve'
     | 'pricelists.manage'
     | 'customer-pricelists.manage'
+    | 'customers.manage'
     | 'products.manage'
     | 'goods-transfer-requests.approve'
     | 'goods-transfer-requests.manage'

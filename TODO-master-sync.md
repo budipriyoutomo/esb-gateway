@@ -155,9 +155,13 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
 - [ ] **Pricelist** — kunci (asumsi, cek di staging): supplier + produk + satuan +
       currency. Create = temp pricelist → **authorize otomatis**; authorize gagal →
       dilaporkan, create tidak dibatalkan. Update menunggu keputusan M0.
-- [ ] **Customer** — kunci: kode. Butuh client baru (`POST /customer`,
-      `PUT /customer/{id}`, detail `GET /customer/{id}`); referensi: kategori customer,
-      cabang customer, sales rep, COA, currency.
+- [x] **Customer** ✅ 2026-12-09 — kunci: kode (tanpa beda huruf besar/kecil), atau nama
+      bila tanpa kode. Client baru `CustomerClient` ([ESB-074], juga modul Master data
+      Customer). Detail sumber dibaca per customer. Referensi db2: kategori lewat nama,
+      sales rep lewat kode, COA piutang harus aktif dengan nomor sama; `greetingID` kontak
+      disalin apa adanya. Update: baris sumber dengan id baris db2 yang cocok (kontak &
+      cabang lewat nama, rekening lewat nomor) + baris yang hanya ada di db2 dipertahankan
+      (tidak pernah menghapus). Test: `CustomerMasterSyncTest` (7).
 - [x] **Customer Pricelist** ✅ 2026-12-09 — kunci: nama customer + kode produk +
       satuan + currency + tanggal harga (yang dibawa list kedua sisi; sumber hanya dibaca
       dari list). Tanggal harga ikut kunci: harga tanggal lain = baris baru (Create).

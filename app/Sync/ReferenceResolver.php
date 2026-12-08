@@ -50,7 +50,8 @@ use Illuminate\Database\Eloquent\Builder;
  *
  * Since the customer price master sync (ADR-036): a customer by its name and a
  * currency by its name or sign, both read per run and not remembered, as the
- * price names them only that way.
+ * price names them only that way. Since the customer master sync: a customer
+ * category by its name and a sales representative by its code, remembered.
  *
  * Built for one validation run. Every list is read at most once per run.
  * Only reads, from both connections.
@@ -70,6 +71,10 @@ final class ReferenceResolver
     public const PURPOSE = 'purpose';
 
     public const TAX = 'tax';
+
+    public const CUSTOMER_CATEGORY = 'customer-category';
+
+    public const SALES_REPRESENTATIVE = 'sales-representative';
 
     /**
      * Enough for a whole currency or supplier list in one read: the ESB
@@ -279,6 +284,62 @@ final class ReferenceResolver
     public function supplier(int $sourceSupplierId, ?string $label = null): ResolvedReference
     {
         return $this->listed(self::SUPPLIER, LookupKind::Suppliers, $sourceSupplierId, $label, ['Supplier', 'supplier', 'suppliers', 'code']);
+    }
+
+    /**
+     * The target customer category with the same name as the source's.
+     * Categories have no code (B1 falls back to the name).
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function customerCategory(int $sourceCategoryId): ResolvedReference
+    {
+        $key = (string) $sourceCategoryId;
+
+        if (($remembered = $this->remembered(self::CUSTOMER_CATEGORY, $key)) !== null) {
+            return $remembered;
+        }
+
+        $sourceCategory = $this->find(
+            $this->optionsOf('source', LookupKind::CustomerCategories),
+            static fn (LookupOption $option): bool => $option->value === $key,
+        );
+
+        if ($sourceCategory === null) {
+            throw new UnresolvedReference(sprintf(
+                'Customer category #%d is not an active customer category at %s, so it cannot be matched in %s.',
+                $sourceCategoryId, $this->sourceName(), $this->targetName(),
+            ));
+        }
+
+        $wanted = self::normalise($sourceCategory->label);
+        $matches = array_values(array_filter(
+            $this->optionsOf('target', LookupKind::CustomerCategories),
+            static fn (LookupOption $option): bool => self::normalise($option->label) === $wanted,
+        ));
+
+        if (count($matches) !== 1) {
+            throw new UnresolvedReference(sprintf(
+                'Customer category "%s": %s has %s with this name.',
+                $sourceCategory->label,
+                $this->targetName(),
+                $matches === [] ? 'no active customer category' : count($matches).' active customer categories',
+            ));
+        }
+
+        return $this->remember(self::CUSTOMER_CATEGORY, $key, new ResolvedReference((int) $matches[0]->value, $sourceCategory->label, $matches[0]->label));
+    }
+
+    /**
+     * The target sales representative with the same code as the source's.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function salesRepresentative(int $sourceSalesRepId): ResolvedReference
+    {
+        return $this->listed(self::SALES_REPRESENTATIVE, LookupKind::SalesRepresentatives, $sourceSalesRepId, null, ['Sales representative', 'sales representative', 'sales representatives', 'code']);
     }
 
     /**

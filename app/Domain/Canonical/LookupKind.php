@@ -35,6 +35,9 @@ enum LookupKind: string
     case CustomerBranches = 'customer-branches';
     case SalesRepresentatives = 'sales-representatives';
 
+    /** For the customer form ([ESB-074]). */
+    case CustomerCategories = 'customer-categories';
+
     /** ESB OMS, for promotions ([ESB-050]): paged by the ESB, searched per page. */
     case MenuCategories = 'menu-categories';
     case MenuCategoryDetails = 'menu-category-details';

@@ -51,6 +51,7 @@ describe('mainNavigation', () => {
             'Endpoint catalog',
             'ESB connections',
             'Transaction sync',
+            'Master sync',
             'Users',
         ]);
     });

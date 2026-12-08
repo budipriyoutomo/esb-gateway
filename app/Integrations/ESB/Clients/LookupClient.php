@@ -120,6 +120,8 @@ class LookupClient implements LookupSource
             // No status filter is documented for /sales-representative/list;
             // the mapper drops inactive rows.
             LookupKind::SalesRepresentatives => $this->whole($kind, '/sales-representative/list', [], $query),
+            // Not paginated: every category, active ones only.
+            LookupKind::CustomerCategories => $this->whole($kind, '/customer/category', ['flagActive' => 1], $query),
             LookupKind::TransferProducts => $this->paged($kind, '/product/browse-transfer', [
                 'branchID' => $query->branchId,
                 'productName' => $this->searchOrNull($query->search),

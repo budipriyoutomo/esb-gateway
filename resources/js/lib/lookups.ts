@@ -23,6 +23,7 @@ export type LookupKind =
     | 'customers'
     | 'customer-branches'
     | 'sales-representatives'
+    | 'customer-categories'
     | 'menu-categories'
     | 'menu-category-details'
     | 'pos-menus';

@@ -85,6 +85,15 @@ sampingnya.
 - `greetingID` (PIC) wajib, tetapi tidak ada endpoint daftar greeting. Dari mana nilainya?
 - `PATCH /supplier/{id}` tanpa `supplierBank[]`: apakah data rekening bank lama dihapus?
 
+**2.9 [B] Customer — create/update** (2026-12-09, `[ESB-074]`).
+- `greetingID` (PIC) wajib dan tidak ada endpoint daftar. *Sementara:* daftar dipegang
+  owner di `ESB_CUSTOMER_GREETINGS`. Apakah ID greeting sama di semua company (master
+  sync menyalinnya apa adanya)?
+- `PUT /customer/{id}`: field opsional yang **tidak dikirim** — dikosongkan atau
+  dipertahankan? Gateway tidak mengirim field kosong.
+- Apakah wajib tepat satu PIC `flagDefault = 1`?
+- `POST /customer`: bentuk `result` — `{customerID: n}` (asumsi) atau angka saja?
+
 ---
 
 ## 3. Inventory
