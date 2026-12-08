@@ -16,9 +16,10 @@ use JsonSerializable;
  * - `printData` and `imageAttachments`: the ESB's print layout and absolute
  *   URLs on its storage. The browser does not talk to the ESB's hosts
  *   (ADR-006); attachments wait for a gateway-side proxy.
- * - `unverifiedDetails`, `supplierDueDate`, `isJournalExist`,
- *   `isStockCardExist`, and the `link*` fields: undocumented meaning, and no
- *   screen needs them yet.
+ * - `supplierDueDate`, `isJournalExist`, `isStockCardExist`, and the
+ *   `link*` fields: undocumented meaning, and no screen needs them yet.
+ * - `unverifiedDetails`: only whether there are any (`hasUnverifiedDetails`),
+ *   which the transaction sync cannot carry yet.
  */
 readonly class PurchaseInvoice implements JsonSerializable
 {
@@ -60,6 +61,7 @@ readonly class PurchaseInvoice implements JsonSerializable
         public ?string $authorizedAt = null,
         public array $lines = [],
         public array $costs = [],
+        public bool $hasUnverifiedDetails = false,
     ) {}
 
     /**

@@ -11,6 +11,12 @@ use JsonSerializable;
  * project, an item journal's request template. `hasAssets` marks a document
  * that moves assets -- the gateway does not edit those, so an update cannot
  * drop them.
+ *
+ * For a goods delivery or receipt, which the ERP creates from a reference
+ * (POST .../{refNum}): `referenceNumber` is that reference on the side the
+ * document is created on, and `hasMultiAddress` / `hasExpiries` mark a
+ * delivery to several addresses and lines split into expiry batches, which
+ * the transaction sync does not carry yet.
  */
 readonly class InventoryCarryOver implements JsonSerializable
 {
@@ -23,6 +29,9 @@ readonly class InventoryCarryOver implements JsonSerializable
         public ?int $projectId = null,
         public ?int $requestTemplateId = null,
         public bool $hasAssets = false,
+        public ?string $referenceNumber = null,
+        public bool $hasMultiAddress = false,
+        public bool $hasExpiries = false,
     ) {}
 
     /**

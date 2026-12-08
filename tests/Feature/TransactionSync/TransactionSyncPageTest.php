@@ -405,7 +405,7 @@ class TransactionSyncPageTest extends TestCase
         $admin = $this->admin();
 
         $cases = [
-            'document_type' => ['document_type' => 'purchase-order'],
+            'document_type' => ['document_type' => 'sales-invoice'],
             'date_from' => ['date_from' => null],
             'date_to' => ['date_to' => '2026-02-01'],
             'source_connection' => ['source_connection' => 'DB 1'],
@@ -510,7 +510,7 @@ class TransactionSyncPageTest extends TestCase
         $admin = $this->admin();
 
         foreach ([
-            'document_type' => ['document_type' => 'purchase-order'],
+            'document_type' => ['document_type' => 'sales-invoice'],
             'source_connection' => ['source_connection' => 'DB 1'],
             'target_connection' => ['target_connection' => 'default'],
             'refresh_mapping' => ['refresh_mapping' => 'maybe'],

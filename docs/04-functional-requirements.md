@@ -175,17 +175,23 @@ Per type:
 
 | Type | Pull narrowed by branch | Notes |
 |---|---|---|
-| Purchase request | yes | Lines are matched through the target's request template. A request without a template is blocked. |
+| Purchase request | yes | Each line is matched through its request template on the target: the line's own template, or else the header's. A request may have no header template, and its lines may come from several templates. A line without any template is blocked. |
 | Memorial journal | no (the branch is on each line) | Currency by sign. Whether the lines balance is the ERP's to judge. |
 | Disbursement | yes | Supplier by code. Bank details are copied as text. Attachments and payments are not synced. |
 | Goods transfer request | yes | Origin location by name on the matched branch. A request raised from purchase requests needs those sent first, and then points at their target numbers. Asset requests are not synced. |
 | Item journal | yes | Location by name, each line's purpose by name. The product code is read from the source product first. Negative quantities and the cost are copied; the request template is not. |
 | Simple transfer | yes (by the origin branch's name) | Origin and destination locations by name on their matched branches. The product code is read from the source's transfer products. Asset transfers are not synced. |
+| Goods delivery | yes (origin branch) | Created on the target from the transfer request this sync sent there, so the transfer request is sent first. Only deliveries of transfer requests. Origin location by name. |
+| Goods receipt | yes (receiving branch) | Created on the target from the goods delivery or purchase order this sync sent there, so that document is sent first. Receiving location by name; each line also names the target product. |
+| Purchase order | yes | Supplier by code, currency by sign. Prices, discounts, VAT and the tax base are copied. An order raised from purchase requests needs those sent first, and then points at their target numbers. A supplier branch blocks it; the supplier's contact person is not carried. |
+| Purchase invoice | yes (list only; the create takes none) | Supplier by code, currency by sign, cost accounts must be active on the target. Each line is invoiced from a goods receipt (or straight from a purchase order) this sync sent there, so that document is sent first. Prices, tax figures and totals are copied; an extra tax is matched by name and rate. A cost center, a project or unverified payable lines block it. |
+| Simple purchase | yes (one branch per list read) | Branch by code, location by name at that branch, supplier by code, currency by sign, tax by name and rate. A cash purchase's account and cost accounts must be active on the target. Created as a draft, then authorized like the source. A cost center, a project or expiry dates block it; payments against it are not carried. |
 
 Not supported yet. A document that uses any of these is blocked: cost centers and
-projects (there is no adapter, ADR-019), and asset transfers.
+projects (there is no adapter, ADR-019), asset transfers, deliveries and receipts;
+expiry batches and deliveries to several addresses.
 
-Not built yet: goods deliveries, goods receipts, purchase orders, purchase invoices, simple purchases; resending a change made after a
+Not built yet: purchase invoices, simple purchases; resending a change made after a
 send; scheduled runs; failure notifications; payload retention (TODO Phases 5–6).
 
 Permissions (Super Admin only until the business decides otherwise):

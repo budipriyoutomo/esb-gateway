@@ -97,6 +97,10 @@ class PurchaseOrderMapper
             lines: $this->linesFrom($result['purchaseDetails'] ?? null),
             goodsReceipts: $this->linkedFrom($result['goodsReceiptHead'] ?? null, 'goodsReceiptNum', 'goodsReceiptDate'),
             purchaseInvoices: $this->linkedFrom($result['purchaseInvoiceHead'] ?? null, 'purchaseInvoiceNum', 'purchaseInvoiceDate', 'invoiceTotal'),
+            costCenterId: $this->nullableId($result['costCenterID'] ?? null),
+            projectId: $this->nullableId($result['projectID'] ?? null),
+            supplierBranchId: $this->nullableId($result['supplierBranchID'] ?? null),
+            importDocument: $this->flag($result['flagImportDoc'] ?? null),
         );
     }
 
@@ -148,6 +152,10 @@ class PurchaseOrderMapper
                 total: $this->nullableFloat($row['total'] ?? null),
                 notes: $this->nullableString($row['notes'] ?? null),
                 fullyReceived: $this->flag($row['fullReceipt'] ?? null),
+                vat: $this->nullableFloat($row['vat'] ?? null),
+                vatValue: $this->nullableFloat($row['vatValue'] ?? null),
+                dppValue: $this->nullableFloat($row['dppValue'] ?? null),
+                productId: $this->nullableId($row['productID'] ?? null),
             );
         }
 

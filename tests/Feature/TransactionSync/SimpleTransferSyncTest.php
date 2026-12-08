@@ -402,7 +402,7 @@ class SimpleTransferSyncTest extends TestCase
             'destinationLocationId' => 3001,
             'notes' => 'Ke dapur [SYNC default: '.self::NUMBER.']',
             'lines' => [
-                ['productDetailId' => 9001, 'qty' => 10, 'requestQty' => null, 'purposeId' => null, 'cost' => null],
+                ['productDetailId' => 9001, 'qty' => 10, 'requestQty' => null, 'purposeId' => null, 'cost' => null, 'notes' => null, 'productId' => null],
             ],
         ], $document->resolved_payload);
     }

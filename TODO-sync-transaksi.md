@@ -258,9 +258,15 @@ ESB** (hanya read ke DB 1 dan DB 2). Usulan §6.3.
       `blocked`.
 - [!] **Cost center dan project**: belum ada adapter dan contoh respons ESB (ADR-019),
       jadi dokumen yang mengisinya `blocked` dengan alasan "not supported yet".
-- [!] **Dokumen tanpa template** `blocked`: `requestProcessId` DB 2 hanya bisa didapat
-      dari template.
-- [ ] Belum dicoba ke staging dengan token kedua sungguhan.
+- [x] **Dokumen tanpa template header** (2026-12-08, temuan staging): PR Central Kitchen
+      tidak punya template header, tapi tiap baris menyebut `requestTemplateID`-nya
+      sendiri. Baris kini dicocokkan lewat template barisnya (atau template header bila
+      baris tidak punya); baris dari beberapa template boleh. Hanya baris tanpa template
+      sama sekali yang `blocked` (`requestProcessId` DB 2 hanya bisa didapat dari
+      template). **Asumsi**: baris PR staging memang membawa `requestTemplateID` (sesuai
+      spec ESB dan fixture); belum dilihat langsung — cek di tarik berikutnya.
+- [~] Dicoba ke staging 2026-12-08: tarik + validasi saja (tanpa kirim), 6 jenis. Hasil di
+      `docs/project-state.md` "Update 2026-12-08 (3)".
 
 ---
 
@@ -377,26 +383,66 @@ referensi + draft builder + test Fase 2–4 untuk jenis itu.
 
 ### 5.2 Dokumen turunan (rantai, Usulan §6.8)
 
-- [ ] Verifikasi bahwa `InventoryDocumentClient::createDocument` untuk Goods Delivery dan
-      Goods Receipt sesuai `POST /inventory/goods-delivery/{refNum}` dan
-      `POST /inventory/goods-receipt/{refNum}`. Jika belum, buat slice S3 sesuai
-      `TODO-modules.md` §0.1.
-- [ ] Validasi: dokumen asal harus `synced`; `{refNum}` = `target_number` dokumen asal.
-      Test: asal belum terkirim → `blocked` "dokumen asal X belum terkirim".
-- [ ] Goods Delivery (asal: Transfer Request).
-- [ ] Goods Receipt (asal: Delivery atau PO).
+- [x] `InventoryDocumentClient::createDocument` untuk Goods Delivery dan Goods Receipt ✅
+      2026-12-08. Sebelumnya belum ada (`LogicException`). Sekarang path
+      `POST /inventory/goods-delivery/{refNum}` / `POST /inventory/goods-receipt/{refNum}`
+      dari `InventoryCarryOver::$referenceNumber`, body sesuai spec ([ESB-035]).
+      `updateDocument` menolak keduanya.
+- [x] Validasi: dokumen asal harus sudah terkirim (`synced` / `approved` /
+      `changed_at_source`), dan `{refNum}` = `target_number` dokumen asal
+      (`ReferenceResolver::sentDocument`). Bila asal belum terkirim → `blocked` "… has
+      not been sent to db2 yet: send it first, then validate again".
+- [x] Goods Delivery (asal: Transfer Request) ✅ 2026-12-08 (`GoodsDeliverySync`,
+      `GoodsDeliverySyncTest`, 10 test). Cabang/lokasi asal, produk lewat kode + satuan,
+      catatan baris ikut. GD selain dari Transfer Request di-block. Aset, multi-address,
+      kedaluwarsa, cost center, project di-block. Authorize bila sumber `Authorized` /
+      `Finished`. Belum diuji di staging.
+- [x] Goods Receipt (asal: Delivery) ✅ 2026-12-08 (`GoodsReceiptSync`,
+      `GoodsReceiptSyncTest`, 8 test). Cabang/lokasi penerima. Baris juga membawa
+      `productID` target. GR dari PO menunggu PO terkirim (sejak 5.3). Respons create tanpa
+      `goodsReceiptNum` → `unconfirmed`. Authorize bila sumber `Authorized` / `Received`
+      / `Finished` / `Invoice` / `Closed`. Belum diuji di staging.
+- [ ] Kedaluwarsa (batch `expiredDate`) belum dibawa; dokumen yang memakainya di-block.
+      Perlu jawaban vendor (open-questions 3.1/3.2) atau contoh respons nyata.
+- [ ] Uji staging: GTR → GD → GR berurutan (kirim GTR dulu, validasi ulang GD, dst.).
+      Cek `transType` GR dari GD dan apakah create GR mengembalikan nomor.
 
 ### 5.3 Adapter create baru (endpoint ESB terdokumentasi, adapter belum ada)
 
 Masing-masing mengikuti alur slice S3 `TODO-modules.md` §0.1, dimulai dari entri
-kontrak di `docs/05-api-integration.md` (nomor berikutnya: **`[ESB-070]`**).
+kontrak di `docs/05-api-integration.md` (nomor berikutnya: **`[ESB-074]`**).
 
-- [ ] Purchase Order — `POST /purchase/purchase-order`, `PUT …/{purchaseNum}`. Asal: PR.
-- [ ] Purchase Invoice — `POST /purchase/purchase-invoices`,
-      `PUT …/{purchaseInvoiceNum}`. Asal: GR/PO.
-- [ ] Simple Purchase — `POST /purchase/simple-purchase`, `PUT …/{cashPurchaseNum}`.
-- [ ] Setelah adapter ada: daftarkan ketiganya ke sinkronisasi (registry + resolver +
-      test Fase 2–4).
+- [x] Purchase Order ✅ 2026-12-08: adapter create ([ESB-071],
+      `PurchaseOrderSource::createPurchaseOrder`), tanpa form gateway, dan sinkronisasi
+      (`PurchaseOrderSync`, `PurchaseOrderSyncTest`, 10 test). Cabang dan supplier lewat
+      kode, currency lewat sign, produk lewat kode + satuan. Harga, diskon, PPN, dan DPP
+      disalin. PR asal harus sudah terkirim; nomor PR target ikut di
+      `purchaseRequestNums`. Cost center, project, dan cabang supplier di-block; PIC
+      supplier tidak dibawa. Authorize bila sumber `Authorized`/`Finished`/`Closed`
+      (TBD). GR dari PO kini menunggu PO terkirim, lalu menunjuk nomor PO target.
+      Update PO (`PUT …/{purchaseNum}`) belum dibuat. Belum diuji di staging.
+- [x] Purchase Invoice ✅ 2026-12-08: adapter create ([ESB-072],
+      `PurchaseInvoiceSource::createPurchaseInvoice`), tanpa form gateway, dan
+      sinkronisasi (`PurchaseInvoiceSync`, `PurchaseInvoiceSyncTest`, 11 test). Create
+      tanpa cabang (ERP mengikuti referensi). Supplier lewat kode, currency lewat sign,
+      produk lewat kode + satuan, akun biaya harus aktif di DB 2. Tiap baris menunjuk GR
+      (atau PO bila `refNum` = nomor PO baris) yang harus sudah terkirim; nomor target-nya
+      dikirim. Harga, diskon, angka pajak, dan total disalin nama ke nama (open-questions
+      3.2b). Pajak tambahan (`taxID`) dicocokkan lewat nama + tarif (sejak Simple
+      Purchase). Cost center, project, dan `unverifiedDetails` di-block. Authorize bila
+      `Authorized`/`Paid`/`Closed` (TBD). Update PI belum dibuat. Belum diuji di staging.
+- [x] Simple Purchase ✅ 2026-12-08: adapter create ([ESB-073],
+      `SimplePurchaseSource::createSimplePurchase`), tanpa form gateway, dan sinkronisasi
+      (`SimplePurchaseSync`, `SimplePurchaseSyncTest`, 13 test). Cabang lewat kode,
+      lokasi lewat nama di cabang DB 2, supplier lewat kode, currency lewat sign, produk
+      lewat kode + satuan, pajak lewat nama + tarif (`ReferenceResolver::tax`, baru).
+      Tunai: akun kas harus aktif di DB 2; kredit: tanpa akun. Akun biaya harus aktif.
+      Selalu dikirim `flagDraft` 1, lalu authorize bila sumber
+      `Authorized`/`Paid`/`Closed` (TBD). `mode` 1 bila ada baris, 2 bila hanya biaya.
+      Cost center, project, dan kedaluwarsa di-block; PIC supplier dan pembayaran tidak
+      dibawa. Update belum dibuat. Belum diuji di staging.
+- [x] Ketiganya terdaftar di sinkronisasi (registry + resolver + test). Fase 5.3
+      selesai.
 
 ---
 

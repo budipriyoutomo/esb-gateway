@@ -3,10 +3,15 @@
 namespace App\Sync;
 
 use App\Sync\Types\DisbursementSync;
+use App\Sync\Types\GoodsDeliverySync;
+use App\Sync\Types\GoodsReceiptSync;
 use App\Sync\Types\GoodsTransferRequestSync;
 use App\Sync\Types\ItemJournalSync;
 use App\Sync\Types\MemorialJournalSync;
+use App\Sync\Types\PurchaseInvoiceSync;
+use App\Sync\Types\PurchaseOrderSync;
 use App\Sync\Types\PurchaseRequestSync;
+use App\Sync\Types\SimplePurchaseSync;
 use App\Sync\Types\SimpleTransferSync;
 use Illuminate\Contracts\Container\Container;
 
@@ -26,6 +31,11 @@ final class SyncDocumentTypes
             SyncDocumentType::GoodsTransferRequest => GoodsTransferRequestSync::class,
             SyncDocumentType::ItemJournal => ItemJournalSync::class,
             SyncDocumentType::SimpleTransfer => SimpleTransferSync::class,
+            SyncDocumentType::GoodsDelivery => GoodsDeliverySync::class,
+            SyncDocumentType::GoodsReceipt => GoodsReceiptSync::class,
+            SyncDocumentType::PurchaseOrder => PurchaseOrderSync::class,
+            SyncDocumentType::PurchaseInvoice => PurchaseInvoiceSync::class,
+            SyncDocumentType::SimplePurchase => SimplePurchaseSync::class,
         });
     }
 

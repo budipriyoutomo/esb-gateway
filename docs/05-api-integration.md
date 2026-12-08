@@ -2304,12 +2304,25 @@ Decisions and open points:
   A simple transfer's branch only narrows the pickers and is not sent.
 - **Not built:** cost center / project pickers (no lookup; the ERP says when its cost
   center setting requires one), item journal request templates, asset transfers.
-- **Goods deliveries and goods receipts (`[!]`)** are created from a reference document
+- **Goods deliveries and goods receipts** are created from a reference document
   (`GET /goods-delivery/create/{refNum}` -> `POST /goods-delivery/{refNum}`;
   `GET /goods-receipt/initialize?refNum&transType` -> `POST /goods-receipt/{refNum}`)
-  with expiration batches, assets and (deliveries) multi-address rows. Which documents
-  are valid references for a delivery, and how expirations must be filled, is not
-  documented -- asked of the ESB team; not built.
+  with expiration batches, assets and (deliveries) multi-address rows. The gateway's own
+  screens still do not create them. Since 2026-12-08 the transaction sync does (ADR-035,
+  Phase 5.2), through `createDocument()` with `InventoryCarryOver::$referenceNumber`
+  (the path's `{refNum}`):
+  - delivery body: `{goodsDeliveryDate, locationID, additionalInfo,
+    goodsDeliveryDetails: [{productDetailID, qty, notes?}]}`;
+  - receipt body: `{goodsReceiptDate, locationID, additionalInfo, flagImportDoc: 0,
+    goodsReceiptDetail: [{productDetailID, productID, qty, notes?}]}`.
+
+  The delivery create documents `goodsDeliveryNum`. The receipt create answers with the
+  saved receipt, whose `goodsReceiptNum` is documented as "left empty on create", so a
+  receipt create may end `unconfirmed`. Check this on staging with one document.
+  Expiry batches, assets and multi-address rows are not sent: a document that has any of
+  them is blocked by the sync. `updateDocument()` refuses both kinds. Which documents
+  are valid references, and how expirations must be filled, is still not documented
+  (open questions 3.1/3.2).
 
 ### [ESB-036] Inventory Documents, S4 (attachments, simple transfer import)
 
@@ -3956,6 +3969,148 @@ Decisions and open points:
   create does when a row for the same customer, product, currency and dates exists.
 - The Customer Category Pricelist group (`/customer-category-pricelist`) is a separate
   module and is not built.
+
+### [ESB-071] Purchase Order, create (transaction sync only)
+
+```
+Purpose:         Create a purchase order on another connection: the transaction sync
+                 (ADR-035, TODO-sync-transaksi.md Phase 5.3). There is no gateway form.
+Family:          Core
+Method / Path:   POST {{base_url}}/purchase/purchase-order
+Request Body:    {purchaseDate, requiredDate, branchID, supplierID, currencyID, rate,
+                  flagImportDoc: 0|1, additionalInfo, purchaseDetails: [{productDetailID,
+                  qty, price, discount, discountPercent, vat: 0|1, vatValue?, dppValue?,
+                  notes?}], footNote?, dueDay?, purchaseRequestNums?: [..]}
+Response:        {purchaseNum}. A value that does not look like a document number is
+                 treated as absent, and the send is then unconfirmed.
+Errors:          as every write (ADR-021); the sync records the ESB message on the copy
+Retry Policy:    exactly one attempt (non-idempotent write)
+Idempotency:     none documented; the sync's "[SYNC <source>: <number>]" marker in
+                 additionalInfo is how a copy is found again
+Laravel:         PurchaseOrderSource::createPurchaseOrder(PurchaseOrderDraft);
+                 PurchaseOrderClient; App\Domain\Canonical\PurchaseOrderDraft /
+                 PurchaseOrderDraftLine; App\Sync\Types\PurchaseOrderSync
+Tests:           tests/Feature/TransactionSync/PurchaseOrderSyncTest.php,
+                 PurchaseOrderMapperTest (ids and tax figures)
+```
+
+Decisions and open points:
+
+- **Read back what a create needs.** The detail mapper keeps `costCenterID`, `projectID`,
+  `supplierBranchID`, `flagImportDoc`, and each line's `vat`, `vatValue`, `dppValue`
+  and `productID` (`PurchaseOrder`, `PurchaseOrderLine`).
+- **VAT.** The create documents `vat` as a flag (1 = VAT applies), but the detail
+  documents it only as a "VAT flag" number. The sync therefore sends 1 when either
+  `vat` or `vatValue` is above zero. `vatValue` and `dppValue` are copied. TBD:
+  whether the ERP recomputes them.
+- **Not sent:** `picSupplierID` (the supplier's contact person; no matching),
+  `linkPurchaseNumEsbGoods`, cost center, project and supplier branch. The last three
+  block the sync until there is an adapter to match them.
+- **Statuses.** Only 1 New, 2 Rejected and 3 Authorized are documented
+  (`GET /common/status`). The sync treats `Authorized`, `Finished` and `Closed` as
+  authorized (TBD).
+- **Not built:** update (`PUT …/{purchaseNum}`), drafts, close/unclose, print, email,
+  imports, asset images, and a gateway form.
+
+### [ESB-072] Purchase Invoice, create (transaction sync only)
+
+```
+Purpose:         Create a purchase invoice on another connection: the transaction sync
+                 (ADR-035, TODO-sync-transaksi.md Phase 5.3). There is no gateway form.
+Family:          Core
+Method / Path:   POST {{base_url}}/purchase/purchase-invoices
+Request Body:    {purchaseInvoiceDate, purchaseInvoiceDueDate, supplierID, currencyID,
+                  rate, additionalInfo, details: [{refNum, productDetailID, qty, qtyGoods,
+                  price, discount, discountPercent, flagLuxuryItem: 0|1, taxRate?,
+                  vatValue?, vatTotal?, poPrice?, poDiscount?}], costs?: [{coaNo,
+                  amount}], supplierInvoiceNum?, vatInvoiceNum?, dueDay?, referenceTotal?,
+                  costTotal?, invoiceTotal?}
+Response:        {purchaseInvoiceNum}. A value that does not look like a document number
+                 is treated as absent, and the send is then unconfirmed.
+Errors:          as every write (ADR-021); the sync records the ESB message on the copy
+Retry Policy:    exactly one attempt (non-idempotent write)
+Idempotency:     none documented; the sync's "[SYNC <source>: <number>]" marker in
+                 additionalInfo is how a copy is found again
+Laravel:         PurchaseInvoiceSource::createPurchaseInvoice(PurchaseInvoiceDraft);
+                 PurchaseInvoiceClient; App\Domain\Canonical\PurchaseInvoiceDraft /
+                 PurchaseInvoiceDraftLine / PurchaseInvoiceDraftCost;
+                 App\Sync\Types\PurchaseInvoiceSync
+Tests:           tests/Feature/TransactionSync/PurchaseInvoiceSyncTest.php,
+                 PurchaseInvoiceMapperTest (create fields)
+```
+
+Decisions and open points:
+
+- **No branch.** The create has no `branchID`; the ERP takes it from the referenced
+  documents. The pull still filters by branch (`branchIDs` on the list).
+- **References.** Each line's `refNum` is a goods receipt, or the purchase order itself
+  when it equals the line's `purchaseNumber` (inferred, TBD). The referenced document
+  must have been sent by the sync; its target number is sent.
+- **Read back what a create needs.** The detail mapper now keeps, per line, `qtyGoods`,
+  `taxID`, `taxRate`, `vat`, `vatValue`, `vatTotal`, `dppValue`, `flagLuxuryItem`,
+  `poPrice`, `poDiscount`, `costCenterID`, `projectID`, and whether the invoice has
+  `unverifiedDetails`. The tax figures are not shown on the gateway's screens.
+- **Tax figures are copied name for name.** The create maps `vatTotal` to a column
+  `vatValue` and `vatValue` to a column `vat`; which detail figure belongs where is open
+  question 3.2b. The header totals are copied too (TBD whether the ERP recomputes).
+- **Extra tax.** A line's `taxID` is matched by the tax's name and rate
+  (`ReferenceResolver::tax`, see [ESB-073]) and sent as the target's id.
+- **Not sent:** row `ID`s (new rows), cost center and project (block), attachments.
+- **Statuses.** None documented. The sync treats `Authorized`, `Paid` and `Closed` as
+  authorized (TBD).
+- **Not built:** update (`PUT …/{purchaseInvoiceNum}`), attachments, and a gateway form.
+
+### [ESB-073] Simple Purchase, create (transaction sync only)
+
+```
+Purpose:         Create a simple (cash) purchase on another connection: the transaction
+                 sync (ADR-035, TODO-sync-transaksi.md Phase 5.3). There is no gateway
+                 form.
+Family:          Core
+Method / Path:   POST {{base_url}}/purchase/simple-purchase
+Request Body:    {branchID, locationID, supplierID, currencyID, rate, cashPurchaseDate,
+                  paymentID: 1|2, mode: 1|2, flagDraft: 1, additionalInfo,
+                  simplePurchaseDetails?: [{productDetailID, qty, price, discount,
+                  discountPercent, FlagLuxuryItem: 0|1, taxID?, taxRate?, vat?, vatValue?,
+                  dppValue?, pricelistPrice?, notes?}], simplePurchaseCosts?: [{coaNo,
+                  amount, notes?}], coaNo?, cashPurchaseDueDate?, dueDate?,
+                  supplierInvoiceNum?}
+Response:        {cashPurchaseNum}. A value that does not look like a document number is
+                 treated as absent, and the send is then unconfirmed.
+Errors:          as every write (ADR-021); the sync records the ESB message on the copy
+Retry Policy:    exactly one attempt (non-idempotent write)
+Idempotency:     none documented; the sync's "[SYNC <source>: <number>]" marker in
+                 additionalInfo is how a copy is found again
+Laravel:         SimplePurchaseSource::createSimplePurchase(SimplePurchaseDraft);
+                 SimplePurchaseClient; App\Domain\Canonical\SimplePurchaseDraft /
+                 SimplePurchaseDraftLine / SimplePurchaseDraftCost;
+                 App\Sync\Types\SimplePurchaseSync; ReferenceResolver::tax
+Tests:           tests/Feature/TransactionSync/SimplePurchaseSyncTest.php,
+                 SimplePurchaseMapperTest (create fields)
+```
+
+Decisions and open points:
+
+- **Always a draft.** `flagDraft` 0 means "save and authorize" to the vendor. The sync
+  sends 1 and authorizes afterwards only when the source is authorized (B4).
+- **Mode.** 1 (item details) when there are lines, else 2 (cost details). The detail
+  does not return the mode, so this is inferred. Costs are sent in both modes.
+- **Payment.** 1 cash: the header `coaNo` (the account paid from) is required and must
+  be active on the target. 2 credit: no account is sent; the credit term (`dueDate`,
+  days) and `cashPurchaseDueDate` are copied. Any other payment id blocks.
+- **Taxes are matched by name and rate** from `/tax/list` (inactive taxes are dropped by
+  the lookup mapper). Exactly one target tax must match. The pair is remembered in
+  `sync_reference_mappings` (type `tax`).
+- **Read back what a create needs.** The detail mapper now keeps `locationID`,
+  `paymentID`, the header `coaNo`, the integer `dueDate`, `costCenterID`, `projectID`,
+  whether there are expirations, and per line `taxID`, `taxRate`, `vat`, `vatValue`,
+  `dppValue`, `flagLuxuryItem` and `pricelistPrice`. None are shown on screens.
+- **Not sent:** `picSupplierID`, `exportCsvCounter`, row `ID`s, cost center and project
+  and expirations (block), attachments, the purchase payments.
+- **Statuses.** `Authorized` (3) is named by example; `Paid` and `Closed` are assumed to
+  follow it (TBD).
+- **Not built:** update (`PUT …/{cashPurchaseNum}`), validate, uploads, asset images,
+  and a gateway form.
 
 ## Integration Principles
 

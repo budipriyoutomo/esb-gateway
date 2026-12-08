@@ -310,13 +310,44 @@ class InventoryDocumentMapper
             InventoryKind::ItemJournals => new InventoryCarryOver(
                 requestTemplateId: $this->nullableId($result['requestTemplateID'] ?? null),
             ),
-            default => new InventoryCarryOver,
+            // categoryTypeID 3 / 4 are asset categories.
+            InventoryKind::GoodsDeliveries => new InventoryCarryOver(
+                costCenterId: $this->nullableId($result['costCenterID'] ?? null),
+                projectId: $this->nullableId($result['projectID'] ?? null),
+                hasAssets: $this->nonEmptyList($result['goodsDeliveryAssetDetails'] ?? null)
+                    || in_array($this->nullableId($result['categoryTypeID'] ?? null), [3, 4], true),
+                referenceNumber: $this->nullableString($result['referenceNumber'] ?? null),
+                hasMultiAddress: $this->nonEmptyList($result['goodsDeliveryMultiAddress'] ?? null),
+                hasExpiries: $this->anyLineWith($result['goodsDeliveryDetails'] ?? null, 'expiredDate'),
+            ),
+            InventoryKind::GoodsReceipts => new InventoryCarryOver(
+                costCenterId: $this->nullableId($result['costCenterID'] ?? null),
+                projectId: $this->nullableId($result['projectID'] ?? null),
+                hasAssets: $this->nonEmptyList($result['goodsReceiptAssetModel'] ?? null)
+                    || $this->nonEmptyList($result['goodsDeliveryAssetModel'] ?? null),
+                referenceNumber: $this->nullableString($result['refNum'] ?? null),
+                hasExpiries: $this->nonEmptyList($result['expirations'] ?? null),
+            ),
         };
     }
 
     private function nonEmptyList(mixed $value): bool
     {
         return is_array($value) && array_filter($value, fn (mixed $item): bool => $item !== null && $item !== '' && $item !== []) !== [];
+    }
+
+    /**
+     * Whether a line has a non-empty list under this key (expiry batches).
+     */
+    private function anyLineWith(mixed $lines, string $key): bool
+    {
+        foreach (is_array($lines) ? $lines : [] as $line) {
+            if (is_array($line) && $this->nonEmptyList($line[$key] ?? null)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function anyAssetLine(mixed $lines): bool

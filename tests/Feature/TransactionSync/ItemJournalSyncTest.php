@@ -379,7 +379,7 @@ class ItemJournalSyncTest extends TestCase
             'destinationLocationId' => null,
             'notes' => 'Waste [SYNC default: '.self::NUMBER.']',
             'lines' => [
-                ['productDetailId' => 9001, 'qty' => -3, 'requestQty' => null, 'purposeId' => 20, 'cost' => 12000],
+                ['productDetailId' => 9001, 'qty' => -3, 'requestQty' => null, 'purposeId' => 20, 'cost' => 12000, 'notes' => null, 'productId' => null],
             ],
         ], $document->resolved_payload);
     }
@@ -404,7 +404,7 @@ class ItemJournalSyncTest extends TestCase
 
         $this->assertSame(SyncDocumentStatus::Ready, $document->status, implode(' / ', $document->block_reasons ?? []));
         $this->assertSame(
-            [['productDetailId' => 9001, 'qty' => 4, 'requestQty' => null, 'purposeId' => null, 'cost' => null]],
+            [['productDetailId' => 9001, 'qty' => 4, 'requestQty' => null, 'purposeId' => null, 'cost' => null, 'notes' => null, 'productId' => null]],
             $document->resolved_payload['lines'],
         );
     }

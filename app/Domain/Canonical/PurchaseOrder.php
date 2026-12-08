@@ -73,6 +73,10 @@ readonly class PurchaseOrder implements JsonSerializable
         public array $lines = [],
         public array $goodsReceipts = [],
         public array $purchaseInvoices = [],
+        public ?int $costCenterId = null,
+        public ?int $projectId = null,
+        public ?int $supplierBranchId = null,
+        public ?bool $importDocument = null,
     ) {}
 
     /**

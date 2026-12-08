@@ -91,6 +91,13 @@ class SimplePurchaseMapper
             lines: $this->linesFrom($result['simplePurchaseDetails'] ?? null),
             costs: $this->costsFrom($result['simplePurchaseCosts'] ?? null),
             payments: $this->paymentsFrom($result['purchasePayments'] ?? null),
+            locationId: $this->nullableId($result['locationID'] ?? null),
+            paymentId: $this->nullableId($result['paymentID'] ?? null),
+            cashAccountNumber: $this->nullableString($result['coaNo'] ?? null),
+            dueDays: $this->nullableInt($result['dueDate'] ?? null),
+            costCenterId: $this->nullableId($result['costCenterID'] ?? null),
+            projectId: $this->nullableId($result['projectID'] ?? null),
+            hasExpirations: is_array($result['simplePurchaseExpirations'] ?? null) && $result['simplePurchaseExpirations'] !== [],
         );
     }
 
@@ -140,6 +147,13 @@ class SimplePurchaseMapper
                 taxName: $this->nullableString($row['taxName'] ?? null),
                 total: $this->nullableFloat($row['total'] ?? null),
                 notes: $this->nullableString($row['notes'] ?? null),
+                taxId: $this->nullableId($row['taxID'] ?? null),
+                taxRate: $this->nullableFloat($row['taxRate'] ?? null),
+                vat: $this->nullableFloat($row['vat'] ?? null),
+                vatValue: $this->nullableFloat($row['vatValue'] ?? null),
+                dppValue: $this->nullableFloat($row['dppValue'] ?? null),
+                luxuryItem: is_numeric($row['flagLuxuryItem'] ?? null) && (float) $row['flagLuxuryItem'] > 0,
+                pricelistPrice: $this->nullableFloat($row['pricelistPrice'] ?? null),
             );
         }
 

@@ -244,6 +244,60 @@ class PurchaseInvoiceMapperTest extends TestCase
     }
 
     #[Test]
+    public function the_detail_keeps_what_a_create_needs(): void
+    {
+        // The transaction sync (ADR-035) copies these onto another connection.
+        $result = $this->detailResult();
+        $result['details'][0] = [
+            ...$result['details'][0],
+            'qtyGoods' => 180,
+            'taxID' => 4,
+            'taxRate' => 11,
+            'vat' => true,
+            'vatValue' => 109890,
+            'vatTotal' => 109890.5,
+            'dppValue' => 999000,
+            'flagLuxuryItem' => 1,
+            'poPrice' => 5100,
+            'poDiscount' => 900,
+            'projectID' => 6,
+        ];
+        $result['unverifiedDetails'] = [['refNum' => 'GR1', 'total' => 1]];
+
+        $invoice = $this->mapper()->fromDetail($result);
+        $line = $invoice->lines[0];
+
+        $this->assertTrue($invoice->hasUnverifiedDetails);
+        $this->assertSame(180.0, $line->qtyGoods);
+        $this->assertSame(4, $line->taxId);
+        $this->assertSame(11.0, $line->taxRate);
+        $this->assertTrue($line->vat);
+        $this->assertSame(109890.0, $line->vatValue);
+        $this->assertSame(109890.5, $line->vatTotal);
+        $this->assertSame(999000.0, $line->dppValue);
+        $this->assertTrue($line->luxuryItem);
+        $this->assertSame(5100.0, $line->poPrice);
+        $this->assertSame(900.0, $line->poDiscount);
+        $this->assertSame(5, $line->costCenterId);
+        $this->assertSame(6, $line->projectId);
+    }
+
+    #[Test]
+    public function absent_create_fields_map_to_nulls(): void
+    {
+        $invoice = $this->mapper()->fromDetail($this->detailResult());
+        $line = $invoice->lines[0];
+
+        $this->assertFalse($invoice->hasUnverifiedDetails);
+        $this->assertNull($line->qtyGoods);
+        $this->assertNull($line->taxId);
+        $this->assertNull($line->vat);
+        $this->assertNull($line->vatTotal);
+        $this->assertFalse($line->luxuryItem);
+        $this->assertNull($line->projectId);
+    }
+
+    #[Test]
     public function it_maps_the_costs_and_skips_malformed_ones(): void
     {
         $invoice = $this->mapper()->fromDetail($this->detailResult());
@@ -252,6 +306,14 @@ class PurchaseInvoiceMapperTest extends TestCase
         $this->assertSame('6100', $invoice->costs[0]->accountNumber);
         $this->assertSame('Freight', $invoice->costs[0]->accountName);
         $this->assertSame(50000.0, $invoice->costs[0]->amount);
+    }
+
+    #[Test]
+    public function a_cost_without_a_valid_account_number_is_skipped(): void
+    {
+        $invoice = $this->mapper()->fromDetail([...$this->detailResult(), 'costs' => [['coaNo' => '', 'amount' => 1], ['amount' => 2]]]);
+
+        $this->assertSame([], $invoice->costs);
     }
 
     #[Test]

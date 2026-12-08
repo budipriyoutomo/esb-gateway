@@ -110,9 +110,20 @@ final class PurchaseRequestSync implements SyncableDocument
         ksort($header);
 
         $lines = is_array($payload['lines'] ?? null) ? $payload['lines'] : [];
+        $headerTemplateId = $payload['templateId'] ?? null;
 
-        $header['lines'] = array_values(array_map(static function (mixed $line): array {
+        $header['lines'] = array_values(array_map(static function (mixed $line) use ($headerTemplateId): array {
             $fields = is_array($line) ? array_intersect_key($line, array_flip(self::LINE_FIELDS)) : [];
+
+            // The line's template decides how it is matched, but it counts
+            // only where it differs from the header's: copies pulled before
+            // lines carried one keep their hash.
+            $lineTemplateId = is_array($line) ? ($line['requestTemplateId'] ?? null) : null;
+
+            if ($lineTemplateId !== null && $lineTemplateId !== $headerTemplateId) {
+                $fields['requestTemplateId'] = $lineTemplateId;
+            }
+
             ksort($fields);
 
             // 24 and 24.0 are the same quantity.
@@ -137,8 +148,11 @@ final class PurchaseRequestSync implements SyncableDocument
      *   its name comes from the source template. Where the source template no
      *   longer shows the line, the process is not guessed.
      *
-     * A document without a template is blocked: lines can only be matched
-     * through one. Cost centers and projects have no adapter yet, so a
+     * Each line is matched through its own template, or else the header's: a
+     * request with no header template still names one on each line, and the
+     * lines may come from several templates (staging, 2026-12-08). The
+     * target's copy then has no header template either. A line with no
+     * template at all is blocked: lines can only be matched through one. Cost centers and projects have no adapter yet, so a
      * document carrying either is blocked too (TBD). B3 "every status": the
      * source status is not checked.
      *
@@ -202,7 +216,6 @@ final class PurchaseRequestSync implements SyncableDocument
         $sourceBranchId = $this->id($payload, 'branchId');
         $sourceTemplateId = $this->id($payload, 'templateId');
         $branch = null;
-        $template = null;
 
         if ($sourceBranchId === null) {
             $reasons[] = 'The document has no branch.';
@@ -214,32 +227,44 @@ final class PurchaseRequestSync implements SyncableDocument
             }
         }
 
-        if ($sourceTemplateId === null) {
+        $lineTemplateIds = array_map(fn (array $line): ?int => $this->id($line, 'requestTemplateId') ?? $sourceTemplateId, $lines);
+
+        $hasTemplate = array_filter($lineTemplateIds) !== [];
+
+        if (! $hasTemplate) {
             $reasons[] = sprintf('The document has no request template. Lines can only be matched in %s through a template.', $target);
-        } elseif ($branch !== null && $sourceBranchId !== null) {
-            try {
-                $template = $references->requestTemplate($sourceBranchId, $sourceTemplateId, $branch);
-            } catch (UnresolvedReference $unresolved) {
-                $reasons[] = $unresolved->getMessage();
-            }
         }
 
+        // Each source template is matched once, however many lines are on it;
+        // one that does not match is one reason. Null: it did not match.
+        /** @var array<int, ResolvedReference|null> $templates */
+        $templates = [];
+        $template = function (int $sourceTemplateId) use (&$templates, &$reasons, $references, $sourceBranchId, $branch): ?ResolvedReference {
+            if (! array_key_exists($sourceTemplateId, $templates)) {
+                try {
+                    $templates[$sourceTemplateId] = $references->requestTemplate((int) $sourceBranchId, $sourceTemplateId, $branch);
+                } catch (UnresolvedReference $unresolved) {
+                    $reasons[] = $unresolved->getMessage();
+                    $templates[$sourceTemplateId] = null;
+                }
+            }
+
+            return $templates[$sourceTemplateId];
+        };
+
+        $headerTemplate = null;
         $draftLines = [];
 
-        if ($branch !== null && $template !== null && $sourceBranchId !== null && $sourceTemplateId !== null) {
-            [$draftLines, $lineReasons] = $this->resolveLines(
-                $lines,
-                $references->sourceTemplateLines($sourceBranchId, $sourceTemplateId),
-                $references->targetTemplateLines($branch->targetId, $template->targetId),
-                $branch,
-                $template,
-                $source,
-                $target,
-            );
+        if ($branch !== null && $sourceBranchId !== null && $hasTemplate) {
+            $headerTemplate = $sourceTemplateId !== null ? $template($sourceTemplateId) : null;
+
+            [$draftLines, $lineReasons] = $this->resolveLines($lines, $lineTemplateIds, $template, $sourceBranchId, $branch, $references, $source, $target);
             array_push($reasons, ...$lineReasons);
         }
 
-        if ($reasons !== [] || $branch === null || $template === null || $date === null || $requiredDate === null) {
+        $reasons = array_values(array_unique($reasons));
+
+        if ($reasons !== [] || $branch === null || ($sourceTemplateId !== null && $headerTemplate === null) || $date === null || $requiredDate === null) {
             return SyncResolution::blocked($reasons);
         }
 
@@ -248,7 +273,7 @@ final class PurchaseRequestSync implements SyncableDocument
             date: $date,
             requiredDate: $requiredDate,
             lines: $draftLines,
-            templateId: $template->targetId,
+            templateId: $headerTemplate?->targetId,
             notes: $notes,
             costCenterId: null,
             projectId: null,
@@ -262,17 +287,20 @@ final class PurchaseRequestSync implements SyncableDocument
     }
 
     /**
+     * Each line through its own template: the line's, or else the header's.
+     *
      * @param  list<array<string, mixed>>  $lines
-     * @param  list<PurchaseRequestTemplateLine>  $sourceTemplateLines
-     * @param  list<PurchaseRequestTemplateLine>  $targetTemplateLines
+     * @param  list<int|null>  $templateIds  the source template of each line
+     * @param  callable(int): ?ResolvedReference  $template  matches a source template on the target
      * @return array{0: list<PurchaseRequestDraftLine>, 1: list<string>}
      */
     private function resolveLines(
         array $lines,
-        array $sourceTemplateLines,
-        array $targetTemplateLines,
+        array $templateIds,
+        callable $template,
+        int $sourceBranchId,
         ResolvedReference $branch,
-        ResolvedReference $template,
+        ReferenceResolver $references,
         string $source,
         string $target,
     ): array {
@@ -286,10 +314,27 @@ final class PurchaseRequestSync implements SyncableDocument
             $uom = $this->text($line, 'uomName');
             $productDetailId = $this->id($line, 'productDetailId');
             $processId = $this->id($line, 'requestProcessId');
+            $sourceTemplateId = $templateIds[$index] ?? null;
+
+            if ($sourceTemplateId === null) {
+                $reasons[] = sprintf(
+                    '%s: it has no request template, so its request process cannot be matched in %s.',
+                    $this->describe($number, $code, $uom), $target,
+                );
+
+                continue;
+            }
+
+            $lineTemplate = $template($sourceTemplateId);
+
+            if ($lineTemplate === null) {
+                // Its template did not match: that is the reason, once.
+                continue;
+            }
 
             $sourceProcess = null;
 
-            foreach ($sourceTemplateLines as $candidate) {
+            foreach ($references->sourceTemplateLines($sourceBranchId, $sourceTemplateId) as $candidate) {
                 if ($candidate->productDetailId === $productDetailId && $candidate->requestProcessId === $processId) {
                     $sourceProcess = $candidate->requestProcessName;
 
@@ -300,21 +345,21 @@ final class PurchaseRequestSync implements SyncableDocument
             if ($sourceProcess === null || trim($sourceProcess) === '') {
                 $reasons[] = sprintf(
                     '%s: its request process is no longer on template "%s" at %s, so it cannot be matched in %s.',
-                    $this->describe($number, $code, $uom), $template->matchedOn, $source, $target,
+                    $this->describe($number, $code, $uom), $lineTemplate->matchedOn, $source, $target,
                 );
 
                 continue;
             }
 
             $matches = array_values(array_filter(
-                $targetTemplateLines,
+                $references->targetTemplateLines($branch->targetId, $lineTemplate->targetId),
                 fn (PurchaseRequestTemplateLine $candidate): bool => ReferenceResolver::normalise($candidate->productCode) === ReferenceResolver::normalise($code)
                     && ReferenceResolver::normalise($candidate->uomName) === ReferenceResolver::normalise($uom)
                     && ReferenceResolver::normalise($candidate->requestProcessName) === ReferenceResolver::normalise($sourceProcess),
             ));
 
             $described = $this->describe($number, $code, $uom, $sourceProcess);
-            $templateName = $template->targetLabel ?? $template->matchedOn;
+            $templateName = $lineTemplate->targetLabel ?? $lineTemplate->matchedOn;
 
             if ($matches === []) {
                 $reasons[] = sprintf('%s: not on template "%s" for branch %s in %s.', $described, $templateName, $branch->matchedOn, $target);

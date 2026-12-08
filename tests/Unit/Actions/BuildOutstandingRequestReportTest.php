@@ -20,6 +20,7 @@ use App\Domain\Canonical\OutstandingRequestQuery;
 use App\Domain\Canonical\OutstandingStage;
 use App\Domain\Canonical\Pagination;
 use App\Domain\Canonical\PurchaseOrder;
+use App\Domain\Canonical\PurchaseOrderDraft;
 use App\Domain\Canonical\PurchaseOrderLine;
 use App\Domain\Canonical\PurchaseOrderLinkedDocument;
 use App\Domain\Canonical\PurchaseOrderPage;
@@ -239,6 +240,11 @@ class BuildOutstandingRequestReportTest extends TestCase
             }
 
             public function deletePurchaseOrder(string $number): void
+            {
+                throw new LogicException('The report never writes.');
+            }
+
+            public function createPurchaseOrder(PurchaseOrderDraft $draft): ?string
             {
                 throw new LogicException('The report never writes.');
             }

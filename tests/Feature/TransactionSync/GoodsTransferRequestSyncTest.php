@@ -401,7 +401,7 @@ class GoodsTransferRequestSyncTest extends TestCase
             'destinationLocationId' => null,
             'notes' => 'Restock outlet [SYNC default: '.self::NUMBER.']',
             'lines' => [
-                ['productDetailId' => 9001, 'qty' => 20, 'requestQty' => 25, 'purposeId' => null, 'cost' => null],
+                ['productDetailId' => 9001, 'qty' => 20, 'requestQty' => 25, 'purposeId' => null, 'cost' => null, 'notes' => null, 'productId' => null],
             ],
             'purchaseRequestNumbers' => [],
         ], $document->resolved_payload);

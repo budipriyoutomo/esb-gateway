@@ -16,6 +16,7 @@ use App\Sync\SyncDocumentStatus;
 use App\Sync\SyncDocumentType;
 use App\Sync\SyncRunStatus;
 use App\Sync\SyncStep;
+use App\Sync\Types\PurchaseRequestSync;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -185,9 +186,11 @@ class ValidateSyncDocumentsTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private function sourceLine(int $productDetailId, int $processId, string $code, ?string $uom = 'Bottle', float $qty = 24): array
+    private function sourceLine(int $productDetailId, int $processId, string $code, ?string $uom = 'Bottle', float $qty = 24, int|string|null $templateId = null): array
     {
         return [
+            // The vendor sends a line's template id as a string.
+            'requestTemplateID' => $templateId ?? '0',
             'notes' => '',
             'productCode' => $code,
             'productDetailID' => $productDetailId,
@@ -398,9 +401,9 @@ class ValidateSyncDocumentsTest extends TestCase
     }
 
     #[Test]
-    public function a_document_without_a_template_is_blocked(): void
+    public function a_document_without_any_template_is_blocked(): void
     {
-        $document = $this->stored(['requestTemplateID' => 0]);
+        $document = $this->stored(['requestTemplateID' => 0, 'purchaseRequestDetails' => [$this->sourceLine(901, 1, 'Air_mineral')]]);
 
         $this->validate();
 
@@ -408,6 +411,154 @@ class ValidateSyncDocumentsTest extends TestCase
             ['The document has no request template. Lines can only be matched in db2 through a template.'],
             $document->refresh()->block_reasons,
         );
+    }
+
+    // ---------------------------------------- templates on the lines (staging)
+
+    /**
+     * On staging, a request with no header template (Central Kitchen) still
+     * names a template on each line: the form picks lines from a branch's
+     * templates. Each line is matched through its own template.
+     */
+    #[Test]
+    public function a_document_without_a_header_template_is_matched_through_each_lines_template(): void
+    {
+        $document = $this->stored([
+            'requestTemplateID' => 0,
+            'purchaseRequestDetails' => [$this->sourceLine(901, 1, 'Air_mineral', templateId: '7')],
+        ]);
+
+        $this->validate();
+        $document->refresh();
+
+        $this->assertSame(SyncDocumentStatus::Ready, $document->status, implode(' / ', $document->block_reasons ?? []));
+        $this->assertIsArray($document->resolved_payload);
+        $this->assertArrayHasKey('templateId', $document->resolved_payload);
+        $this->assertNull($document->resolved_payload['templateId']);
+        $this->assertSame(
+            [['productDetailId' => 9010, 'requestProcessId' => 11, 'qty' => 24, 'notes' => null]],
+            $document->resolved_payload['lines'] ?? null,
+        );
+    }
+
+    #[Test]
+    public function lines_from_two_templates_are_each_matched_through_their_own(): void
+    {
+        $this->esb[self::SOURCE_HOST]['templates'][3][] = ['requestTemplateID' => 8, 'requestTemplateName' => 'Kitchen'];
+        $this->esb[self::SOURCE_HOST]['lines']['3:8'] = [$this->templateLine(902, 2, 'Transfer', 'Es_batu', 'Bag')];
+        $this->esb[self::TARGET_HOST]['templates'][30][] = ['requestTemplateID' => 80, 'requestTemplateName' => 'kitchen'];
+        $this->esb[self::TARGET_HOST]['lines']['30:80'] = [$this->templateLine(9020, 22, 'Transfer', 'ES_BATU', 'bag')];
+
+        $document = $this->stored([
+            'requestTemplateID' => 0,
+            'purchaseRequestDetails' => [
+                $this->sourceLine(901, 1, 'Air_mineral', templateId: '7'),
+                $this->sourceLine(902, 2, 'Es_batu', 'Bag', 5, templateId: 8),
+            ],
+        ]);
+
+        $this->validate();
+        $document->refresh();
+
+        $this->assertSame(SyncDocumentStatus::Ready, $document->status, implode(' / ', $document->block_reasons ?? []));
+        $this->assertSame([
+            ['productDetailId' => 9010, 'requestProcessId' => 11, 'qty' => 24, 'notes' => null],
+            ['productDetailId' => 9020, 'requestProcessId' => 22, 'qty' => 5, 'notes' => null],
+        ], $document->resolved_payload['lines'] ?? null);
+    }
+
+    #[Test]
+    public function a_line_template_the_target_branch_does_not_have_blocks_with_its_name(): void
+    {
+        $this->esb[self::SOURCE_HOST]['templates'][3][] = ['requestTemplateID' => 8, 'requestTemplateName' => 'Kitchen'];
+        $this->esb[self::SOURCE_HOST]['lines']['3:8'] = [$this->templateLine(902, 2, 'Transfer', 'Es_batu', 'Bag')];
+
+        $document = $this->stored([
+            'requestTemplateID' => 0,
+            'purchaseRequestDetails' => [
+                $this->sourceLine(901, 1, 'Air_mineral', templateId: 7),
+                $this->sourceLine(902, 2, 'Es_batu', 'Bag', templateId: 8),
+                $this->sourceLine(903, 2, 'Lemon', 'Kg', templateId: 8),
+            ],
+        ]);
+
+        $this->validate();
+
+        // One reason for the template, not one per line on it.
+        $this->assertSame(
+            ['Request template "Kitchen": db2 has no active template with this name for branch SNP.'],
+            $document->refresh()->block_reasons,
+        );
+    }
+
+    #[Test]
+    public function a_line_without_a_template_on_a_document_without_one_is_blocked_on_its_own(): void
+    {
+        $this->esb[self::SOURCE_HOST]['lines']['3:7'][] = $this->templateLine(902, 1, 'Purchase', 'Es_batu', 'Bag');
+
+        $document = $this->stored([
+            'requestTemplateID' => 0,
+            'purchaseRequestDetails' => [
+                $this->sourceLine(901, 1, 'Air_mineral', templateId: 7),
+                $this->sourceLine(902, 1, 'Es_batu', 'Bag'),
+            ],
+        ]);
+
+        $this->validate();
+
+        $this->assertSame(
+            ['Line 2, Es_batu (Bag): it has no request template, so its request process cannot be matched in db2.'],
+            $document->refresh()->block_reasons,
+        );
+    }
+
+    #[Test]
+    public function the_same_target_product_and_process_from_two_templates_is_one_line_only(): void
+    {
+        $this->esb[self::SOURCE_HOST]['templates'][3][] = ['requestTemplateID' => 8, 'requestTemplateName' => 'Kitchen'];
+        $this->esb[self::SOURCE_HOST]['lines']['3:8'] = [$this->templateLine(901, 1, 'Purchase', 'Air_mineral', 'Bottle')];
+        $this->esb[self::TARGET_HOST]['templates'][30][] = ['requestTemplateID' => 80, 'requestTemplateName' => 'Kitchen'];
+        $this->esb[self::TARGET_HOST]['lines']['30:80'] = [$this->templateLine(9010, 11, 'Purchase', 'Air_mineral', 'Bottle')];
+
+        $document = $this->stored([
+            'requestTemplateID' => 0,
+            'purchaseRequestDetails' => [
+                $this->sourceLine(901, 1, 'Air_mineral', templateId: 7),
+                $this->sourceLine(901, 1, 'Air_mineral', templateId: 8),
+            ],
+        ]);
+
+        $this->validate();
+
+        $this->assertSame(
+            ['Line 2, Air_mineral (Bottle, Purchase): matches the same product in db2 as line 1.'],
+            $document->refresh()->block_reasons,
+        );
+    }
+
+    /**
+     * A line's template is part of what is sent only where it differs from
+     * the header's, so copies pulled before lines carried one keep their hash
+     * (a sent copy does not turn changed_at_source), and a copy without a
+     * header template is pulled again with its lines' templates.
+     */
+    #[Test]
+    public function a_lines_template_counts_in_the_fingerprint_only_where_it_differs_from_the_headers(): void
+    {
+        $sync = app(PurchaseRequestSync::class);
+        $mapper = app(PurchaseRequestMapper::class);
+        $payload = function (array $detail) use ($mapper): array {
+            /** @var array<string, mixed> $payload */
+            $payload = json_decode((string) json_encode($mapper->fromDetail(CorePurchaseRequest::detailResponse(self::NUMBER, $detail)['result'])), true);
+
+            return $payload;
+        };
+
+        $sameAsHeader = $sync->fingerprint($payload([]));
+        $this->assertArrayNotHasKey('requestTemplateId', $sameAsHeader['lines'][0]);
+
+        $withoutHeader = $sync->fingerprint($payload(['requestTemplateID' => 0]));
+        $this->assertSame(7, $withoutHeader['lines'][0]['requestTemplateId'] ?? null);
     }
 
     #[Test]

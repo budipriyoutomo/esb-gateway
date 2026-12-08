@@ -16,12 +16,16 @@ use JsonSerializable;
  * - `image`: absolute URLs on the ESB's storage (ADR-006).
  * - `supplierDefaultPIC`, `phoneNumber`: a supplier person's contact details
  *   that no screen needs.
- * - `dueDate`: an integer beside the `cashPurchaseDueDate` string; whether it
- *   is days or something else is undocumented. TBD.
- * - `coaNo` and `description` on the header: undocumented meaning.
- * - `simplePurchaseExpirations`, `approval`, `approvalFlow`,
- *   `releasePaymentNum`, `exportCsvCounter`, `branchFlagActive`: no screen
- *   needs them yet.
+ * - `description` on the header: undocumented meaning.
+ * - `simplePurchaseExpirations`: only whether there are any
+ *   (`hasExpirations`), which the transaction sync cannot carry yet.
+ * - `approval`, `approvalFlow`, `releasePaymentNum`, `exportCsvCounter`,
+ *   `branchFlagActive`: no screen needs them yet.
+ *
+ * Kept for the transaction sync (ADR-035), not shown: `locationId`,
+ * `paymentId` (1 cash, 2 credit), `cashAccountNumber` (the vendor's header
+ * `coaNo`, the account a cash purchase is paid from), `dueDays` (the vendor's
+ * integer `dueDate`, the credit term), `costCenterId` and `projectId`.
  */
 readonly class SimplePurchase implements JsonSerializable
 {
@@ -69,6 +73,13 @@ readonly class SimplePurchase implements JsonSerializable
         public array $lines = [],
         public array $costs = [],
         public array $payments = [],
+        public ?int $locationId = null,
+        public ?int $paymentId = null,
+        public ?string $cashAccountNumber = null,
+        public ?int $dueDays = null,
+        public ?int $costCenterId = null,
+        public ?int $projectId = null,
+        public bool $hasExpirations = false,
     ) {}
 
     /**

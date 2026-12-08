@@ -13,7 +13,10 @@ use JsonSerializable;
  * suggestion; all three are informational.
  *
  * `requestProcessId` is not shown, but an update sends every line back with
- * it, so the edit form needs it.
+ * it, so the edit form needs it. `requestTemplateId` is the template the line
+ * was picked from: a request without a header template still names one on
+ * each line (seen on staging), and the transaction sync matches the line's
+ * request process through it.
  */
 readonly class PurchaseRequestLine implements JsonSerializable
 {
@@ -30,6 +33,7 @@ readonly class PurchaseRequestLine implements JsonSerializable
         public ?float $minQty = null,
         public ?float $maxQty = null,
         public ?int $requestProcessId = null,
+        public ?int $requestTemplateId = null,
     ) {}
 
     /**

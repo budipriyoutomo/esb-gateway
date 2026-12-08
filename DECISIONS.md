@@ -1826,7 +1826,9 @@ Facts from the code that constrain the setup:
   databases happen to share ids. A branch is matched by its code, a request template
   by its name on the target branch, and a purchase request line by product code, unit
   and request process name on the target template. The target template gives the
-  target's own `productDetailId` and `requestProcessId`. Branch and template matches
+  target's own `productDetailId` and `requestProcessId`. The template is the line's own
+  `requestTemplateID`, or else the header's: staging requests without a header template
+  still name one on each line (2026-12-08). Branch and template matches
   are remembered per connection pair in `sync_reference_map`. "Reload mapping" clears
   them. A reference without exactly one match blocks the document, with every reason
   listed. Nothing is sent with a guessed id.
@@ -1892,9 +1894,63 @@ Facts from the code that constrain the setup:
   takes the same product on two simple transfer lines, so that is not blocked.
   "Authorized" is `Authorized`, `Waiting For Approval` or `Approved` for a journal (it
   reaches the last two only once authorized) and `Authorized` for a simple transfer.
+- **Goods delivery and goods receipt are raised from a sent document** (Phase 5.2,
+  2026-12-08, Usulan §6.8). The ERP creates them from a reference,
+  `POST /inventory/goods-delivery/{refNum}` and `POST /inventory/goods-receipt/{refNum}`.
+  The path carries the reference's **target** number, taken from the sync's own record
+  of what it sent (`sentDocument`). A delivery's reference must be a transfer request
+  (`transType` "Transfer Request"). A receipt's reference must be a goods delivery or,
+  since the purchase order type below, a purchase order (`transType` "Purchase Order").
+  Any other reference is taken to be a delivery, which is an assumption, see open
+  question 3.2.
+  Until the reference is sent, the document is `blocked` with "send it first". The send
+  order is therefore transfer request → delivery → receipt, one run per type. A
+  delivery is kept at its origin branch, a receipt at its receiving branch. Both are
+  matched like the other inventory documents. A receipt line also sends the target's
+  `productID`, which is read from the same product lookup. Assets, expiry batches,
+  deliveries to several addresses, cost centers and projects block the document. The
+  goods receipt create answers with the saved receipt, and the vendor documents its
+  number as "left empty on create". A receipt create without a number is therefore
+  `unconfirmed`, like the transfer request. "Authorized" is `Authorized` or `Finished`
+  for a delivery. For a receipt it is `Authorized`, `Received`, `Finished`, `Invoice`
+  or `Closed`.
+- **Purchase order is a type, with a create adapter of its own** (Phase 5.3,
+  2026-12-08, [ESB-071]). The gateway had no purchase order create, so one was added for
+  the sync only. There is no form. Branch and supplier are matched by code, currency by
+  sign, products by code and unit. Prices, discounts, VAT and the tax base are copied
+  from the source; the target's pricelist is not consulted. An order raised from
+  purchase requests waits until they are sent, then sends their target numbers. A cost
+  center, project or supplier branch blocks the order. The supplier's contact person is
+  dropped. A goods receipt of a purchase order now waits for that order, like a receipt
+  of a delivery. "Authorized" is `Authorized`, `Finished` or `Closed` (only the first is
+  documented).
+- **Purchase invoice is a type, with a create adapter of its own** (Phase 5.3,
+  2026-12-08, [ESB-072]). As for the order, the create was added for the sync only, with
+  no form. The create takes no branch: the ERP follows the references. Each line names
+  the document it is invoiced from (`refNum`). That is a goods receipt, or the purchase
+  order itself when the reference equals the line's order number (inferred, TBD). The
+  invoice waits until that document is sent, then sends its target number. Supplier by
+  code, currency by sign, products by code and unit, cost accounts must be active on the
+  target. Prices, discounts, tax figures and totals are copied name for name (which
+  figure is which is open question 3.2b). A line's extra tax (`taxID`) is matched like
+  a simple purchase's, below. A cost center, a project or unverified payable lines
+  block the invoice. "Authorized" is `Authorized`, `Paid` or `Closed` (no statuses are
+  documented).
+- **Simple purchase is a type, with a create adapter of its own** (Phase 5.3,
+  2026-12-08, [ESB-073]). Same pattern: a create for the sync only, no form. Branch by
+  code, location by name at the target branch, supplier by code, currency by sign,
+  products by code and unit. A cash purchase's account and every cost account must be
+  active on the target; a credit purchase sends no account. The create is always sent
+  with `flagDraft` 1, because the vendor's 0 authorizes at once and B4 decides that
+  separately. `mode` is 1 with lines and 2 for a purchase of costs only (inferred: the
+  detail does not return it). **Taxes are matched by name and rate** (`/tax/list`):
+  taxes have no code, and a name alone could pair taxes of different rates. The match
+  is remembered like the other references. A cost center, a project or expiry dates
+  block the purchase; the supplier's contact person and the payments listed against
+  the purchase are not synced. "Authorized" is `Authorized`, `Paid` or `Closed` (TBD).
 
 **Open**
 - Whether DB 1 and DB 2 share a host (T1). This does not change this ADR.
 - Cost centers and projects have no adapter. A purchase request, a memorial journal
-  line, a disbursement, a goods transfer request or a simple transfer that carries
-  either is blocked until one is written from a real ESB response (ADR-019).
+  line, a disbursement, a goods transfer request, a simple transfer, a goods delivery or
+  a goods receipt, a purchase order, a purchase invoice or a simple purchase that carries either is blocked until one is written from a real ESB response (ADR-019).

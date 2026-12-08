@@ -242,6 +242,8 @@ class PurchaseRequestMapper
                 minQty: $this->nullableFloat($row['minBranchProductQty'] ?? null),
                 maxQty: $this->nullableFloat($row['maxBranchProductQty'] ?? null),
                 requestProcessId: $this->nullableId($row['requestProcessID'] ?? null),
+                // Sent as a string ("7"); "0" is none.
+                requestTemplateId: $this->nullableId($row['requestTemplateID'] ?? null),
             );
         }
 

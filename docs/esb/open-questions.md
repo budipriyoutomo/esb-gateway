@@ -93,11 +93,47 @@ sampingnya.
 `GET /inventory/goods-delivery/create/{refNum}` lalu `POST /{refNum}`:
 - Dokumen apa saja yang valid sebagai `refNum` (Goods Transfer Request? Sales Order?)?
 - Cara mengisi batch/tanggal kedaluwarsa, aset, dan multi-address per baris?
+- *Sementara (sinkronisasi transaksi, 2026-12-08):* hanya GD dengan `transType`
+  "Transfer Request" yang dibawa. Kedaluwarsa, aset, dan multi-address di-block.
 
 **3.2 [B] Goods Receipt — create dari referensi.**
 `initialize` lalu `POST /{refNum}`: `refNum` yang valid (Purchase Order? Goods Delivery?
 Product Sales Return?) dan cara mengisi kedaluwarsa serta aset. Apakah ada endpoint
-attachment untuk Goods Receipt?
+attachment untuk Goods Receipt? Nilai `transType` apa yang dipakai GR dari Goods
+Delivery? Apakah respons create membawa `goodsReceiptNum` (dokumentasi: "left empty on
+create")? *Sementara (sinkronisasi transaksi, 2026-12-08):* GR dengan `transType`
+selain "Purchase Order" dianggap penerimaan GD dan `refNum` dianggap nomor GD. GR tanpa
+nomor di respons create menjadi `unconfirmed`.
+
+**3.2a [B] Purchase Order — create (sinkronisasi transaksi, 2026-12-08).**
+- Detail PO menulis `vat` sebagai "VAT flag" bertipe number, sedangkan create meminta
+  0/1. Apakah detail berisi tarif (mis. 11) atau flag? Apakah ERP menghitung ulang
+  `vatValue`/`dppValue` dari harga?
+- Nama status PO setelah authorize (sebagian diterima, selesai, ditutup)? Yang
+  terdokumentasi hanya 1 New, 2 Rejected, 3 Authorized.
+
+**3.2b [B] Purchase Invoice — create (sinkronisasi transaksi, 2026-12-08).**
+- Spec create menulis `vatTotal` "stored in column vatValue" dan `vatValue` "stored in
+  column vat", sedangkan detail mengembalikan `vat` (boolean), `vatValue`, dan
+  `vatTotal`. Field detail mana yang harus dikirim ke field create mana? Gateway saat
+  ini menyalin nama ke nama.
+- Apakah ERP menghitung ulang `referenceTotal`/`costTotal`/`invoiceTotal` dan PPN, atau
+  menyimpan angka yang dikirim?
+- Baris yang ditagih langsung dari PO (tanpa GR): apakah `refNum` berisi nomor PO?
+  Gateway menganggap begitu bila `refNum` sama dengan `purchaseNumber`.
+- Nama status PI (setelah authorize, dibayar sebagian/lunas, ditutup)? Tidak ada yang
+  terdokumentasi; gateway menganggap `Authorized`/`Paid`/`Closed` sudah terotorisasi.
+- Apa itu `unverifiedDetails` dan bagaimana mengirimnya pada create? Saat ini PI yang
+  memilikinya di-block.
+
+**3.2c [B] Simple Purchase — create (sinkronisasi transaksi, 2026-12-08).**
+- Detail tidak mengembalikan `mode` (1 item, 2 biaya). Gateway memakai 1 bila ada baris,
+  2 bila hanya biaya. Benar? Apakah mode 1 boleh membawa `simplePurchaseCosts` juga?
+- Di detail, `vat` adalah "VAT amount" dan `vatValue` "VAT value". Apa bedanya, dan
+  apakah ERP menghitung ulang dari `taxID`/`taxRate`?
+- Nama status setelah authorize (dibayar, ditutup)? Hanya `Authorized` (3) yang terlihat.
+- Tax tidak punya kode. Gateway mencocokkan lewat nama + tarif. Apakah ada kode/ID global
+  yang sama antar company (mis. hasil `/tax/push`)?
 
 **3.3 [C] Nomor dokumen di respons create.**
 Dokumentasi create Goods Transfer Request dan Simple Transfer menulis respons sebagai "map

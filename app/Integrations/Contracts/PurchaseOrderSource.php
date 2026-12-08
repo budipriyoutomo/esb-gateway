@@ -4,6 +4,7 @@ namespace App\Integrations\Contracts;
 
 use App\Domain\Canonical\ApprovalDecision;
 use App\Domain\Canonical\PurchaseOrder;
+use App\Domain\Canonical\PurchaseOrderDraft;
 use App\Domain\Canonical\PurchaseOrderPage;
 use App\Domain\Canonical\PurchaseOrderQuery;
 use App\Integrations\ESB\Exceptions\EsbException;
@@ -12,9 +13,9 @@ use App\Integrations\ESB\Exceptions\EsbNotFoundException;
 /**
  * A provider that can be asked for purchase orders.
  *
- * Reads, the approval decision, and delete. Create, update, close/unclose,
- * print, email and the uploads are not here yet (TODO "Module — Purchase
- * Order").
+ * Reads, the approval decision, delete, and create (for the transaction
+ * sync, ADR-035). Update, close/unclose, print, email and the uploads are not
+ * here yet (TODO "Module — Purchase Order").
  *
  * Every write is non-idempotent: implementations make exactly one attempt. On
  * failure, EsbException::mayHaveBeenApplied() says whether the caller may
@@ -58,4 +59,12 @@ interface PurchaseOrderSource extends OutboundAdapter
      * @throws EsbException
      */
     public function deletePurchaseOrder(string $number): void;
+
+    /**
+     * Create a purchase order. Returns its number, or null when the provider
+     * answered without one: the order may then exist, unconfirmed.
+     *
+     * @throws EsbException
+     */
+    public function createPurchaseOrder(PurchaseOrderDraft $draft): ?string;
 }

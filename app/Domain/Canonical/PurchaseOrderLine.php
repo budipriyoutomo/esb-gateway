@@ -34,6 +34,10 @@ readonly class PurchaseOrderLine implements JsonSerializable
         public ?float $total = null,
         public ?string $notes = null,
         public ?bool $fullyReceived = null,
+        public ?float $vat = null,
+        public ?float $vatValue = null,
+        public ?float $dppValue = null,
+        public ?int $productId = null,
     ) {}
 
     /**

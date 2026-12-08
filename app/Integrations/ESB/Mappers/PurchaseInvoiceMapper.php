@@ -91,6 +91,7 @@ class PurchaseInvoiceMapper
             authorizedAt: $this->nullableString($result['authorizedDate'] ?? null),
             lines: $this->linesFrom($result['details'] ?? null),
             costs: $this->costsFrom($result['costs'] ?? null),
+            hasUnverifiedDetails: is_array($result['unverifiedDetails'] ?? null) && $result['unverifiedDetails'] !== [],
         );
     }
 
@@ -157,6 +158,18 @@ class PurchaseInvoiceMapper
                 total: $this->nullableFloat($row['total'] ?? null),
                 costCenterName: $this->nullableString($row['costCenterName'] ?? null),
                 projectName: $this->nullableString($row['projectName'] ?? null),
+                qtyGoods: $this->nullableFloat($row['qtyGoods'] ?? null),
+                taxId: $this->nullableId($row['taxID'] ?? null),
+                taxRate: $this->nullableFloat($row['taxRate'] ?? null),
+                vat: $this->nullableFlag($row['vat'] ?? null),
+                vatValue: $this->nullableFloat($row['vatValue'] ?? null),
+                vatTotal: $this->nullableFloat($row['vatTotal'] ?? null),
+                dppValue: $this->nullableFloat($row['dppValue'] ?? null),
+                luxuryItem: $this->nullableFlag($row['flagLuxuryItem'] ?? null) === true,
+                poPrice: $this->nullableFloat($row['poPrice'] ?? null),
+                poDiscount: $this->nullableFloat($row['poDiscount'] ?? null),
+                costCenterId: $this->nullableId($row['costCenterID'] ?? null),
+                projectId: $this->nullableId($row['projectID'] ?? null),
             );
         }
 
@@ -191,6 +204,18 @@ class PurchaseInvoiceMapper
         }
 
         return $mapped;
+    }
+
+    /**
+     * A flag the vendor sends as a boolean or as 0 / 1.
+     */
+    private function nullableFlag(mixed $value): ?bool
+    {
+        return match (true) {
+            is_bool($value) => $value,
+            is_numeric($value) => (float) $value > 0,
+            default => null,
+        };
     }
 
     private function nullableInt(mixed $value): ?int

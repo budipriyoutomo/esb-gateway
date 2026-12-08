@@ -144,15 +144,29 @@ class InventoryDocumentClient implements InventoryDocumentSource
      */
     public function createDocument(InventoryKind $kind, InventoryDraft $draft, InventoryCarryOver $carryOver = new InventoryCarryOver): ?string
     {
+        $path = $this->path($kind);
+
+        // A goods delivery or receipt is created from its reference document.
+        if (in_array($kind, [InventoryKind::GoodsDeliveries, InventoryKind::GoodsReceipts], true)) {
+            if ($carryOver->referenceNumber === null || trim($carryOver->referenceNumber) === '') {
+                throw new LogicException("A {$kind->value} is created from a reference number.");
+            }
+
+            $path .= '/'.rawurlencode(trim($carryOver->referenceNumber));
+        }
+
         $envelope = $this->client->post(
             self::FAMILY,
-            $this->path($kind),
+            $path,
             $this->body($kind, $draft, $carryOver),
             operation: $kind->value.'.create',
         );
 
-        // The item journal documents itemJournalNum; the others document "a
-        // map of strings", so only their detail's own number field is read.
+        // The item journal documents itemJournalNum and the goods delivery
+        // goodsDeliveryNum; the goods receipt answers with the saved receipt
+        // (its number documented as "left empty on create"); the others
+        // document "a map of strings". Only the detail's own number field is
+        // read: without it the send is not confirmed.
         $number = $envelope->resultArray()[$this->numberParam($kind)] ?? null;
 
         return is_string($number) && trim($number) !== '' ? trim($number) : null;
@@ -170,6 +184,10 @@ class InventoryDocumentClient implements InventoryDocumentSource
      */
     public function updateDocument(InventoryKind $kind, string $number, InventoryDraft $draft, InventoryCarryOver $carryOver): void
     {
+        if (! $kind->editable()) {
+            throw new LogicException("{$kind->value} is not edited through the gateway.");
+        }
+
         $path = $this->path($kind).'/'.rawurlencode($number);
         $body = $this->body($kind, $draft, $carryOver);
         $operation = $kind->value.'.update';
@@ -235,7 +253,30 @@ class InventoryDocumentClient implements InventoryDocumentSource
                 ], $draft->lines),
                 ...$optional(['costCenterID' => $carryOver->costCenterId, 'projectID' => $carryOver->projectId]),
             ],
-            default => throw new LogicException("{$kind->value} is not created or edited through the gateway."),
+            // Created from the reference in the path; the transaction sync
+            // only (the gateway's own screens do not create these).
+            InventoryKind::GoodsDeliveries => [
+                'goodsDeliveryDate' => $draft->date,
+                'locationID' => $draft->locationId,
+                'additionalInfo' => $draft->notes ?? '',
+                'goodsDeliveryDetails' => array_map(static fn (InventoryDraftLine $line): array => [
+                    'productDetailID' => $line->productDetailId,
+                    'qty' => $line->qty,
+                    ...$optional(['notes' => $line->notes]),
+                ], $draft->lines),
+            ],
+            InventoryKind::GoodsReceipts => [
+                'goodsReceiptDate' => $draft->date,
+                'locationID' => $draft->locationId,
+                'additionalInfo' => $draft->notes ?? '',
+                'flagImportDoc' => 0,
+                'goodsReceiptDetail' => array_map(static fn (InventoryDraftLine $line): array => [
+                    'productDetailID' => $line->productDetailId,
+                    'productID' => $line->productId,
+                    'qty' => $line->qty,
+                    ...$optional(['notes' => $line->notes]),
+                ], $draft->lines),
+            ],
         };
     }
 

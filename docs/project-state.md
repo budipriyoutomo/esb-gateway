@@ -3325,3 +3325,287 @@ against **our own contract revision 3 proposal** (TBD, not yet confirmed by sync
 - TDD: 29 test baru merah → hijau; `tests/Feature/TransactionSync` 177 pass.
 - `php artisan test`: 2334 test, 2298 pass, 0 gagal, 36 skipped.
 - PHPStan (seluruh proyek), Pint — pass.
+
+## Update 2026-12-08 (3) — Sinkronisasi transaksi: hasil uji staging (tarik + validasi) dan PR tanpa template header
+
+**Hasil uji staging** (dijalankan user lewat Claude in Chrome, hanya tarik dan validasi.
+Tidak ada kirim; integration log hanya berisi GET). Sumber `default`, tujuan `db_prod`,
+1–7 Des 2026:
+
+| Jenis | Cabang | Ditarik | Hasil validasi |
+|---|---|---|---|
+| Purchase Request | Central Kitchen | 3 | 3 blocked: cabang STCKB tidak ada di db_prod; tanpa template header |
+| Memorial Journal | (semua, dari baris) | 1 | 1 blocked: cabang STP23 tidak ada. 7 cabang lain di baris cocok lewat kode |
+| Disbursement | HEAD OFFICE | 0 | belum teruji, tidak ada data |
+| Goods Transfer Request | Central Kitchen | 19 | 19 blocked: STCKB (19), STP23 (3) |
+| Item Journal | Central Kitchen | 1 | 1 blocked: STCKB. Produk (kode dibaca dari sumber) dan purpose "Waste" cocok |
+| Simple Transfer | Central Kitchen | 0 | belum teruji, tidak ada data |
+
+- Tidak ada "Pull stopped" atau error ESB.
+- Asumsi IJ terbukti: baris IJ memang tanpa `productCode`, dan kodenya berhasil dibaca dari
+  `GET /product/{productID}` sumber.
+
+**Selesai**
+- PR tanpa template header (temuan staging): `PurchaseRequestLine::$requestTemplateId`
+  (dari `requestTemplateID` baris, dikirim ESB sebagai string). `PurchaseRequestSync`
+  mencocokkan tiap baris lewat template barisnya, atau template header bila baris tidak
+  punya. Satu template sumber dicocokkan sekali, dan kegagalannya jadi satu alasan.
+  Produk + process yang sama dari dua template diblokir sebagai duplikat. Draft tanpa
+  template header mengirim `requestTemplateID` null (spec: wajib hanya bila
+  `isTemplate`).
+- Fingerprint PR: template baris masuk hanya bila berbeda dari template header. Akibatnya
+  hash salinan lama tetap sama (yang sudah terkirim tidak berubah jadi
+  `changed_at_source`), sedangkan PR tanpa template header otomatis ditarik ulang dengan
+  template barisnya.
+- Test (`ValidateSyncDocumentsTest`): 6 test baru.
+- Docs: ADR-035 B1, `docs/04` §7 baris PR, `TODO-sync-transaksi.md` Fase 3.
+
+**Tersisa**
+- **Master data db_prod** (blocked karena **keputusan bisnis**, bukan kode): cabang kode
+  **STCKB** (Central Kitchen) dan **STP23** (Sushi Tei Paskal 23) belum ada atau belum
+  aktif di db_prod. Setelah dibuat, jalankan "Reload mapping and validate".
+- **Pastikan target**: kedua koneksi memakai `https://services.esb.co.id/core`, dan aplikasi
+  menulis "Environment: production". User menyebut db_prod sebagai staging. Ini harus
+  dipastikan sebelum kirim apa pun.
+- Tarik ulang PR Central Kitchen. Pastikan baris membawa `requestTemplateID`; kalau tidak,
+  muncul alasan "it has no request template" per baris.
+- Uji Disbursement dan Simple Transfer di cabang atau periode yang ada datanya.
+- Kirim (1 dokumen, lalu 10) setelah dua poin pertama selesai.
+
+**Known issues**
+- PR baru yang dibuat gateway di target tidak menyimpan template per baris (create ESB
+  tidak menerima template per baris). Lines tetap memakai `requestProcessId` target yang
+  benar.
+
+**Assumptions / TBD**
+- Baris PR staging tanpa template header membawa `requestTemplateID` (spec ESB +
+  fixture). Belum terlihat langsung, karena payload yang tersimpan saat uji belum
+  menyimpan field itu.
+
+**Checks dijalankan**
+- TDD: 6 test baru merah → hijau. `tests/Feature/TransactionSync` 183 pass;
+  `tests/Feature/PurchaseRequests` + `tests/Unit` 435 pass.
+- PHPStan, Pint: pass.
+- `php artisan test` (penuh): 2341 test, 2305 pass, 0 gagal, 36 skipped.
+
+
+## Update 2026-12-08 (4) — Sinkronisasi transaksi, Fase 5.2: Goods Delivery + Goods Receipt
+
+**Selesai**
+- `SyncDocumentType::GoodsDelivery` (`goods-delivery`) dan `::GoodsReceipt`
+  (`goods-receipt`), terdaftar di `SyncDocumentTypes`. Kelas: `GoodsDeliverySync` dan
+  `GoodsReceiptSync`, keduanya memakai trait bersama
+  `App\Sync\Types\Concerns\RaisedFromReference` (tarik per cabang, fetch, fingerprint,
+  resolve, create, authorize).
+- Adapter create (slice S3, sebelumnya belum ada):
+  - `InventoryDocumentClient::createDocument` untuk GD/GR memanggil `POST …/{refNum}`.
+    `{refNum}` diambil dari `InventoryCarryOver::$referenceNumber`.
+  - Body sesuai spec ESB (`docs/05` [ESB-035]).
+  - `updateDocument` kini menolak jenis yang tidak `editable()`.
+- Perubahan DTO dan mapper:
+  - `InventoryCarryOver`: tambah `referenceNumber`, `hasMultiAddress`, `hasExpiries`.
+  - Mapper mengisinya untuk GD/GR, beserta cost center, project, dan aset.
+  - `InventoryDraftLine`: tambah `notes` dan `productId`.
+- `ReferenceResolver::targetProductOf()`: product id target untuk product detail yang
+  sudah cocok (dibutuhkan baris GR).
+- Rantai (Usulan §6.8):
+  - GD menunjuk `target_number` GTR yang sudah terkirim. GR menunjuk `target_number` GD
+    yang sudah terkirim.
+  - Selama dokumen asal belum terkirim, dokumen turunan `blocked` dengan alasan "send it
+    first".
+  - GD selain dari Transfer Request di-block. GR dari Purchase Order di-block sampai
+    Fase 5.3.
+- Di-block (belum dibawa): aset, kedaluwarsa (expiry batch), multi-address, cost center,
+  project.
+- Test: `GoodsDeliverySyncTest` (10) dan `GoodsReceiptSyncTest` (8). Empat assertion
+  draft lama (GTR/IJ/ST) disesuaikan dengan dua field baris baru.
+- Docs: ADR-035 (bullet GD/GR dan Open), `docs/04` §7, `docs/05` [ESB-035],
+  `docs/esb/open-questions.md` 3.1/3.2, `TODO-sync-transaksi.md` 5.2.
+
+**Tersisa**
+- Uji staging rantai GTR → GD → GR. Blocked karena **master data / keputusan bisnis**:
+  cabang STCKB/STP23 belum ada di db_prod, jadi GTR belum bisa dikirim. Lihat juga
+  entri (3).
+- Kedaluwarsa per baris belum dibawa. Blocked karena **vendor**: open-questions 3.1/3.2.
+- Fase 5.3 (PO, PI, Simple Purchase), Fase 6.
+
+**Known issues**
+- Respons create GR didokumentasikan "goodsReceiptNum left empty on create". Kalau di
+  staging memang kosong, setiap kirim GR akan berakhir `unconfirmed` dan run berhenti,
+  jadi perlu cara lain untuk menemukan nomornya (mis. cari penanda `[SYNC …]` di list
+  GR).
+- Kirim per jenis: operator harus menjalankan run GTR dulu, lalu validasi ulang GD, dan
+  seterusnya. Belum ada kirim berantai otomatis.
+
+**Assumptions / TBD**
+- GR dengan `transType` selain "Purchase Order" dianggap penerimaan GD, dan `refNum`-nya
+  nomor GD. Ditandai TBD di docblock `GoodsReceiptSync` dan open-questions 3.2.
+- Status authorize: GD `Authorized`/`Finished`; GR `Authorized`/`Received`/`Finished`/
+  `Invoice`/`Closed`. `Released` (GD) dan `Receiving` (GR) dibiarkan draft.
+
+**Checks dijalankan**
+- TDD: 18 test baru merah → hijau. `tests/Feature/TransactionSync` 201 pass.
+  `tests/Feature/Inventory` + `tests/Unit` + `tests/Feature/ClosingRecaps` 657 pass,
+  1 skipped.
+- PHPStan, Pint: pass.
+- `php artisan test` (penuh): 2359 test, 2323 pass, 0 gagal, 36 skipped.
+
+## Update 2026-12-08 (5) — Sinkronisasi transaksi, Fase 5.3: Purchase Order
+
+**Selesai**
+- Adapter create PO ([ESB-071]), hanya untuk sinkronisasi; tidak ada form gateway:
+  - `PurchaseOrderSource::createPurchaseOrder(PurchaseOrderDraft)` dan
+    `PurchaseOrderClient`;
+  - DTO baru `PurchaseOrderDraft` dan `PurchaseOrderDraftLine`;
+  - nomor dari respons divalidasi seperti PR.
+- Mapper detail PO kini menyimpan:
+  - header: `costCenterId`, `projectId`, `supplierBranchId`, `importDocument`;
+  - per baris: `vat`, `vatValue`, `dppValue`, `productId`.
+- `SyncDocumentType::PurchaseOrder` (`purchase-order`) dan `PurchaseOrderSync`:
+  - tarik per periode dan cabang (`branchIDs`);
+  - cabang dan supplier lewat kode, currency lewat sign, produk lewat kode + satuan;
+  - harga, diskon, PPN, DPP, foot note, due day, dan flag impor disalin;
+  - PR asal (string `purchaseRequestNums`, bisa lebih dari satu) harus sudah terkirim,
+    lalu nomor target-nya dikirim;
+  - cost center, project, dan cabang supplier di-block; PIC supplier tidak dibawa;
+  - authorize bila `Authorized`/`Finished`/`Closed` (TBD).
+- `GoodsReceiptSync`: GR dengan `transType` "Purchase Order" kini menunggu PO terkirim,
+  lalu menunjuk nomor PO target. Rantai PR → PO → GR lengkap.
+- Test:
+  - `PurchaseOrderSyncTest` (10) dan `PurchaseOrderMapperTest` (+1);
+  - test GR dari PO diganti;
+  - dua test halaman yang memakai `purchase-order` sebagai tipe tak dikenal kini memakai
+    `purchase-invoice`;
+  - fake `PurchaseOrderSource` di `BuildOutstandingRequestReportTest` ditambah method
+    create.
+- Docs: `docs/05` [ESB-071], ADR-035 (bullet PO; bullet GD/GR dikoreksi), `docs/04` §7,
+  `docs/esb/open-questions.md` 3.2a, `TODO-sync-transaksi.md` 5.3 (nomor ESB berikutnya
+  `[ESB-072]`).
+
+**Tersisa**
+- Fase 5.3: Purchase Invoice (asal GR/PO) dan Simple Purchase. Setelah itu Fase 6.
+- Update PO (`PUT`) belum dibuat. Perubahan setelah kirim tetap ditangani lewat
+  `changed_at_source`, seperti tipe lain.
+- Uji staging rantai PR → PO → GR. Blocked karena master data (lihat entri 3).
+
+**Known issues**
+- Semantik `vat` detail PO (tarif atau flag) belum pasti. Gateway mengirim 1 bila `vat`
+  atau `vatValue` > 0. Apakah ERP menghitung ulang PPN/DPP belum diketahui
+  (open-questions 3.2a).
+
+**Assumptions / TBD**
+- Status PO terotorisasi: `Finished`/`Closed` dianggap terjadi setelah authorize.
+- `purchaseRequestNums` detail dipisah dengan koma, titik koma, atau spasi.
+
+**Checks dijalankan**
+- TDD: test PO, GR-dari-PO, dan mapper merah → hijau.
+- `tests/Feature/TransactionSync`, `tests/Unit`, `tests/Feature/PurchaseOrders`,
+  `tests/Feature/PurchaseRequests`: 696 pass.
+- PHPStan, Pint: pass.
+- `php artisan test` (penuh): 2370 test, 2334 pass, 0 gagal, 36 skipped.
+
+## Update 2026-12-08 (6) — Sinkronisasi transaksi, Fase 5.3: Purchase Invoice
+
+**Selesai**
+- Adapter create PI ([ESB-072]), hanya untuk sinkronisasi; tidak ada form gateway:
+  - `PurchaseInvoiceSource::createPurchaseInvoice(PurchaseInvoiceDraft)` dan
+    `PurchaseInvoiceClient`;
+  - DTO baru `PurchaseInvoiceDraft`, `PurchaseInvoiceDraftLine`,
+    `PurchaseInvoiceDraftCost`;
+  - nomor dari respons divalidasi seperti PO.
+- Mapper detail PI kini menyimpan:
+  - header: `hasUnverifiedDetails`;
+  - per baris: `qtyGoods`, `taxId`, `taxRate`, `vat`, `vatValue`, `vatTotal`,
+    `dppValue`, `luxuryItem`, `poPrice`, `poDiscount`, `costCenterId`, `projectId`.
+    Angka pajak tidak ditampilkan di layar.
+- `SyncDocumentType::PurchaseInvoice` (`purchase-invoice`) dan `PurchaseInvoiceSync`:
+  - tarik per periode dan cabang (`branchIDs`); create tidak membawa cabang;
+  - supplier lewat kode, currency lewat sign, produk lewat kode + satuan, akun biaya
+    harus aktif di DB 2;
+  - tiap baris menunjuk GR yang sudah terkirim, atau PO bila `refNum` = nomor PO baris;
+    nomor target-nya dikirim sebagai `refNum`;
+  - harga, diskon, angka pajak, dan total header disalin nama ke nama;
+  - cost center, project, dan `unverifiedDetails` di-block (pajak tambahan `taxID`
+    awalnya di-block; sejak entri (7) dicocokkan lewat nama + tarif);
+  - authorize bila `Authorized`/`Paid`/`Closed` (TBD).
+- Test: `PurchaseInvoiceSyncTest` (11), `PurchaseInvoiceMapperTest` (+3). Dua test
+  halaman yang memakai `purchase-invoice` sebagai tipe tak dikenal kini memakai
+  `sales-invoice`.
+- Docs: `docs/05` [ESB-072], ADR-035 (bullet PI), `docs/04` §7,
+  `docs/esb/open-questions.md` 3.2b, `TODO-sync-transaksi.md` 5.3 (nomor ESB berikutnya
+  `[ESB-073]`).
+
+**Tersisa**
+- Fase 5.3: Simple Purchase. Setelah itu Fase 6.
+- Update PI (`PUT`) belum dibuat.
+- Uji staging rantai PR → PO → GR → PI. Blocked karena master data (lihat entri 3).
+
+**Known issues**
+- Pemetaan `vatValue`/`vatTotal` antara detail dan create belum pasti (spec create
+  menukar nama kolom). Gateway menyalin nama ke nama (open-questions 3.2b).
+
+**Assumptions / TBD**
+- Baris PI yang `refNum`-nya sama dengan `purchaseNumber` dianggap ditagih langsung
+  dari PO.
+- Status PI terotorisasi: `Authorized`/`Paid`/`Closed`.
+- Total header (`referenceTotal`, `costTotal`, `invoiceTotal`) dikirim apa adanya.
+
+**Checks dijalankan**
+- TDD: 13 test PI (sync + mapper) merah → hijau.
+- `tests/Feature/TransactionSync`, `tests/Unit`, `tests/Feature/PurchaseInvoices`:
+  613 pass.
+- PHPStan, Pint: pass.
+- `php artisan test` (penuh): 2384 test, 2348 pass, 0 gagal, 36 skipped.
+
+## Update 2026-12-08 (7) — Sinkronisasi transaksi, Fase 5.3: Simple Purchase (Fase 5.3 selesai)
+
+**Selesai**
+- Adapter create Simple Purchase ([ESB-073]), hanya untuk sinkronisasi; tidak ada form:
+  - `SimplePurchaseSource::createSimplePurchase(SimplePurchaseDraft)` dan
+    `SimplePurchaseClient`;
+  - DTO baru `SimplePurchaseDraft`, `SimplePurchaseDraftLine`,
+    `SimplePurchaseDraftCost`;
+  - selalu `flagDraft` 1 (nilai 0 dari vendor berarti langsung authorize);
+  - `mode` 1 bila ada baris, 2 bila hanya biaya.
+- Mapper detail SP kini menyimpan `locationId`, `paymentId`, `cashAccountNumber` (header
+  `coaNo`), `dueDays` (integer `dueDate`), `costCenterId`, `projectId`,
+  `hasExpirations`, dan per baris `taxId`, `taxRate`, `vat`, `vatValue`, `dppValue`,
+  `luxuryItem`, `pricelistPrice`. Tidak ditampilkan di layar.
+- `ReferenceResolver::tax()` (baru): pajak dicocokkan lewat nama + tarif dari
+  `/tax/list`, harus tepat satu; diingat di `sync_reference_mappings` (tipe `tax`).
+  Dipakai SP dan PI (pajak tambahan PI tidak lagi di-block).
+- `SyncDocumentType::SimplePurchase` (`simple-purchase`) dan `SimplePurchaseSync`:
+  - tarik per cabang (list hanya menerima satu `branchID`);
+  - cabang lewat kode, lokasi lewat nama di cabang DB 2, supplier lewat kode, currency
+    lewat sign, produk lewat kode + satuan (tidak boleh dobel), pajak lewat nama + tarif;
+  - tunai: akun kas wajib dan harus aktif di DB 2; kredit: tanpa akun, term hari dan
+    jatuh tempo disalin; metode bayar lain di-block;
+  - akun biaya harus aktif; catatan baris/biaya maks. 200 karakter;
+  - cost center, project, dan kedaluwarsa di-block; PIC supplier dan pembayaran tidak
+    dibawa;
+  - authorize bila `Authorized`/`Paid`/`Closed` (TBD).
+- Test: `SimplePurchaseSyncTest` (13), `SimplePurchaseMapperTest` (+2),
+  `PurchaseInvoiceSyncTest` (+1: pajak tambahan dicocokkan).
+- Docs: `docs/05` [ESB-073] (+ catatan pajak di [ESB-072]), ADR-035 (bullet SP, bullet
+  PI dikoreksi), `docs/04` §7, `docs/esb/open-questions.md` 3.2c,
+  `TODO-sync-transaksi.md` 5.3 (selesai; nomor ESB berikutnya `[ESB-074]`).
+
+**Tersisa**
+- Fase 6 (operasional rutin).
+- Update PO/PI/SP (`PUT`) belum dibuat; perubahan setelah kirim tetap lewat
+  `changed_at_source`.
+- Uji staging tipe Fase 5.3. Blocked karena master data (lihat entri 3).
+
+**Known issues**
+- `mode` SP diturunkan dari ada/tidaknya baris (detail tidak mengembalikannya).
+- Arti `vat` vs `vatValue` di SP belum pasti; disalin nama ke nama (open-questions 3.2c).
+
+**Assumptions / TBD**
+- Pajak dengan nama + tarif sama dianggap pajak yang sama di DB 2.
+- Status SP terotorisasi: `Authorized`/`Paid`/`Closed`.
+
+**Checks dijalankan**
+- TDD: test SP (sync + mapper) dan test PI pajak merah → hijau.
+- `tests/Feature/TransactionSync`, `tests/Unit`, `tests/Feature/SimplePurchases`,
+  `tests/Feature/PurchaseInvoices`: 678 pass.
+- PHPStan, Pint: pass.

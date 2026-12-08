@@ -45,6 +45,28 @@ class PurchaseOrderMapperTest extends TestCase
         $this->assertSame('Weekly water order', $summary->notes);
     }
 
+    /**
+     * What a create sends back unchanged (the transaction sync, ADR-035):
+     * the ids of the cost center, project and supplier branch, the import
+     * document flag, and each line's VAT and tax base. A zero id is "none".
+     */
+    #[Test]
+    public function it_maps_the_ids_and_tax_figures_a_create_needs(): void
+    {
+        $order = $this->mapper()->fromDetail(CorePurchaseOrder::detail(['supplierBranchID' => 2, 'flagImportDoc' => 1]));
+
+        $this->assertSame(5, $order->costCenterId);
+        $this->assertNull($order->projectId);
+        $this->assertSame(2, $order->supplierBranchId);
+        $this->assertTrue($order->importDocument);
+
+        $line = $order->lines[0];
+        $this->assertSame(11.0, $line->vat);
+        $this->assertSame(109890.0, $line->vatValue);
+        $this->assertSame(999000.0, $line->dppValue);
+        $this->assertSame(90, $line->productId);
+    }
+
     #[Test]
     public function a_placeholder_row_maps_to_nulls_not_to_invented_values(): void
     {

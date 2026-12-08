@@ -204,6 +204,47 @@ class SimplePurchaseMapperTest extends TestCase
     }
 
     #[Test]
+    public function the_detail_keeps_what_a_create_needs(): void
+    {
+        // The transaction sync (ADR-035) copies these onto another connection.
+        $purchase = $this->mapper()->fromDetail(CoreSimplePurchase::detail([
+            'dueDate' => 14,
+            'simplePurchaseExpirations' => [['expiredDate' => '2026-04-01', 'productDetailID' => 702, 'qty' => 5]],
+        ]));
+        $line = $purchase->lines[0];
+
+        $this->assertSame(2, $purchase->locationId);
+        $this->assertSame(1, $purchase->paymentId);
+        $this->assertSame('1101', $purchase->cashAccountNumber);
+        $this->assertSame(14, $purchase->dueDays);
+        $this->assertSame(5, $purchase->costCenterId);
+        $this->assertNull($purchase->projectId);
+        $this->assertTrue($purchase->hasExpirations);
+
+        $this->assertSame(2, $line->taxId);
+        $this->assertSame(11.0, $line->taxRate);
+        $this->assertSame(11.0, $line->vat);
+        $this->assertSame(26290.0, $line->vatValue);
+        $this->assertSame(239000.0, $line->dppValue);
+        $this->assertFalse($line->luxuryItem);
+        $this->assertSame(0.0, $line->pricelistPrice);
+    }
+
+    #[Test]
+    public function absent_create_fields_map_to_nulls(): void
+    {
+        $purchase = $this->mapper()->fromDetail(['cashPurchaseNum' => 'CP1', 'coaNo' => '', 'simplePurchaseDetails' => [['productCode' => 'X']]]);
+
+        $this->assertNull($purchase->locationId);
+        $this->assertNull($purchase->paymentId);
+        $this->assertNull($purchase->cashAccountNumber);
+        $this->assertNull($purchase->dueDays);
+        $this->assertFalse($purchase->hasExpirations);
+        $this->assertNull($purchase->lines[0]->taxId);
+        $this->assertNull($purchase->lines[0]->vatValue);
+    }
+
+    #[Test]
     public function a_detail_with_no_lines_maps_to_empty_lists(): void
     {
         $purchase = $this->mapper()->fromDetail(['cashPurchaseNum' => 'CP1', 'simplePurchaseDetails' => 'x']);

@@ -4,6 +4,7 @@ namespace App\Integrations\Contracts;
 
 use App\Domain\Canonical\ApprovalDecision;
 use App\Domain\Canonical\PurchaseInvoice;
+use App\Domain\Canonical\PurchaseInvoiceDraft;
 use App\Domain\Canonical\PurchaseInvoicePage;
 use App\Domain\Canonical\PurchaseInvoiceQuery;
 use App\Integrations\ESB\Exceptions\EsbException;
@@ -12,9 +13,10 @@ use App\Integrations\ESB\Exceptions\EsbNotFoundException;
 /**
  * A provider that can be asked for purchase invoices.
  *
- * Reads, the approval decision, and delete. Create and update are not here:
- * their body carries supplier, currency, rate, goods-receipt references and
- * tax figures, and the lookups that feed them are not built yet.
+ * Reads, the approval decision, delete, and create (for the transaction
+ * sync, ADR-035). Update is not here, and there is no gateway form: the
+ * body carries supplier, currency, rate, goods-receipt references and tax
+ * figures, and the lookups that would feed a form are not built yet.
  *
  * Every write is non-idempotent: implementations make exactly one attempt. On
  * failure, EsbException::mayHaveBeenApplied() says whether the caller may
@@ -56,4 +58,12 @@ interface PurchaseInvoiceSource extends OutboundAdapter
      * @throws EsbException
      */
     public function deletePurchaseInvoice(string $number): void;
+
+    /**
+     * Create a purchase invoice. Returns its number, or null when the
+     * provider answered without one: the invoice may then exist, unconfirmed.
+     *
+     * @throws EsbException
+     */
+    public function createPurchaseInvoice(PurchaseInvoiceDraft $draft): ?string;
 }

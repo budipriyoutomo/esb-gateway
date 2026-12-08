@@ -65,6 +65,8 @@ final class ReferenceResolver
 
     public const PURPOSE = 'purpose';
 
+    public const TAX = 'tax';
+
     /**
      * Enough for a whole currency or supplier list in one read: the ESB
      * returns it whole and LookupPage pages it.
@@ -426,6 +428,25 @@ final class ReferenceResolver
     }
 
     /**
+     * The target product a product detail productDetail() matched belongs
+     * to: a goods receipt line names both.
+     *
+     * @throws UnresolvedReference when productDetail() did not match it
+     */
+    public function targetProductOf(string $code, int $targetProductDetailId): int
+    {
+        foreach ($this->products[mb_strtoupper(trim($code))] ?? [] as $product) {
+            foreach ($product->units as $unit) {
+                if ($unit->productDetailId === $targetProductDetailId) {
+                    return $product->productId;
+                }
+            }
+        }
+
+        throw new UnresolvedReference(sprintf('product %s: its product in %s is not known.', $code, $this->targetName()));
+    }
+
+    /**
      * The target purpose with the same name as the source purpose. Purposes
      * have no code (B1 falls back to the name).
      *
@@ -473,6 +494,58 @@ final class ReferenceResolver
         }
 
         return $this->remember(self::PURPOSE, $key, new ResolvedReference((int) $matches[0]->value, trim($name), $matches[0]->label));
+    }
+
+    /**
+     * The target tax with the same name and the same rate as the source tax.
+     * Taxes have no code (B1 falls back to the name), and a name alone could
+     * pair taxes of different rates, so the rate must match too.
+     *
+     * @param  string|null  $label  How the document names the tax.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function tax(int $sourceTaxId, ?string $label = null): ResolvedReference
+    {
+        $key = (string) $sourceTaxId;
+
+        if (($remembered = $this->remembered(self::TAX, $key)) !== null) {
+            return $remembered;
+        }
+
+        $sourceTax = $this->find(
+            $this->optionsOf('source', LookupKind::Taxes),
+            static fn (LookupOption $option): bool => $option->value === $key,
+        );
+        $rate = $sourceTax?->meta['rate'] ?? null;
+
+        if ($sourceTax === null || ! is_numeric($rate)) {
+            throw new UnresolvedReference(sprintf(
+                'Tax "%s" is not an active tax at %s, so it cannot be matched in %s.',
+                $sourceTax->label ?? $label ?? '#'.$sourceTaxId, $this->sourceName(), $this->targetName(),
+            ));
+        }
+
+        $wanted = self::normalise($sourceTax->label);
+
+        $matches = array_values(array_filter(
+            $this->optionsOf('target', LookupKind::Taxes),
+            static fn (LookupOption $option): bool => self::normalise($option->label) === $wanted
+                && is_numeric($option->meta['rate'] ?? null)
+                && abs((float) $option->meta['rate'] - (float) $rate) < 0.00005,
+        ));
+
+        if (count($matches) !== 1) {
+            throw new UnresolvedReference(sprintf(
+                'Tax "%s" (%s%%): %s has %s active tax%s with this name and rate.',
+                $sourceTax->label, $rate + 0, $this->targetName(),
+                $matches === [] ? 'no' : (string) count($matches),
+                count($matches) > 1 ? 'es' : '',
+            ));
+        }
+
+        return $this->remember(self::TAX, $key, new ResolvedReference((int) $matches[0]->value, $sourceTax->label, $matches[0]->label));
     }
 
     /**

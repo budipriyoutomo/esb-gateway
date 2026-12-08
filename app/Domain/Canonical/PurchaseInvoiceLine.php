@@ -12,10 +12,15 @@ use JsonSerializable;
  * `purchaseOrderNumber` the order behind it. Amounts are display-only, as on
  * PurchaseInvoiceSummary.
  *
- * Not carried: the vendor's `vat`, `vatValue`, `vatTotal`, and `dppValue`.
- * The create schema maps `vatTotal` onto a column named `vatValue` and
- * `vatValue` onto one named `vat`, so which figure is which is TBD with the
- * ESB team. Showing the wrong one as "tax" would be worse than showing none.
+ * The tax figures `vat`, `vatValue`, `vatTotal`, `dppValue` and `taxRate`
+ * are kept under the vendor's own names for the transaction sync (ADR-035),
+ * which copies them name for name. They are not shown: the create schema maps
+ * `vatTotal` onto a column named `vatValue` and `vatValue` onto one named
+ * `vat`, so which figure is which is TBD with the ESB team (open-questions
+ * 3.2b). Showing the wrong one as "tax" would be worse than showing none.
+ *
+ * `qtyGoods` is the received quantity the line invoices, `taxId` an extra tax
+ * (besides VAT), and `poPrice` / `poDiscount` the order's figures.
  */
 readonly class PurchaseInvoiceLine implements JsonSerializable
 {
@@ -35,6 +40,18 @@ readonly class PurchaseInvoiceLine implements JsonSerializable
         public ?float $total = null,
         public ?string $costCenterName = null,
         public ?string $projectName = null,
+        public ?float $qtyGoods = null,
+        public ?int $taxId = null,
+        public ?float $taxRate = null,
+        public ?bool $vat = null,
+        public ?float $vatValue = null,
+        public ?float $vatTotal = null,
+        public ?float $dppValue = null,
+        public bool $luxuryItem = false,
+        public ?float $poPrice = null,
+        public ?float $poDiscount = null,
+        public ?int $costCenterId = null,
+        public ?int $projectId = null,
     ) {}
 
     /**
