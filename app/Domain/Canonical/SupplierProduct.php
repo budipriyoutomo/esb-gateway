@@ -14,6 +14,8 @@ readonly class SupplierProduct implements JsonSerializable
         public ?string $productName,
         public ?string $supplierProductCode,
         public ?string $uomName,
+        /** The mapping row's own id (the ERP's `ID`). */
+        public ?int $rowId = null,
     ) {}
 
     /**

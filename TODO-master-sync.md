@@ -71,11 +71,11 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
       tidak dipakai (owner, 2026-12-08).
 - [x] ADR-036 ditulis.
 - [ ] Modul master berikutnya — **owner akan menentukan**.
-- [ ] Update pricelist: edit pricelist aktif (`PUT /pricelist/{id}`) atau usulan temp baru
-      + authorize?
-- [!] Supplier `greetingID` (tidak ada endpoint list) dan perilaku `PATCH` tanpa
-      `supplierBank[]` — `docs/esb/open-questions.md` 2.8.
-- [ ] Lampiran supplier bisa diunduh dari sumber?
+- [x] Update pricelist: edit pricelist aktif (`PUT /pricelist/{id}`) (owner, 2026-12-09).
+- [x] Supplier `greetingID` dan `PATCH` tanpa `supplierBank[]` (open-questions 2.8):
+      owner, 2026-12-09 — greeting disalin apa adanya, update mengirim semua rekening,
+      paymentID tidak disalin.
+- [ ] Lampiran supplier bisa diunduh dari sumber? (Sementara tidak disalin.)
 
 ---
 
@@ -122,7 +122,7 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
       (`describeAction`), peringatan duplikat untuk Create pada `different`, dialog
       konfirmasi yang menyebut environment, riwayat event.
 - [x] Test: `MasterSyncPageTest` (10), `show.test.tsx` (4).
-- [ ] Test komponen `index.tsx`.
+- [x] Test komponen `index.tsx` (`index.test.tsx`, 6) — 2026-12-09.
 
 ## Fase M3 — Kirim ✅ (2026-12-09)
 
@@ -136,7 +136,13 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
 - [x] Penyelesaian manual `unconfirmed`: "I have checked db2" → kembali `pulled`;
       perbandingan berikutnya menunjukkan apakah write terjadi (tidak perlu operator
       memasukkan id).
-- [ ] Kirim beberapa data terpilih sekaligus (sekarang satu per satu).
+- [x] Kirim beberapa data terpilih sekaligus ✅ 2026-12-09: centang di daftar →
+      **Create** (hanya hasil `new`) atau **Update** (hanya `different`); Create pada
+      `different` tetap satu per satu (peringatan duplikat). Maks 50 per kirim, satu
+      pasangan koneksi, satu run `send`. Tiap data dibandingkan ulang dengan hash yang
+      ditampilkan daftar; berhenti pada `unconfirmed`/terhenti/busy pertama, sisanya
+      `not_sent`. `SendSyncMaster::handleMany()`, route `master-sync.send-many`.
+      Test: `MasterSyncBulkSendTest` (7), `index.test.tsx`.
 - [x] Kunci yang muncul dua kali di sumber dalam satu tarik: baris pertama dipakai,
       berikutnya dihitung `duplicate` + event `source_duplicate` (2026-12-09).
 - [ ] Data DB 2 yang dibuat/di-update dicatat di `sync_reference_map` — dikerjakan
@@ -148,13 +154,28 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
       dan spasi ganda; beda ejaan saja → `different` (Update menyamakan ejaan). List sumber
       sudah berisi data lengkap (tanpa baca detail); list db2 dibaca utuh sekali per run.
       Test: `SupplierCategoryMasterSyncTest` (16).
-- [!] **Supplier** — kunci: kode. Butuh adapter create (`POST /supplier`) dan update
-      (`PATCH /supplier/{id}`); referensi: kategori, kota/negara, COA hutang & uang muka,
-      metode bayar, bank; kontak + rekening + kode produk disalin. Terblokir
-      open-questions 2.8.
-- [ ] **Pricelist** — kunci (asumsi, cek di staging): supplier + produk + satuan +
-      currency. Create = temp pricelist → **authorize otomatis**; authorize gagal →
-      dilaporkan, create tidak dibatalkan. Update menunggu keputusan M0.
+- [x] **Supplier** ✅ 2026-12-09 — kunci: kode (tanpa beda huruf besar/kecil), atau nama.
+      Detail sumber dibaca per supplier. Referensi db2: kategori lewat nama, COA hutang &
+      uang muka harus aktif dengan nomor sama, kode produk supplier: kode produk sumber
+      dicari di `product-detail/browse` (lewat nama) lalu dicocokkan kode + satuan di db2.
+      Keputusan owner: greetingID disalin apa adanya; paymentID tidak disalin (create
+      kosong, update memakai milik db2); update mengirim semua baris (kontak lewat nama,
+      rekening lewat nomor, kode produk lewat product detail db2) + baris yang hanya ada
+      di db2. Create tanpa id → list db2 dibaca ulang. Adapter `[ESB-076]`. Test:
+      `SupplierMasterSyncTest` (8) + 1 di `MasterSyncPageTest`. Cek di staging: greetingID
+      sama antar company, `bankID` = ID baris, lampiran tidak disalin.
+- [x] **Pricelist** ✅ 2026-12-09 — kunci: kode supplier + kode produk + satuan + sign
+      currency + tanggal harga. Kode supplier & sign currency dibaca dari lookup masing-
+      masing sisi (nama bisa beda antar DB); supplier tanpa kode → kunci nama (lalu
+      blocked). Referensi db2: supplier lewat kode, currency lewat sign, produk lewat kode +
+      satuan, cabang spesifik lewat kode ("semua cabang" tetap semua). Tanpa expire date →
+      blocked. Create = `POST /pricelist` → proposal baru (dibaca sebelum & sesudah) →
+      **authorize otomatis**; tidak ketemu / lebih dari satu / authorize gagal →
+      `unconfirmed` dengan nomor proposal (tidak dihapus). Update = `PUT /pricelist/{id}`
+      ([ESB-075]) setelah `GET /pricelist/{id}` memastikan id itu membuka harga yang sama
+      (open-questions 2.4); beda → tidak dikirim. Test: `PricelistMasterSyncTest` (12) + 1
+      di `MasterSyncPageTest`, `PricelistMapperTest` (+2). Cek di staging: id list = id
+      PUT, dan apakah `POST /pricelist` selalu jadi proposal.
 - [x] **Customer** ✅ 2026-12-09 — kunci: kode (tanpa beda huruf besar/kecil), atau nama
       bila tanpa kode. Client baru `CustomerClient` ([ESB-074], juga modul Master data
       Customer). Detail sumber dibaca per customer. Referensi db2: kategori lewat nama,
@@ -180,5 +201,5 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
 - [ ] Uji tiap modul di staging: tarik → bandingkan → create satu, update satu.
 - [ ] Catat kunci yang ternyata tidak cocok, field yang ditolak ERP, dan perilaku update
       di `docs/project-state.md` + ADR-036 "Decided since".
-- [ ] `docs/04-functional-requirements.md`: bagian Master Sync; `docs/05`: nomor ESB
-      untuk adapter baru (lanjut dari `[ESB-074]`).
+- [x] `docs/04-functional-requirements.md`: bagian 7b Master Data Sync (2026-12-09);
+      `docs/05`: `[ESB-075]` untuk detail + PUT pricelist.

@@ -3,6 +3,7 @@
 namespace App\Integrations\Contracts;
 
 use App\Domain\Canonical\Supplier;
+use App\Domain\Canonical\SupplierDraft;
 use App\Domain\Canonical\SupplierPage;
 use App\Domain\Canonical\SupplierQuery;
 use App\Integrations\ESB\Exceptions\EsbException;
@@ -56,4 +57,20 @@ interface SupplierSource extends OutboundAdapter
      * @throws EsbException
      */
     public function deleteAttachments(int $id): void;
+
+    /**
+     * Create a supplier (POST /supplier). The ERP answers with no id. One
+     * attempt.
+     *
+     * @throws EsbException
+     */
+    public function createSupplier(SupplierDraft $draft): void;
+
+    /**
+     * Write over a supplier (PATCH /supplier/{supplierID}), rows included.
+     * One attempt.
+     *
+     * @throws EsbException
+     */
+    public function updateSupplier(int $id, SupplierDraft $draft): void;
 }

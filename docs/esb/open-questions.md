@@ -63,6 +63,10 @@ Row list pricelist aktif membawa `ID` ("pricelist detail row ID"), sedangkan det
 `PUT /pricelist/{pricelistID}` meminta `pricelistID` ("master pricelist ID"). Apakah nilainya
 sama? Jika tidak, bagaimana mendapatkan `pricelistID` dari row list?
 Juga: apakah `POST /pricelist` **selalu** menghasilkan pricelist temp (perlu authorize)?
+*Sementara (2026-12-09, master sync Pricelist, `[ESB-075]`):* detail `GET /pricelist/{id}`
+berisi satu `productDetailID`, jadi diasumsikan `ID` list = `pricelistID`. Sebelum setiap
+`PUT` gateway membaca detail dengan id itu dan tidak mengirim apa pun bila supplier,
+produk, atau currency-nya berbeda. Create master sync = temp + authorize otomatis.
 
 **2.5 [B] Food Cost Calculator — `POST /food-cost-calculator`.**
 Dokumentasi menyebutnya "Create a bill of materials". Apakah ini hanya kalkulasi (tidak
@@ -84,6 +88,10 @@ sampingnya.
 **2.8 [B] Supplier — create/update.**
 - `greetingID` (PIC) wajib, tetapi tidak ada endpoint daftar greeting. Dari mana nilainya?
 - `PATCH /supplier/{id}` tanpa `supplierBank[]`: apakah data rekening bank lama dihapus?
+*Sementara (2026-12-09, master sync Supplier, `[ESB-076]`, keputusan owner):* greetingID
+disalin apa adanya; update selalu mengirim semua rekening (sumber + yang hanya ada di
+db2) dengan `bankID` baris db2 — diasumsikan `bankID` = ID baris; `paymentID` tidak
+pernah disalin (create kosong, update memakai milik db2).
 
 **2.9 [B] Customer — create/update** (2026-12-09, `[ESB-074]`).
 - `greetingID` (PIC) wajib dan tidak ada endpoint daftar. *Sementara:* daftar dipegang

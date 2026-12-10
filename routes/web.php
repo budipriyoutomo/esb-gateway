@@ -1240,6 +1240,8 @@ Route::middleware('auth')->group(function () {
     Route::post('master-sync/records/{record}/settle', [MasterSyncController::class, 'settle'])
         ->whereNumber('record')
         ->name('master-sync.settle');
+    Route::post('master-sync/send-many', [MasterSyncController::class, 'sendMany'])
+        ->name('master-sync.send-many');
 
     Route::get('users', [UserController::class, 'index'])->name('users.index');
 

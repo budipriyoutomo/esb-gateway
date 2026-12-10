@@ -4,6 +4,7 @@ namespace App\Integrations\ESB\Clients;
 
 use App\Domain\Canonical\ApprovalDecision;
 use App\Domain\Canonical\PricelistDraft;
+use App\Domain\Canonical\PricelistEntry;
 use App\Domain\Canonical\PricelistPage;
 use App\Domain\Canonical\PricelistQuery;
 use App\Domain\Canonical\PurchasePrice;
@@ -16,7 +17,8 @@ use App\Integrations\ESB\Exceptions\EsbException;
 use App\Integrations\ESB\Mappers\PricelistMapper;
 
 /**
- * Adapter for ESB Core pricelists, read-only ([ESB-027]).
+ * Adapter for ESB Core pricelists: reads ([ESB-027]), proposals and their
+ * decisions ([ESB-029], [ESB-031]), and one active price (master sync).
  */
 class PricelistClient implements PricelistSource
 {
@@ -151,6 +153,28 @@ class PricelistClient implements PricelistSource
     public function updateTempPricelist(string $number, PricelistDraft $draft): void
     {
         $this->client->put(self::FAMILY, self::PATH.'/temp/'.rawurlencode($number), $this->mapper->requestFrom($draft), operation: 'pricelist.update');
+    }
+
+    /**
+     * @throws EsbException
+     *
+     * @see https://developers.esb.co.id/esb-core/#/paths/pricelist-pricelistID/get
+     */
+    public function findPrice(int $id): ?PricelistEntry
+    {
+        $envelope = $this->client->get(self::FAMILY, self::PATH.'/'.$id, operation: 'pricelist.view');
+
+        return $this->mapper->priceFromDetail($id, $envelope->resultArray());
+    }
+
+    /**
+     * @throws EsbException
+     *
+     * @see https://developers.esb.co.id/esb-core/#/paths/pricelist-pricelistID/put
+     */
+    public function updatePrice(int $id, PricelistDraft $draft): void
+    {
+        $this->client->put(self::FAMILY, self::PATH.'/'.$id, $this->mapper->priceRequestFrom($draft), operation: 'pricelist.price-update');
     }
 
     /**

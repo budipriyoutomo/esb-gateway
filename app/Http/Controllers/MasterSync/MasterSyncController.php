@@ -9,6 +9,7 @@ use App\Audit\AuditAction;
 use App\Authorization\Permission;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\MasterSync\MasterSyncPairRequest;
+use App\Http\Requests\MasterSync\SendManyMasterRecordsRequest;
 use App\Http\Requests\MasterSync\SendMasterRecordRequest;
 use App\Integrations\ESB\EsbConnectionResolver;
 use App\Jobs\CompareSyncMasters;
@@ -101,6 +102,7 @@ class MasterSyncController extends Controller
             'masterTypes' => SyncMasterTypes::options(),
             'connectionNames' => $resolver->connectionNames(),
             'canRun' => Gate::allows(Permission::RunMasterSync->value),
+            'environment' => (string) config('esb.environment'),
         ]);
     }
 
@@ -224,6 +226,49 @@ class MasterSyncController extends Controller
     }
 
     /**
+     * Send the ticked records with one action (TODO-master-sync.md M3).
+     */
+    public function sendMany(SendManyMasterRecordsRequest $request, SendSyncMaster $send): RedirectResponse
+    {
+        $action = $request->action();
+        $target = $request->targetConnection();
+        $result = $send->handleMany($request->records(), $action, $request->comparedHashes(), $this->userId());
+
+        $phrases = [
+            SyncMasterSendOutcome::Sent->value => '%d sent',
+            SyncMasterSendOutcome::Failed->value => '%d refused by '.$target.' (the reason is on the record)',
+            SyncMasterSendOutcome::Stale->value => '%d changed since you looked (review it again)',
+            SyncMasterSendOutcome::NotAllowed->value => '%d not offered for a bulk '.strtolower($action->label()).' (open it to choose)',
+            SyncMasterSendOutcome::Busy->value => '%d not sent: another run is going',
+            SyncMasterSendOutcome::Stopped->value => '%d stopped',
+            SyncMasterSendOutcome::Unconfirmed->value => '%d unconfirmed',
+            'not_sent' => '%d not sent',
+        ];
+
+        $parts = [];
+
+        foreach ($phrases as $outcome => $phrase) {
+            if ($result->count($outcome) > 0) {
+                $parts[] = sprintf($phrase, $result->count($outcome));
+            }
+        }
+
+        $message = sprintf('%s in %s: %s.', $action->label(), $target, implode(', ', $parts));
+
+        if ($result->stopped()) {
+            $message .= sprintf(' Stopped at "%s": %s', $result->stoppedAt, $result->stopReason);
+        }
+
+        $sent = $result->count(SyncMasterSendOutcome::Sent);
+        $total = array_sum($result->counts);
+        $troubled = $result->stopped() || $result->count(SyncMasterSendOutcome::Failed) > 0;
+
+        $this->toast($troubled ? 'error' : ($sent === $total ? 'success' : 'warning'), $message);
+
+        return redirect()->route('master-sync.index', ['type' => $request->masterType()->value]);
+    }
+
+    /**
      * An unconfirmed send was checked on the target by a person. The record
      * goes back to `pulled`; the next comparison shows what the target holds.
      */
@@ -292,7 +337,9 @@ class MasterSyncController extends Controller
                     $changes,
                     $changes === 1 ? '' : 's',
                     $changes === 1 ? 's' : '',
-                ),
+                ).($record->master_type === SyncMasterType::Supplier
+                    ? sprintf(' The payment method in %s is kept: it is never copied.', $target)
+                    : ''),
                 'warning' => null,
             ];
         }
@@ -306,7 +353,11 @@ class MasterSyncController extends Controller
                 $record->source_label,
                 $target,
                 $record->source_connection,
-            ),
+            ).match ($record->master_type) {
+                SyncMasterType::Pricelist => ' It is proposed as a temporary pricelist and authorized at once, so it becomes an active price right away.',
+                SyncMasterType::Supplier => sprintf(' The payment method is not copied: set it in %s afterwards.', $target),
+                default => '',
+            },
             'warning' => $record->comparison === SyncMasterComparison::Different
                 ? sprintf(
                     '%s already has %s "%s" (id %d) with the same key. The ERP may refuse the create, or keep both. Choose Update to change that one instead.',
@@ -335,6 +386,8 @@ class MasterSyncController extends Controller
             'targetId' => $record->target_id,
             'differenceCount' => count($record->differences ?? []),
             'actions' => array_map(static fn (SyncMasterAction $action): string => $action->value, $record->availableActions()),
+            // What the list shows, sent back with a bulk send (TODO-master-sync.md M3).
+            'comparedHash' => $record->compared_hash,
             'pulledAt' => $record->pulled_at?->toIso8601String(),
         ];
     }

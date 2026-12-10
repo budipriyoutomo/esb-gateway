@@ -250,6 +250,67 @@ class MasterSyncPageTest extends TestCase
     }
 
     #[Test]
+    public function a_supplier_price_create_is_explained_as_a_proposal_authorized_at_once(): void
+    {
+        $label = 'PT Sumber Pangan — BB-001 Beras Premium (KG, IDR) from 2026-11-01';
+        $record = $this->storedRecord([
+            'master_type' => SyncMasterType::Pricelist,
+            'source_key' => 'SBA|BB-001|kg|IDR|2026-11-01',
+            'source_id' => 31,
+            'source_label' => $label,
+            'payload' => ['id' => 31, 'supplierName' => 'PT Sumber Pangan', 'productCode' => 'BB-001', 'price' => 14500.25],
+            'comparison' => SyncMasterComparison::New,
+            'status' => SyncMasterStatus::Compared,
+            'draft' => ['supplierId' => 140, 'productDetailId' => 5001, 'currencyId' => 7, 'price' => 14500.25],
+            'compared_hash' => str_repeat('c', 64),
+        ]);
+
+        $this->actingAs($this->admin())->get(route('master-sync.index', ['type' => 'pricelist']))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('filters.type', 'pricelist')
+                ->has('records.data', 1)
+                ->where('records.data.0.sourceLabel', $label)
+                ->where('records.data.0.comparedHash', str_repeat('c', 64))
+                ->where('records.data.0.actions', ['create'])
+                ->where('environment', 'staging_int'));
+
+        $this->actingAs($this->admin())->get(route('master-sync.show', $record))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('actions.0.action', 'create')
+                ->where('actions.0.description', sprintf(
+                    'Creates a new supplier price "%s" in db2 with the data from default. It is proposed as a temporary pricelist and authorized at once, so it becomes an active price right away.',
+                    $label,
+                )));
+    }
+
+    #[Test]
+    public function a_supplier_s_actions_say_what_happens_to_the_payment_method(): void
+    {
+        $record = $this->storedRecord([
+            'master_type' => SyncMasterType::Supplier,
+            'source_key' => 'code:SUP-001',
+            'source_id' => 10,
+            'source_label' => 'PT Sumber Pangan (SUP-001)',
+            'payload' => ['id' => 10, 'name' => 'PT Sumber Pangan', 'code' => 'SUP-001'],
+            'comparison' => SyncMasterComparison::Different,
+            'status' => SyncMasterStatus::Compared,
+            'draft' => ['name' => 'PT Sumber Pangan', 'code' => 'SUP-001', 'categoryId' => 50],
+            'target_id' => 40,
+            'target_snapshot' => ['id' => 40, 'name' => 'PT Sumber Pangan'],
+            'differences' => [['field' => 'creditDays', 'label' => 'Credit terms (days)', 'target' => '14', 'source' => '30']],
+            'compared_hash' => str_repeat('d', 64),
+        ]);
+
+        $this->actingAs($this->admin())->get(route('master-sync.show', $record))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('actions.0.action', 'update')
+                ->where('actions.0.description', 'Overwrites supplier "PT Sumber Pangan" (id 40) in db2 with the data from default. 1 field below changes; every other field stays as it is. The payment method in db2 is kept: it is never copied.')
+                ->where('actions.1.action', 'create')
+                ->where('actions.1.description', 'Creates a new supplier "PT Sumber Pangan (SUP-001)" in db2 with the data from default. The payment method is not copied: set it in db2 afterwards.'));
+    }
+
+    #[Test]
     public function sending_writes_the_record_with_the_chosen_action(): void
     {
         $writes = [];

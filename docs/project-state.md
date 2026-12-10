@@ -3724,3 +3724,118 @@ Tidak ada kirim; integration log hanya berisi GET). Sumber `default`, tujuan `db
   baris baru di `LookupTest`, `customers/form.test.tsx` merah → hijau.
 - PHPStan, Pint, `tsc --noEmit`, `vp check`, `vp test` (528), `npm run build`: pass.
 - Suite PHP penuh: 2487 test, 2446 lulus, 41 skipped, 0 gagal.
+
+## Update 2026-12-09 (4) — Master sync Customer: email kontak ditolak ERP
+
+**Masalah (dilaporkan owner):** "Update in db_prod" gagal dengan
+`CustomerRequest.PicCustomer[0].Email: failed to validate email`. ESB memvalidasi email
+setiap PIC lebih ketat dari RFC (spasi, tanpa titik domain, beberapa alamat ditolak),
+dan gateway mengirim email db1 apa adanya.
+
+**Perbaikan**
+- `CustomerMapper`: email dan HP kontak di-trim saat dibaca.
+- `CustomerMaster::resolve()`: email kontak sumber yang tidak lolos
+  `FILTER_VALIDATE_EMAIL` → `blocked` dengan alasan per kontak ("Correct it in default,
+  then pull again").
+- `CustomerMaster::update()`: kontak yang hanya ada di db2 (ikut dikirim ulang) dengan
+  email yang ditolak ERP → tidak dikirim, outcome `Stopped`, status dikembalikan.
+- Form Master data Customer: aturan `email:filter` (sama dengan pemeriksaan di atas).
+- Record yang sudah `failed` di environment owner: jalankan **Pull and compare** lagi;
+  alasan block-nya akan tampil.
+
+**Checks:** `CustomerMasterSyncTest` (+2), `CustomerFormTest` (+2 kasus) merah → hijau;
+`tests/Feature/MasterSync` + `tests/Feature/Customers` hijau; PHPStan, Pint pass.
+
+## Update 2026-12-09 (5) — Master sync Pricelist (supplier price) ([ESB-075], ADR-036)
+
+**Keputusan owner:** update pricelist = edit pricelist aktif lewat `PUT /pricelist/{id}`.
+
+**Selesai**
+- `App\Sync\Masters\Types\PricelistMaster` + `SyncMasterType::Pricelist` ("Supplier price").
+  Kunci: kode supplier + kode produk + satuan + sign currency + tanggal harga; kode dan sign
+  dibaca dari lookup tiap sisi (nama bisa beda antar DB). Cabang spesifik dicocokkan lewat
+  kode; tanpa expire date → `blocked`.
+- Create: `POST /pricelist` → proposal baru dicari (daftar waiting dibaca sebelum & sesudah)
+  → **authorize otomatis**. Tidak ketemu / lebih dari satu / authorize gagal → `unconfirmed`
+  dengan nomor proposal; proposal tidak dihapus.
+- Update: `GET /pricelist/{id}` dulu untuk memastikan id itu harga yang sama (open-questions
+  2.4), lalu `PUT /pricelist/{id}`. Beda → tidak dikirim (`Stopped`).
+- `PricelistSource::findPrice()` / `updatePrice()`, `PricelistEntry::$currencyId`.
+- `SendSyncMaster`: tipe master bisa menghentikan kirim sebelum write
+  (`SyncMasterNotWritten`) atau melaporkan write yang hasilnya tidak pasti
+  (`SyncMasterWriteUnconfirmed`).
+- Penjelasan aksi Create untuk Pricelist menyebut proposal + authorize otomatis.
+- Docs: `[ESB-075]`, ADR-036 "Decided since", open-questions 2.4, `TODO-master-sync.md`.
+
+**Assumptions / TBD (cek di staging)**
+- `ID` di list pricelist = `pricelistID` untuk GET/PUT (dijaga pemeriksaan sebelum PUT).
+- `POST /pricelist` selalu menjadi proposal status 38 (Waiting For Approval).
+- `PUT /pricelist/{id}` tidak membuat proposal baru dan tidak mengubah nomor pricelist.
+
+**Tersisa (master sync)**
+- Supplier `[!]` (open-questions 2.8); kirim beberapa data sekaligus; test komponen
+  `master-sync/index`; M5 (uji staging, docs/04).
+
+**Checks:** TDD — `PricelistMasterSyncTest` (12), `MasterSyncPageTest` (+1),
+`PricelistMapperTest` (+2) merah → hijau; `tests/Feature/MasterSync` (59) hijau; Pint,
+PHPStan pass. Suite PHP penuh: 2504 test, 2463 lulus, 41 skipped, 0 gagal. Tidak ada
+perubahan frontend (jenis master baru datang dari server).
+
+## Update 2026-12-09 (6) — Master sync: kirim massal, test halaman index, docs/04
+
+**Selesai**
+- Kirim beberapa data sekaligus: centang di daftar `/master-sync` → "Create N in db2"
+  (hanya hasil `new`) atau "Update N in db2" (hanya `different`), dialog konfirmasi
+  menyebut environment dan daftar data. `POST /master-sync/send-many`
+  (`SendManyMasterRecordsRequest`, maks 50, satu jenis + pasangan koneksi) →
+  `SendSyncMaster::handleMany()`: satu run `send`, tiap data dibandingkan ulang dengan
+  `compared_hash` dari daftar; ditolak → `failed` dan lanjut; `unconfirmed`/terhenti/busy
+  → berhenti, sisanya `not_sent`. Toast merangkum hasilnya.
+- Daftar mengirim `comparedHash` dan `environment`.
+- Test komponen `master-sync/index.test.tsx` (6).
+- `docs/04` bagian 7b Master Data Sync; ADR-036 "Decided since" (bulk send);
+  `TODO-master-sync.md` M2/M3/M5.
+
+**Tersisa (master sync)**
+- Supplier `[!]` (open-questions 2.8); `sync_reference_map` ikut modul Supplier.
+- M5: uji tiap modul di staging.
+
+**Checks:** TDD — `MasterSyncBulkSendTest` (7), `index.test.tsx` (4 baru merah → hijau),
+`MasterSyncPageTest` (+3 asersi); `tests/Feature/MasterSync` 66 hijau; Pint, PHPStan,
+`tsc --noEmit`, `vp check`, `vp test` (534), `npm run build`: pass. Suite PHP penuh:
+2511 test, 2470 lulus, 41 skipped, 0 gagal (run pertama 1 gagal tanpa rincian, run ulang
+bersih — kemungkinan test yang flaky; belum diidentifikasi).
+
+## Update 2026-12-09 (7) — Master sync Supplier ([ESB-076], ADR-036)
+
+**Keputusan owner (open-questions 2.8):** greetingID kontak disalin apa adanya; paymentID
+tidak disalin (create kosong, update memakai milik db2); update mengirim daftar rekening
+lengkap (sumber + yang hanya ada di db2).
+
+**Selesai**
+- `App\Sync\Masters\Types\SupplierMaster` + `SyncMasterType::Supplier`. Kunci kode/nama;
+  detail sumber per supplier; kategori lewat nama; COA hutang & uang muka harus aktif;
+  kode produk supplier → kode produk sumber (`product-detail/browse` lewat nama) → product
+  detail db2 lewat kode + satuan. Update: baris sumber membawa ID baris db2 (kontak lewat
+  nama, rekening lewat nomor, kode produk lewat product detail) + baris yang hanya ada di
+  db2; kontak db2 bukan default lagi bila sumber punya default.
+- `SupplierSource::createSupplier()` / `updateSupplier()` (`POST /supplier`,
+  `PATCH /supplier/{id}`), `SupplierDraft`, `SupplierMapper::requestFrom()`;
+  `SupplierContact::$greetingId`, `SupplierProduct::$rowId`.
+- `ReferenceResolver::supplierCategoryNamed()` dan `sourceProductDetailCode()`.
+- Penjelasan aksi Supplier menyebut nasib metode bayar.
+- Docs: `[ESB-076]`, ADR-036, open-questions 2.8, `docs/04` 7b, `TODO-master-sync.md`.
+
+**Assumptions / TBD (cek di staging)**
+- ID greeting sama antar company; `bankID` di detail = ID baris rekening.
+- `POST /supplier` tidak mengembalikan id (list db2 dibaca ulang).
+- Lampiran supplier tidak disalin.
+
+**Tersisa (master sync):** M5 uji staging semua modul; `sync_reference_map` untuk data yang
+dibuat master sync belum diisi (resolver transaksi tetap mencocokkan supplier lewat kode,
+jadi tidak memengaruhi kebenaran).
+
+**Checks:** TDD — `SupplierMasterSyncTest` (8), `MasterSyncPageTest` (+1) merah → hijau;
+`tests/Feature/MasterSync` 75 hijau; `tests/Feature/Suppliers` + unit ESB hijau; Pint,
+PHPStan pass. Suite PHP penuh: 2520 test, 2479 lulus, 41 skipped, 0 gagal. Tidak ada
+perubahan frontend.

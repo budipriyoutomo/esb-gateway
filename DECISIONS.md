@@ -2078,7 +2078,7 @@ edited / nothing is changed on the target" rule for master data only
 - Whether "update" of a pricelist should edit the active pricelist (`PUT
   /pricelist/{id}`) or propose a new temporary pricelist and authorize it.
 
-**Decided since** (2026-12-09, Phases M1–M4 for supplier category and customer price)
+**Decided since** (2026-12-09, Phases M1–M4 for supplier category, customer price, customer and supplier price)
 - Master runs have their own table, `sync_master_runs`, rather than a `master_type`
   column on `sync_runs`: the transaction run model casts `document_type` to its enum,
   and the transaction screen's run list stays free of master runs.
@@ -2123,3 +2123,40 @@ edited / nothing is changed on the target" rule for master data only
   number) -- followed by every row only the target has, unchanged except that it stops
   being the default contact when the source names one. The comparison compares exactly
   what the update would leave.
+- **Supplier price / Pricelist** (2026-12-09) key: supplier code, product code, unit,
+  currency sign and price date. The list rows carry only ids and names, and names
+  differ between databases, so each side's supplier codes and currency signs are read
+  from that side's own lookup lists; a supplier with no code there is keyed by its
+  name (and then blocked). The target's supplier and currency are matched by code /
+  sign, the product detail by code and unit, and each specific branch by its code;
+  "all branches" stays all. A price with no expire date is blocked (the ERP requires
+  one). An update changes price, expire date and branches.
+  - **Create** = propose (`POST /pricelist`) and **authorize at once**. The proposals
+    waiting for approval are read before and after; only the one new proposal holding
+    exactly this price is authorized. None, several, or a failed authorize →
+    `unconfirmed`, with the proposal number in the reason; it is never deleted.
+  - **Update** = `PUT /pricelist/{id}` on the matched active price (owner, 2026-12-09,
+    instead of a new proposal). Because the list id is not documented to be the id PUT
+    takes (open-questions 2.4), the price is read by that id first; a different
+    supplier, product detail or currency → nothing is sent.
+  - A type may now stop a send before writing (`SyncMasterNotWritten` → the record goes
+    back) or report a write whose result is uncertain (`SyncMasterWriteUnconfirmed` →
+    `unconfirmed` with its own reason).
+- **Supplier** (2026-12-09, owner decisions) key: the code without case, or the name.
+  The source's detail is read per supplier. The target's category is matched by name;
+  payable and advance purchase accounts must be active there with the same numbers; a
+  supplier product code's product is looked up at the source by name in
+  `product-detail/browse` (the row names only its detail id) and matched in the target
+  by code and unit. Greeting ids are copied as they are. The payment method is never
+  copied (its list is unreadable): a create sends none, an update sends the target's
+  own. An update sends every row -- the source's with the target row ids (contacts by
+  name, bank accounts by number, product codes by product detail), then the target's
+  own -- so nothing is dropped whatever the ERP does with omitted rows.
+- **Bulk send** (2026-12-09): the operator ticks records on the list and chooses one
+  action. Create goes only to `new` records: a create beside a matching target record
+  carries a duplicate warning and stays a one-record decision. At most 50 per request,
+  one connection pair, one `send` run, in the order ticked. Each record is still
+  compared again and checked against the hash the list showed (a changed one is skipped,
+  `stale`); a refusal fails that record and the batch goes on; the first `unconfirmed`,
+  stopped or busy send stops the batch and the rest count as `not_sent`. The batch
+  reuses one type instance and one reference resolver, so lists are read once.

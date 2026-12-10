@@ -16,6 +16,8 @@ export type MasterRecordSummary = {
     differenceCount: number;
     /** The actions the operator may choose now: 'create' and/or 'update'. */
     actions: string[];
+    /** The comparison the list shows; a bulk send sends it back. */
+    comparedHash: string | null;
     pulledAt: string | null;
 };
 

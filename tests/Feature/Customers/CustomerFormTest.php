@@ -149,6 +149,9 @@ class CustomerFormTest extends MasterDataFormTestCase
             // Only a greeting the gateway knows (config esb.customer_greetings).
             [['pics' => [[...$pic, 'greetingId' => 9]]], 'pics.0.greetingId'],
             [['pics' => [[...$pic, 'email' => 'not-an-email']]], 'pics.0.email'],
+            // The ERP's own check is stricter than RFC: no address without a domain dot, no lists.
+            [['pics' => [[...$pic, 'email' => 'rina@example']]], 'pics.0.email'],
+            [['pics' => [[...$pic, 'email' => 'a@b.com; c@d.com']]], 'pics.0.email'],
             [['branches' => [['id' => null, 'name' => '', 'active' => true]]], 'branches.0.name'],
             [['taxAddress' => ['referMain' => false, 'address' => str_repeat('a', 201)]], 'taxAddress.address'],
         ];

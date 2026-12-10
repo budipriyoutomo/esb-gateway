@@ -4,6 +4,7 @@ namespace App\Integrations\Contracts;
 
 use App\Domain\Canonical\ApprovalDecision;
 use App\Domain\Canonical\PricelistDraft;
+use App\Domain\Canonical\PricelistEntry;
 use App\Domain\Canonical\PricelistPage;
 use App\Domain\Canonical\PricelistQuery;
 use App\Domain\Canonical\PurchasePrice;
@@ -66,6 +67,23 @@ interface PricelistSource extends OutboundAdapter
      * @throws EsbException a not-found refusal surfaces as EsbNotFoundException
      */
     public function updateTempPricelist(string $number, PricelistDraft $draft): void;
+
+    /**
+     * One active price by id (GET /pricelist/{pricelistID}), or null when
+     * the answer holds none. Whether a list row's `ID` is this id is not
+     * documented (open-questions 2.4): callers check what it opens.
+     *
+     * @throws EsbException a not-found refusal surfaces as EsbNotFoundException
+     */
+    public function findPrice(int $id): ?PricelistEntry;
+
+    /**
+     * Overwrite one active price (PUT /pricelist/{pricelistID}). The draft
+     * holds exactly one line. One attempt.
+     *
+     * @throws EsbException
+     */
+    public function updatePrice(int $id, PricelistDraft $draft): void;
 
     /**
      * The active price of each product detail for a supplier and currency on

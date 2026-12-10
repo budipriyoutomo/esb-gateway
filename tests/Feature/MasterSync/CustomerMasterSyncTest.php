@@ -243,6 +243,45 @@ class CustomerMasterSyncTest extends TestCase
     }
 
     #[Test]
+    public function a_contact_email_is_trimmed_and_one_the_erp_would_refuse_blocks_the_customer(): void
+    {
+        $pic = CoreCustomer::detail()['customerPic'][0];
+        $this->esb[self::SOURCE_HOST]['customers'][CoreCustomer::ID] = CoreCustomer::detail(['customerPic' => [
+            [...$pic, 'email' => ' rina@example.test '],
+            [...$pic, 'picCustomerID' => 12, 'picName' => 'Budi', 'email' => 'budi@', 'flagDefault' => 0],
+            [...$pic, 'picCustomerID' => 13, 'picName' => 'Sari', 'email' => 'a@b.com; c@d.com', 'flagDefault' => 0],
+        ]]);
+
+        $record = $this->pullAndCompare();
+
+        $this->assertSame('rina@example.test', $record->payload['pics'][0]['email']);
+        $this->assertSame(SyncMasterComparison::Blocked, $record->comparison);
+        $this->assertSame([
+            'Contact "Budi": email "budi@" is not an address the ERP accepts. Correct it in default, then pull again.',
+            'Contact "Sari": email "a@b.com; c@d.com" is not an address the ERP accepts. Correct it in default, then pull again.',
+        ], $record->block_reasons);
+    }
+
+    #[Test]
+    public function an_update_is_not_sent_when_a_contact_only_db2_has_carries_an_email_the_erp_would_refuse(): void
+    {
+        $this->givenTarget(410, [
+            'phone1' => '021999999',
+            'customerPic' => [
+                ['picCustomerID' => 502, 'greetingID' => 1, 'picName' => 'Joko', 'cellPhone' => null, 'email' => 'joko@', 'flagDefault' => 1, 'flagSendingSOEmail' => 0, 'flagActive' => 1],
+            ],
+        ]);
+        $record = $this->pullAndCompare();
+
+        $result = app(SendSyncMaster::class)->handle($record, SyncMasterAction::Update, (string) $record->compared_hash, null);
+
+        $this->assertSame(SyncMasterSendOutcome::Stopped, $result->outcome);
+        $this->assertStringContainsString('Contact "Joko" in db2 has email "joko@", which the ERP refuses', $result->message);
+        $this->assertSame([], $this->targetWrites);
+        $this->assertSame(SyncMasterStatus::Compared, $record->refresh()->status);
+    }
+
+    #[Test]
     public function a_matched_customer_lists_the_fields_and_rows_that_differ(): void
     {
         $this->givenTarget(410, [

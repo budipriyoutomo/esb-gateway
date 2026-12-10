@@ -5,6 +5,7 @@ namespace App\Integrations\ESB\Mappers;
 use App\Domain\Canonical\Supplier;
 use App\Domain\Canonical\SupplierBankAccount;
 use App\Domain\Canonical\SupplierContact;
+use App\Domain\Canonical\SupplierDraft;
 use App\Domain\Canonical\SupplierProduct;
 use App\Domain\Canonical\SupplierSummary;
 use App\Integrations\ESB\Clients\SupplierClient;
@@ -96,6 +97,7 @@ class SupplierMapper
                 email: $this->nullableString($pic['email'] ?? null),
                 isDefault: $this->flag($pic['flagDefault'] ?? null),
                 sendsPurchaseOrderEmail: $this->flag($pic['flagSendingPOEmail'] ?? null),
+                greetingId: $this->nullableId($pic['greetingID'] ?? null),
             )),
             bankAccounts: $this->each($result['supplierBank'] ?? null, fn (array $bank) => new SupplierBankAccount(
                 bankId: $this->nullableId($bank['bankID'] ?? null),
@@ -111,6 +113,7 @@ class SupplierMapper
                 productName: $this->nullableString($product['productName'] ?? null),
                 supplierProductCode: $this->nullableString($product['externalProductCode'] ?? null),
                 uomName: $this->nullableString($product['uomName'] ?? null),
+                rowId: $this->nullableId($product['ID'] ?? null),
             )),
             createdBy: $this->nullableString($result['createdBy'] ?? null),
             createdAt: $this->nullableString($result['createdDate'] ?? null),
@@ -150,5 +153,67 @@ class SupplierMapper
         }
 
         return count(array_filter($attachments, static fn (mixed $url): bool => is_string($url) && trim($url) !== ''));
+    }
+
+    /**
+     * The body of POST /supplier and PATCH /supplier/{supplierID}
+     * (master sync, [ESB-076]). Empty optional values are not sent; a row id
+     * is sent only when the row is the target's own.
+     *
+     * @return array<string, mixed>
+     */
+    public function requestFrom(SupplierDraft $draft): array
+    {
+        $text = static fn (?string $value): ?string => $value !== null && trim($value) !== '' ? $value : null;
+
+        $body = [
+            'supplierName' => $draft->name,
+            'supplierCode' => $text($draft->code),
+            'supplierCategoryID' => $draft->categoryId,
+            'address' => $text($draft->address),
+            'city' => $text($draft->city),
+            'state' => $text($draft->state),
+            'country' => $text($draft->country),
+            'zipCode' => $text($draft->zipCode),
+            'phone1' => $text($draft->phone1),
+            'phone2' => $text($draft->phone2),
+            'fax' => $text($draft->fax),
+            'npwp' => $text($draft->npwp),
+            'notes' => $text($draft->notes),
+            'dueDate' => $draft->creditDays,
+            'payableCoaNo' => $draft->payableCoaNo,
+            'advancePurchaseCoaNo' => $draft->advancePurchaseCoaNo,
+            'paymentID' => $draft->paymentMethodId,
+            'vatSubject' => $draft->vatSubject,
+            'lockVAT' => $draft->lockVat,
+            'flagInvoiceOnReceipt' => $draft->invoiceOnReceipt,
+        ];
+
+        $body = array_filter($body, static fn (mixed $value): bool => $value !== null);
+
+        $body['supplierPic'] = array_map(static fn (SupplierContact $pic): array => array_filter([
+            'picSupplierID' => $pic->id,
+            'picName' => $pic->name,
+            'greetingID' => $pic->greetingId,
+            'cellPhone' => $text($pic->cellPhone),
+            'email' => $text($pic->email),
+            'flagDefault' => (bool) $pic->isDefault,
+            'flagSendingPOEmail' => (bool) $pic->sendsPurchaseOrderEmail,
+        ], static fn (mixed $value): bool => $value !== null), $draft->contacts);
+
+        $body['supplierBank'] = array_map(static fn (SupplierBankAccount $bank): array => array_filter([
+            'bankID' => $bank->bankId,
+            'bankName' => $text($bank->bankName),
+            'bankAccountName' => $text($bank->accountName),
+            'bankAccountNumber' => $text($bank->accountNumber),
+        ], static fn (mixed $value): bool => $value !== null), $draft->bankAccounts);
+
+        $body['supplierProduct'] = array_map(static fn (SupplierProduct $product): array => array_filter([
+            'ID' => $product->rowId,
+            'productDetailID' => $product->productDetailId,
+            'externalProductCode' => $text($product->supplierProductCode),
+        ], static fn (mixed $value): bool => $value !== null), $draft->products);
+
+        return $body;
     }
 }

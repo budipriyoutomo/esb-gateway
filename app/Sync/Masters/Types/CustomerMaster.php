@@ -190,8 +190,19 @@ final class CustomerMaster implements SyncableMaster
         }
 
         foreach ($pics as $pic) {
+            $name = trim((string) ($pic['name'] ?? ''));
+
             if (! is_numeric($pic['greetingId'] ?? null)) {
-                $reasons[] = sprintf('Contact "%s" has no greeting.', trim((string) ($pic['name'] ?? '')));
+                $reasons[] = sprintf('Contact "%s" has no greeting.', $name);
+            }
+
+            if (! self::acceptedEmail($pic['email'] ?? null)) {
+                $reasons[] = sprintf(
+                    'Contact "%s": email "%s" is not an address the ERP accepts. Correct it in %s, then pull again.',
+                    $name,
+                    (string) $pic['email'],
+                    $references->sourceName(),
+                );
             }
         }
 
@@ -272,9 +283,25 @@ final class CustomerMaster implements SyncableMaster
             throw new EsbConfigurationException(sprintf('%s no longer has customer %d, so nothing was sent.', $target->name(), $targetId));
         }
 
+        $merged = self::merged($draft, self::payloadOf($current));
+
+        // A row only the target has is sent back as it is, and the ERP
+        // validates it again: refuse here, before anything is sent.
+        foreach (self::rows($merged['pics'] ?? null) as $pic) {
+            if (! self::acceptedEmail($pic['email'] ?? null)) {
+                throw new EsbConfigurationException(sprintf(
+                    'Contact "%s" in %s has email "%s", which the ERP refuses, and an update sends every contact back. Nothing was sent. Correct it in %s, then compare again.',
+                    trim((string) ($pic['name'] ?? '')),
+                    $target->name(),
+                    (string) $pic['email'],
+                    $target->name(),
+                ));
+            }
+        }
+
         unset($this->targetIds[$target->name()], $this->targetCustomers[$target->name()][$targetId]);
 
-        $target->make(CustomerSource::class)->updateCustomer($targetId, self::draftOf(self::merged($draft, self::payloadOf($current))));
+        $target->make(CustomerSource::class)->updateCustomer($targetId, self::draftOf($merged));
     }
 
     /**
@@ -537,6 +564,19 @@ final class CustomerMaster implements SyncableMaster
     private static function rows(mixed $rows): array
     {
         return is_array($rows) ? array_values(array_filter($rows, 'is_array')) : [];
+    }
+
+    /**
+     * No email, or one the ERP's check accepts: its validator refuses what
+     * FILTER_VALIDATE_EMAIL refuses (no domain dot, spaces, several addresses).
+     */
+    private static function acceptedEmail(mixed $email): bool
+    {
+        if ($email === null || (is_string($email) && trim($email) === '')) {
+            return true;
+        }
+
+        return is_string($email) && filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
     }
 
     private static function normalisedName(mixed $name): string

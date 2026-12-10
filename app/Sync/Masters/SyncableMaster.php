@@ -94,6 +94,8 @@ interface SyncableMaster
      *
      * @throws EsbException see mayHaveBeenApplied()
      * @throws EsbConfigurationException nothing was sent
+     * @throws SyncMasterNotWritten stopped before writing
+     * @throws SyncMasterWriteUnconfirmed written; what the target holds is not certain
      */
     public function create(EsbConnectionScope $target, array $draft): ?int;
 
@@ -104,6 +106,8 @@ interface SyncableMaster
      *
      * @throws EsbException see mayHaveBeenApplied()
      * @throws EsbConfigurationException nothing was sent
+     * @throws SyncMasterNotWritten stopped before writing
+     * @throws SyncMasterWriteUnconfirmed written; what the target holds is not certain
      */
     public function update(EsbConnectionScope $target, int $targetId, array $draft): void;
 }

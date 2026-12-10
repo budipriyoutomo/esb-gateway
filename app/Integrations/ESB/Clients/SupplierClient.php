@@ -3,6 +3,7 @@
 namespace App\Integrations\ESB\Clients;
 
 use App\Domain\Canonical\Supplier;
+use App\Domain\Canonical\SupplierDraft;
 use App\Domain\Canonical\SupplierPage;
 use App\Domain\Canonical\SupplierQuery;
 use App\Integrations\Contracts\SupplierSource;
@@ -114,5 +115,25 @@ class SupplierClient implements SupplierSource
     public function deleteAttachments(int $id): void
     {
         $this->client->delete(self::FAMILY, '/supplier/'.$id.'/attachment', operation: 'supplier.detach');
+    }
+
+    /**
+     * @throws EsbException
+     *
+     * @see https://developers.esb.co.id/esb-core/#/paths/supplier/post
+     */
+    public function createSupplier(SupplierDraft $draft): void
+    {
+        $this->client->post(self::FAMILY, self::PATH, $this->mapper->requestFrom($draft), operation: 'supplier.create');
+    }
+
+    /**
+     * @throws EsbException
+     *
+     * @see https://developers.esb.co.id/esb-core/#/paths/supplier-supplierID/patch
+     */
+    public function updateSupplier(int $id, SupplierDraft $draft): void
+    {
+        $this->client->patch(self::FAMILY, self::PATH.'/'.$id, $this->mapper->requestFrom($draft), operation: 'supplier.update');
     }
 }

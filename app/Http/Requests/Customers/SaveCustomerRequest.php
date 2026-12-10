@@ -88,7 +88,8 @@ class SaveCustomerRequest extends BaseFormRequest
             'pics.*.greetingId' => ['required', 'integer', Rule::in(CustomerGreetings::ids())],
             'pics.*.name' => ['required', 'string', 'max:50'],
             'pics.*.cellPhone' => ['nullable', 'string', 'max:20'],
-            'pics.*.email' => ['nullable', 'email', 'max:50'],
+            // filter, not RFC: the ERP refuses an address without a domain dot.
+            'pics.*.email' => ['nullable', 'email:filter', 'max:50'],
             'pics.*.isDefault' => ['required', 'boolean'],
             'pics.*.sendSoEmail' => ['required', 'boolean'],
             'pics.*.active' => ['required', 'boolean'],

@@ -10,10 +10,13 @@ use App\Domain\Canonical\ProductDetailOption;
 use App\Domain\Canonical\ProductUnits;
 use App\Domain\Canonical\PurchaseRequestTemplateLine;
 use App\Domain\Canonical\RequestTemplate;
+use App\Domain\Canonical\SupplierCategoryQuery;
+use App\Domain\Canonical\SupplierCategorySummary;
 use App\Integrations\Contracts\CoaAccountSource;
 use App\Integrations\Contracts\DocumentTemplateSource;
 use App\Integrations\Contracts\LookupSource;
 use App\Integrations\Contracts\PurchaseRequestSource;
+use App\Integrations\Contracts\SupplierCategorySource;
 use App\Integrations\ESB\EsbConnectionScope;
 use App\Integrations\ESB\Exceptions\EsbException;
 use App\Integrations\ESB\Exceptions\EsbNotFoundException;
@@ -52,6 +55,10 @@ use Illuminate\Database\Eloquent\Builder;
  * currency by its name or sign, both read per run and not remembered, as the
  * price names them only that way. Since the customer master sync: a customer
  * category by its name and a sales representative by its code, remembered.
+ *
+ * Since the supplier master sync: a supplier category by its name (read
+ * whole once per run, not remembered), and a product detail's source code
+ * from the source's product-detail browse, searched by the product's name.
  *
  * Built for one validation run. Every list is read at most once per run.
  * Only reads, from both connections.
@@ -120,6 +127,20 @@ final class ReferenceResolver
      * @var array<string, list<ProductUnits>>
      */
     private array $products = [];
+
+    /** @var list<SupplierCategorySummary>|null the target's supplier categories, read once */
+    private ?array $supplierCategories = null;
+
+    /** @var array<int, string|null> source product codes by product detail id (null: not found) */
+    private array $sourceDetailCodes = [];
+
+    /** Pages of the source's product-detail browse read for one name, at most. */
+    private const MAX_PRODUCT_DETAIL_PAGES = 10;
+
+    /** The target's supplier categories are read in pages of this many, at most MAX_CATEGORY_PAGES. */
+    private const CATEGORY_PAGE_SIZE = 100;
+
+    private const MAX_CATEGORY_PAGES = 50;
 
     /**
      * Source products by id, read once per run (null: not found).
@@ -329,6 +350,83 @@ final class ReferenceResolver
         }
 
         return $this->remember(self::CUSTOMER_CATEGORY, $key, new ResolvedReference((int) $matches[0]->value, $sourceCategory->label, $matches[0]->label));
+    }
+
+    /**
+     * The target's active supplier category with this name (ignoring case
+     * and spacing). Categories have no code. Not remembered: a name is no
+     * stable key.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function supplierCategoryNamed(string $name): ResolvedReference
+    {
+        if ($this->supplierCategories === null) {
+            $categories = $this->target->make(SupplierCategorySource::class);
+            $this->supplierCategories = [];
+            $page = 1;
+
+            do {
+                $result = $categories->listCategories(new SupplierCategoryQuery(page: $page, limit: self::CATEGORY_PAGE_SIZE));
+                array_push($this->supplierCategories, ...$result->categories);
+                $page++;
+            } while (($result->pagination?->hasMorePages() ?? false) && $result->categories !== [] && $page <= self::MAX_CATEGORY_PAGES);
+        }
+
+        $wanted = self::normalise($name);
+        $matches = array_values(array_filter(
+            $this->supplierCategories,
+            static fn (SupplierCategorySummary $category): bool => $category->id !== null
+                && $category->active !== false
+                && self::normalise($category->name) === $wanted,
+        ));
+
+        if (count($matches) !== 1) {
+            throw new UnresolvedReference(sprintf(
+                'Supplier category "%s": %s has %s with this name.%s',
+                trim($name),
+                $this->targetName(),
+                $matches === [] ? 'no active supplier category' : count($matches).' active supplier categories',
+                $matches === [] ? ' Sync the supplier category first.' : '',
+            ));
+        }
+
+        return new ResolvedReference((int) $matches[0]->id, trim($name), $matches[0]->name);
+    }
+
+    /**
+     * The source's product code for a product detail named only by its id
+     * and product name (a supplier's product codes): the source's
+     * product-detail browse, searched by that name.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function sourceProductDetailCode(int $productDetailId, ?string $productName): string
+    {
+        if (! array_key_exists($productDetailId, $this->sourceDetailCodes)) {
+            $lookup = $this->source->make(LookupSource::class);
+            $code = null;
+            $page = 1;
+            $search = trim((string) $productName);
+
+            do {
+                $result = $lookup->lookup(LookupKind::ProductDetails, new LookupQuery(search: $search === '' ? null : $search, page: $page, limit: 100));
+                $option = $this->find($result->options, static fn (LookupOption $option): bool => $option->value === (string) $productDetailId);
+                $code = $option?->code;
+                $page++;
+            } while ($code === null && $result->hasMore && $page <= self::MAX_PRODUCT_DETAIL_PAGES);
+
+            $this->sourceDetailCodes[$productDetailId] = $code !== null && trim($code) !== '' ? trim($code) : null;
+        }
+
+        return $this->sourceDetailCodes[$productDetailId] ?? throw new UnresolvedReference(sprintf(
+            'product detail #%d (%s) cannot be found at %s, so its code is not known.',
+            $productDetailId,
+            trim((string) $productName),
+            $this->sourceName(),
+        ));
     }
 
     /**

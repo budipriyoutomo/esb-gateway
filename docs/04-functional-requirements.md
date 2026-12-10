@@ -204,6 +204,58 @@ recorded in `sync_document_events`, which is append-only.
 See `docs/07-database-design.md` (`sync_runs`, `sync_documents`,
 `sync_document_events`, `sync_reference_map`) and `DECISIONS.md` (ADR-035).
 
+### 7b. Master Data Sync (one ESB database to another)
+
+**Implemented** (ADR-036) for supplier categories, suppliers, customers, customer prices
+and supplier prices (pricelist).
+**Not yet tried on staging.** The plan is `TODO-master-sync.md`.
+
+Purpose: copy master data from one ESB database (the `default` connection) into another
+(a named connection), with a person choosing, record by record, whether to **create** it
+in the target or **update** the matching one.
+
+Steps, from the Master sync page (System):
+
+1. **Pull and compare** (reads only). Every record of the chosen type is read from the
+   source and matched in the target by its natural key (a code, or a name where there is
+   none), never by a source id. Each record gets one result:
+   `new` (not in the target → Create), `different` (one match with fields that differ →
+   Update, or Create with a duplicate warning), `same` (nothing to do), `ambiguous`
+   (several matches → fix the target first), or `blocked` (a reference the record names
+   is missing in the target, or the record is inactive at the source; every reason is
+   listed).
+2. **Send** (the only write). On a record's page the operator sees the source and the
+   target side by side, the fields an update changes (old → new) and what each action
+   will do, then confirms; the dialog names the target and its environment. Or the
+   operator ticks several records on the list and sends them together: **Create** for
+   records the target lacks, **Update** for records that differ. A create next to a
+   matching target record is only offered one record at a time. Each record is compared
+   again right before its write and skipped if the result is not what the operator saw.
+   A write is never retried. A refusal marks the record `failed` (it may be sent again);
+   an unclear outcome marks it `unconfirmed` and stops a bulk send, and a person settles
+   it after looking in the target.
+
+Per type:
+
+| Type | Key | Notes |
+|---|---|---|
+| Supplier category | name (case and doubled spaces ignored) | Update makes the target's spelling the source's. |
+| Supplier | code, or the name when there is none | Category by name, payable and advance purchase accounts by number, each supplier product code's product by code and unit. Contacts (greeting copied as it is), bank accounts and product codes are copied; rows only the target has are kept. The payment method is never copied: empty on create, kept on update. |
+| Customer | code, or the name when there is none | Category by name, sales representative by code, receivable account by number. Contacts, branches and bank accounts are copied; rows only the target has are kept. |
+| Customer price | customer name + product code + unit + currency + price date | A price from another date is a new row. Update changes price and expire date. |
+| Supplier price | supplier code + product code + unit + currency sign + price date | Create proposes a temporary pricelist and authorizes it at once. Update edits the active price, after checking the target id opens that very price. A price without an expire date is blocked. |
+
+Rules that do not change: the gateway never deletes, deactivates or restores anything in
+the target; inactive source records are never sent; master and transaction runs are not
+mixed; one run (pull, compare or send) at a time per type and connection pair.
+
+Permissions (Super Admin only until the business decides otherwise):
+`master-sync.view` to see the pages and `master-sync.run` to pull, compare, send and
+settle. Pull and compare requests, sent and unconfirmed records, and manual settles
+write audit rows; each record's history is in `sync_master_record_events`.
+
+See `docs/07-database-design.md` and `DECISIONS.md` (ADR-036).
+
 ### 8. Provider & Sync Management (foundational, not yet implemented)
 
 As soon as a second external system is contracted, this module governs it:

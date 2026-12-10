@@ -49,7 +49,24 @@ class PricelistMapper
             priceDate: $this->nullableString($row['priceDate'] ?? null),
             expireDate: $this->nullableString($row['expireDate'] ?? null),
             branches: $this->scope($row['applicableBranch'] ?? null),
+            currencyId: $this->nullableId($row['currencyID'] ?? null),
         );
+    }
+
+    /**
+     * GET /pricelist/{pricelistID}: one price, shaped as a list row. The
+     * detail names the unit `unitName` and carries neither id nor number;
+     * the id asked for is kept. Null when it holds no product detail.
+     *
+     * @param  array<mixed>  $result
+     */
+    public function priceFromDetail(int $id, array $result): ?PricelistEntry
+    {
+        if ($this->nullableId($result['productDetailID'] ?? null) === null) {
+            return null;
+        }
+
+        return $this->entryFromRow([...$result, 'ID' => $id, 'unit' => $result['unitName'] ?? null]);
     }
 
     /**
@@ -198,6 +215,27 @@ class PricelistMapper
                 static fn (PricelistDraftLine $line): array => ['productDetailID' => $line->productDetailId, 'price' => $line->price],
                 $draft->lines,
             ),
+        ];
+    }
+
+    /**
+     * The body of PUT /pricelist/{pricelistID}: one price, flat. The draft
+     * holds exactly one line.
+     *
+     * @return array<string, mixed>
+     */
+    public function priceRequestFrom(PricelistDraft $draft): array
+    {
+        $line = $draft->lines[0] ?? throw new \InvalidArgumentException('A price update needs exactly one line.');
+
+        return [
+            'supplierID' => $draft->supplierId,
+            'currencyID' => $draft->currencyId,
+            'productDetailID' => $line->productDetailId,
+            'price' => $line->price,
+            'priceDate' => $draft->priceDate,
+            'expireDate' => $draft->expireDate,
+            'branchIDs' => $draft->branchIds,
         ];
     }
 

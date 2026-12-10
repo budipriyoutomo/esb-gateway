@@ -1,11 +1,20 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DataTable } from '@/components/data-table';
 import type { DataTableColumn } from '@/components/data-table';
 import { ListPagination } from '@/components/list-pagination';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import {
     Select,
@@ -29,6 +38,7 @@ import {
     compare as masterSyncCompare,
     index as masterSyncIndex,
     pull as masterSyncPull,
+    sendMany as masterSyncSendMany,
     show as masterSyncShow,
 } from '@/routes/master-sync';
 
@@ -41,6 +51,7 @@ type Props = {
     masterTypes: { value: string; label: string }[];
     connectionNames: string[];
     canRun: boolean;
+    environment: string;
 };
 
 const POLL_MS = 3000;
@@ -168,7 +179,8 @@ function PairForm({
                     Pull reads every record of the type from the source
                     connection, then compares each with the target by its key
                     (code or name). Nothing is written. You then open a record
-                    and choose Create or Update yourself.
+                    and choose Create or Update yourself, or tick several and
+                    create (or update) them together.
                 </p>
             </div>
 
@@ -279,6 +291,211 @@ function PairForm({
     );
 }
 
+type BulkAction = 'create' | 'update';
+
+/**
+ * The action a bulk send may take for a record: Create for one the target
+ * lacks, Update for one that differs. A create next to a matching target
+ * record is chosen on the record's own page.
+ */
+function bulkActionOf(record: MasterRecordSummary): BulkAction | null {
+    if (record.comparedHash === null) {
+        return null;
+    }
+
+    if (record.comparison === 'new' && record.actions.includes('create')) {
+        return 'create';
+    }
+
+    if (
+        record.comparison === 'different' &&
+        record.actions.includes('update')
+    ) {
+        return 'update';
+    }
+
+    return null;
+}
+
+const BULK_TEXT: Record<
+    BulkAction,
+    { verb: string; describe: (target: string, source: string) => string }
+> = {
+    create: {
+        verb: 'Create',
+        describe: (target, source) =>
+            `Creates each record below in ${target} with the data from ${source}.`,
+    },
+    update: {
+        verb: 'Update',
+        describe: (target, source) =>
+            `Overwrites the matching record in ${target} for each record below with the data from ${source}; only the fields that differ change. Open a record to see its fields.`,
+    },
+};
+
+function BulkSend({
+    action,
+    records,
+    type,
+    environment,
+    onSent,
+}: {
+    action: BulkAction;
+    records: MasterRecordSummary[];
+    type: string;
+    environment: string;
+    onSent: () => void;
+}) {
+    const [open, setOpen] = useState(false);
+    const first = records[0];
+
+    if (first === undefined) {
+        return null;
+    }
+
+    const text = BULK_TEXT[action];
+    const count = String(records.length);
+
+    return (
+        <>
+            <Button
+                type="button"
+                size="sm"
+                variant={action === 'update' ? 'default' : 'outline'}
+                onClick={() => {
+                    setOpen(true);
+                }}
+            >
+                {text.verb} {count} in {first.targetConnection}
+            </Button>
+            <Dialog open={open} onOpenChange={setOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>
+                            {text.verb} {count} in {first.targetConnection} (
+                            {environment})?
+                        </DialogTitle>
+                        <DialogDescription>
+                            {text.describe(
+                                first.targetConnection,
+                                first.sourceConnection,
+                            )}{' '}
+                            Each record is compared again first; one that
+                            changed since this list was shown is skipped. The
+                            sends stop at the first one whose outcome is not
+                            known.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <ul className="max-h-60 list-disc overflow-y-auto pl-5 text-xs">
+                        {records.map((record) => (
+                            <li key={record.id}>{record.sourceLabel}</li>
+                        ))}
+                    </ul>
+                    <DialogFooter className="gap-2">
+                        <Button
+                            variant="outline"
+                            onClick={() => {
+                                setOpen(false);
+                            }}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            onClick={() => {
+                                setOpen(false);
+                                router.post(
+                                    masterSyncSendMany().url,
+                                    {
+                                        master_type: type,
+                                        source_connection:
+                                            first.sourceConnection,
+                                        target_connection:
+                                            first.targetConnection,
+                                        action,
+                                        records: records.map((record) => ({
+                                            id: record.id,
+                                            compared_hash: record.comparedHash,
+                                        })),
+                                    },
+                                    { preserveScroll: true, onSuccess: onSent },
+                                );
+                            }}
+                        >
+                            Yes, {text.verb.toLowerCase()} {count}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+        </>
+    );
+}
+
+function BulkBar({
+    ticked,
+    type,
+    environment,
+    onClear,
+}: {
+    ticked: MasterRecordSummary[];
+    type: string;
+    environment: string;
+    onClear: () => void;
+}) {
+    if (ticked.length === 0) {
+        return null;
+    }
+
+    const pairs = new Set(
+        ticked.map(
+            (record) => `${record.sourceConnection}→${record.targetConnection}`,
+        ),
+    );
+    const creates = ticked.filter(
+        (record) => bulkActionOf(record) === 'create',
+    );
+    const updates = ticked.filter(
+        (record) => bulkActionOf(record) === 'update',
+    );
+
+    return (
+        <section
+            aria-label="Send ticked records"
+            className="bg-card flex flex-wrap items-center gap-3 rounded-xl border p-3 text-xs"
+        >
+            <span className="font-medium">{String(ticked.length)} ticked</span>
+            {pairs.size > 1 ? (
+                <p className="text-destructive">
+                    Tick records of one connection pair at a time.
+                </p>
+            ) : (
+                <>
+                    {creates.length > 0 && (
+                        <BulkSend
+                            action="create"
+                            records={creates}
+                            type={type}
+                            environment={environment}
+                            onSent={onClear}
+                        />
+                    )}
+                    {updates.length > 0 && (
+                        <BulkSend
+                            action="update"
+                            records={updates}
+                            type={type}
+                            environment={environment}
+                            onSent={onClear}
+                        />
+                    )}
+                </>
+            )}
+            <Button type="button" size="sm" variant="ghost" onClick={onClear}>
+                Clear
+            </Button>
+        </section>
+    );
+}
+
 function RunsList({ runs }: { runs: MasterRunSummary[] }) {
     if (runs.length === 0) {
         return null;
@@ -342,7 +559,46 @@ export default function MasterSyncIndex({
     masterTypes,
     connectionNames,
     canRun,
+    environment,
 }: Props) {
+    const [tickedIds, setTickedIds] = useState<number[]>([]);
+
+    // A record the list no longer shows (another page, a filter, a reload)
+    // is no longer ticked.
+    const ticked = records.data.filter((record) =>
+        tickedIds.includes(record.id),
+    );
+
+    const tableColumns = useMemo<DataTableColumn<MasterRecordSummary>[]>(() => {
+        if (!canRun) {
+            return columns;
+        }
+
+        return [
+            {
+                key: 'tick',
+                header: 'Tick',
+                cell: (record) =>
+                    bulkActionOf(record) === null ? null : (
+                        <Checkbox
+                            aria-label={`Tick ${record.sourceLabel}`}
+                            checked={tickedIds.includes(record.id)}
+                            onCheckedChange={(checked) => {
+                                setTickedIds((current) =>
+                                    checked === true
+                                        ? [...current, record.id]
+                                        : current.filter(
+                                              (id) => id !== record.id,
+                                          ),
+                                );
+                            }}
+                        />
+                    ),
+            },
+            ...columns,
+        ];
+    }, [canRun, tickedIds]);
+
     useEffect(() => {
         if (!busy) {
             return;
@@ -424,9 +680,20 @@ export default function MasterSyncIndex({
                     ))}
                 </nav>
 
+                {canRun && (
+                    <BulkBar
+                        ticked={ticked}
+                        type={filters.type}
+                        environment={environment}
+                        onClear={() => {
+                            setTickedIds([]);
+                        }}
+                    />
+                )}
+
                 <DataTable
                     caption="Pulled master records"
-                    columns={columns}
+                    columns={tableColumns}
                     rows={records.data}
                     rowKey={(record) => String(record.id)}
                     rowHref={(record) => masterSyncShow(record.id).url}

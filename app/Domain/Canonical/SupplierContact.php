@@ -16,6 +16,8 @@ readonly class SupplierContact implements JsonSerializable
         public ?string $email = null,
         public ?bool $isDefault = null,
         public ?bool $sendsPurchaseOrderEmail = null,
+        /** The ERP's greeting title id; the ERP lists no greetings (open-questions 2.8). */
+        public ?int $greetingId = null,
     ) {}
 
     /**

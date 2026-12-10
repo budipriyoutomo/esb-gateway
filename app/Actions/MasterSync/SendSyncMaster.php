@@ -6,6 +6,7 @@ use App\Actions\Support\GuardedEsbWrite;
 use App\Actions\Support\WriteAlreadyInFlight;
 use App\Audit\AuditAction;
 use App\Integrations\ESB\EsbAdapters;
+use App\Integrations\ESB\EsbConnectionScope;
 use App\Integrations\ESB\Exceptions\EsbBusinessRejectionException;
 use App\Integrations\ESB\Exceptions\EsbConfigurationException;
 use App\Integrations\ESB\Exceptions\EsbException;
@@ -15,13 +16,17 @@ use App\Integrations\ESB\Responses\EsbFieldError;
 use App\Models\AuditLog;
 use App\Models\SyncMasterRecord;
 use App\Models\SyncMasterRun;
+use App\Sync\Masters\SyncableMaster;
 use App\Sync\Masters\SyncMasterAction;
 use App\Sync\Masters\SyncMasterComparison;
+use App\Sync\Masters\SyncMasterNotWritten;
 use App\Sync\Masters\SyncMasterStatus;
 use App\Sync\Masters\SyncMasterStep;
 use App\Sync\Masters\SyncMasterTypes;
+use App\Sync\Masters\SyncMasterWriteUnconfirmed;
 use App\Sync\ReferenceResolver;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 
 /**
  * Send one master record to the target with the action the operator chose
@@ -34,12 +39,16 @@ use Illuminate\Support\Facades\DB;
  * - the record becomes `sending`, committed, before the write;
  * - written → `synced`, with the target id;
  * - refused for the record's own sake → `failed`, with the ESB's reasons;
- * - no answer that says what happened, or a create without an id →
- *   `unconfirmed`. Never retried (ADR-021);
+ * - no answer that says what happened, a create without an id, or a
+ *   type's own SyncMasterWriteUnconfirmed → `unconfirmed`. Never retried
+ *   (ADR-021);
+ * - a type's SyncMasterNotWritten (stopped before writing) → back as it was;
  * - refused for a reason every record would share → back as it was.
  */
 class SendSyncMaster
 {
+    private const BUSY = 'Another pull, comparison or send of this type is going. Try again when it has finished.';
+
     public function __construct(
         private readonly EsbAdapters $adapters,
         private readonly SyncMasterTypes $types,
@@ -60,16 +69,13 @@ class SendSyncMaster
         );
 
         if ($run === null) {
-            return new SyncMasterSendResult(SyncMasterSendOutcome::Busy, 'Another pull, comparison or send of this type is going. Try again when it has finished.');
+            return new SyncMasterSendResult(SyncMasterSendOutcome::Busy, self::BUSY);
         }
 
         try {
-            $result = $this->send($run, $record->refresh(), $action, $expectedHash);
+            $result = $this->sendGuarded($run, $record->refresh(), $action, $expectedHash, $this->context($record), false);
         } catch (EsbConfigurationException $exception) {
             $result = new SyncMasterSendResult(SyncMasterSendOutcome::Stopped, $exception->getMessage());
-        } catch (EsbException $exception) {
-            // A read during the comparison failed; nothing was written.
-            $result = new SyncMasterSendResult(SyncMasterSendOutcome::Stopped, $exception->safeMessage());
         }
 
         $counts = [$result->outcome->value => 1];
@@ -84,10 +90,121 @@ class SendSyncMaster
     }
 
     /**
+     * Send several records of one type and pair with one action, in the
+     * order given, as one send run (TODO-master-sync.md M3). Each record is
+     * compared again and checked against the hash the list showed. A bulk
+     * Create goes only to records the target lacks (`new`): a create next to
+     * a matching target record is chosen one record at a time. The batch
+     * stops at the first send that is unconfirmed, stopped or busy; the
+     * records after it are not sent.
+     *
+     * @param  list<SyncMasterRecord>  $records  All of one type and pair.
+     * @param  array<int, string>  $expectedHashes  By record id.
+     */
+    public function handleMany(array $records, SyncMasterAction $action, array $expectedHashes, ?int $userId): SyncMasterBatchResult
+    {
+        $first = $records[0] ?? throw new InvalidArgumentException('A batch needs at least one record.');
+
+        foreach ($records as $record) {
+            if ($record->master_type !== $first->master_type
+                || $record->source_connection !== $first->source_connection
+                || $record->target_connection !== $first->target_connection) {
+                throw new InvalidArgumentException('A batch holds records of one type and connection pair.');
+            }
+        }
+
+        $run = $this->start->start(
+            SyncMasterStep::Send,
+            $first->master_type,
+            $first->source_connection,
+            $first->target_connection,
+            ['record_ids' => array_map(static fn (SyncMasterRecord $record): int => $record->id, $records), 'action' => $action->value],
+            $userId,
+        );
+
+        if ($run === null) {
+            return new SyncMasterBatchResult(['busy' => count($records)], $first->source_label, self::BUSY);
+        }
+
+        try {
+            $context = $this->context($first);
+        } catch (EsbConfigurationException $exception) {
+            $run->stop($exception->getMessage(), ['stopped' => count($records)]);
+
+            return new SyncMasterBatchResult(['stopped' => count($records)], $first->source_label, $exception->getMessage());
+        }
+
+        $counts = [];
+        $stoppedAt = $stopReason = null;
+
+        foreach ($records as $index => $record) {
+            $result = $this->sendGuarded($run, $record->refresh(), $action, $expectedHashes[$record->id] ?? '', $context, true);
+            $counts[$result->outcome->value] = ($counts[$result->outcome->value] ?? 0) + 1;
+
+            if (in_array($result->outcome, [SyncMasterSendOutcome::Unconfirmed, SyncMasterSendOutcome::Stopped, SyncMasterSendOutcome::Busy], true)) {
+                $stoppedAt = $record->source_label;
+                $stopReason = $result->message;
+                $left = count($records) - $index - 1;
+
+                if ($left > 0) {
+                    $counts['not_sent'] = $left;
+                }
+
+                break;
+            }
+        }
+
+        if ($stopReason !== null) {
+            $run->stop(sprintf('Stopped at "%s": %s', $stoppedAt, $stopReason), $counts);
+        } else {
+            $run->finish($counts);
+        }
+
+        return new SyncMasterBatchResult($counts, $stoppedAt, $stopReason);
+    }
+
+    /**
+     * The type and connections a send needs, built once per run.
+     *
+     * @return array{type: SyncableMaster, target: EsbConnectionScope, resolver: ReferenceResolver}
+     *
+     * @throws EsbConfigurationException a connection is not configured
+     */
+    private function context(SyncMasterRecord $record): array
+    {
+        $source = $this->adapters->for($record->source_connection);
+        $target = $this->adapters->for($record->target_connection);
+
+        return [
+            'type' => $this->types->for($record->master_type),
+            'target' => $target,
+            'resolver' => new ReferenceResolver($source, $target),
+        ];
+    }
+
+    /**
+     * @param  array{type: SyncableMaster, target: EsbConnectionScope, resolver: ReferenceResolver}  $context
+     */
+    private function sendGuarded(SyncMasterRun $run, SyncMasterRecord $record, SyncMasterAction $action, string $expectedHash, array $context, bool $bulk): SyncMasterSendResult
+    {
+        try {
+            return $this->send($run, $record, $action, $expectedHash, $context, $bulk);
+        } catch (EsbConfigurationException $exception) {
+            return new SyncMasterSendResult(SyncMasterSendOutcome::Stopped, $exception->getMessage());
+        } catch (EsbException $exception) {
+            // A read during the comparison failed; nothing was written.
+            return new SyncMasterSendResult(SyncMasterSendOutcome::Stopped, $exception->safeMessage());
+        }
+    }
+
+    /**
      * @throws EsbException a read before the write failed
      * @throws EsbConfigurationException
      */
-    private function send(SyncMasterRun $run, SyncMasterRecord $record, SyncMasterAction $action, string $expectedHash): SyncMasterSendResult
+    /**
+     * @param  array{type: SyncableMaster, target: EsbConnectionScope, resolver: ReferenceResolver}  $context
+     */
+    private function send(SyncMasterRun $run, SyncMasterRecord $record, SyncMasterAction $action, string $expectedHash, array $context, bool $bulk): SyncMasterSendResult
     {
         if (! $record->status->isSettled()) {
             return new SyncMasterSendResult(SyncMasterSendOutcome::NotAllowed, sprintf(
@@ -97,11 +214,10 @@ class SendSyncMaster
             ));
         }
 
-        $type = $this->types->for($record->master_type);
-        $source = $this->adapters->for($record->source_connection);
-        $target = $this->adapters->for($record->target_connection);
+        $type = $context['type'];
+        $target = $context['target'];
 
-        $this->compare->compareOne($record, $type, new ReferenceResolver($source, $target), $target, $run);
+        $this->compare->compareOne($record, $type, $context['resolver'], $target, $run);
 
         if ($record->compared_hash !== $expectedHash) {
             return new SyncMasterSendResult(SyncMasterSendOutcome::Stale, sprintf(
@@ -120,6 +236,14 @@ class SendSyncMaster
             ));
         }
 
+        if ($bulk && $action === SyncMasterAction::Create && $record->comparison !== SyncMasterComparison::New) {
+            return new SyncMasterSendResult(SyncMasterSendOutcome::NotAllowed, sprintf(
+                '%s already has a record with the key of %s. Open it to choose Create or Update. Nothing was sent.',
+                $record->target_connection,
+                $record->source_label,
+            ));
+        }
+
         $before = $record->status;
 
         if (! $this->claim($run, $record, $action)) {
@@ -131,16 +255,22 @@ class SendSyncMaster
         $targetId = $record->target_id;
 
         try {
-            $writtenId = $this->guard->run(
+            // A type's own "not written" / "unconfirmed" come back as values:
+            // they are thrown inside the guarded write, and handled here.
+            $written = $this->guard->run(
                 'master-sync:write:'.$record->id,
-                function () use ($type, $target, $action, $draft, $targetId): ?int {
-                    if ($action === SyncMasterAction::Update) {
-                        $type->update($target, (int) $targetId, $draft);
+                function () use ($type, $target, $action, $draft, $targetId): int|SyncMasterNotWritten|SyncMasterWriteUnconfirmed|null {
+                    try {
+                        if ($action === SyncMasterAction::Update) {
+                            $type->update($target, (int) $targetId, $draft);
 
-                        return $targetId;
+                            return $targetId;
+                        }
+
+                        return $type->create($target, $draft);
+                    } catch (SyncMasterNotWritten|SyncMasterWriteUnconfirmed $outcome) {
+                        return $outcome;
                     }
-
-                    return $type->create($target, $draft);
                 },
                 static function (): void {},
             );
@@ -155,6 +285,20 @@ class SendSyncMaster
         } catch (EsbException $exception) {
             return $this->settleRefusal($run, $record, $action, $before, $exception);
         }
+
+        if ($written instanceof SyncMasterNotWritten) {
+            $this->release($record, $before);
+
+            return new SyncMasterSendResult(SyncMasterSendOutcome::Stopped, $written->getMessage());
+        }
+
+        if ($written instanceof SyncMasterWriteUnconfirmed) {
+            $this->unconfirmed($run, $record, $action, $written->getMessage(), null, 'after_write');
+
+            return new SyncMasterSendResult(SyncMasterSendOutcome::Unconfirmed, $written->getMessage());
+        }
+
+        $writtenId = $written;
 
         if ($writtenId === null) {
             $reason = sprintf(
@@ -256,7 +400,7 @@ class SendSyncMaster
         return new SyncMasterSendResult(SyncMasterSendOutcome::Stopped, $exception->safeMessage());
     }
 
-    private function unconfirmed(SyncMasterRun $run, SyncMasterRecord $record, SyncMasterAction $action, string $reason, ?EsbException $exception): void
+    private function unconfirmed(SyncMasterRun $run, SyncMasterRecord $record, SyncMasterAction $action, string $reason, ?EsbException $exception, string $failure = 'no_id'): void
     {
         $record->fill(['status' => SyncMasterStatus::Unconfirmed, 'last_error' => $reason])->save();
         $record->recordEvent('unconfirmed', SyncMasterStatus::Sending, SyncMasterStatus::Unconfirmed, $run->user_id, $run->id, [
@@ -266,7 +410,7 @@ class SendSyncMaster
 
         $this->audit($run, $record, AuditAction::MasterSyncRecordUnconfirmed, [
             'action' => $action->value,
-            'failure' => $exception?->kind() ?? 'no_id',
+            'failure' => $exception?->kind() ?? $failure,
             'correlation_id' => $exception?->context->correlationId ?? $run->id.':'.$record->id,
         ]);
     }

@@ -2,6 +2,8 @@
 
 namespace Tests\Unit\Integrations\ESB;
 
+use App\Domain\Canonical\PricelistDraft;
+use App\Domain\Canonical\PricelistDraftLine;
 use App\Integrations\ESB\Mappers\PricelistMapper;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -72,5 +74,45 @@ class PricelistMapperTest extends TestCase
     public function a_temporary_detail_without_a_number_is_none(): void
     {
         $this->assertNull((new PricelistMapper)->tempFromDetail(['pricelistNum' => '']));
+    }
+
+    #[Test]
+    public function a_price_detail_maps_onto_an_entry_with_the_id_asked_for(): void
+    {
+        $mapper = new PricelistMapper;
+
+        $entry = $mapper->priceFromDetail(77, [
+            'supplierID' => 10, 'supplierName' => 'PT Sumber Pangan', 'currencyID' => 1, 'currencyName' => 'IDR',
+            'productDetailID' => 501, 'productCode' => 'BB-001', 'productName' => 'Beras Premium', 'unitName' => 'KG',
+            'price' => 14500, 'priceDate' => '2026-03-01', 'expireDate' => '2026-06-30',
+            'applicableBranch' => ['type' => 'ALL', 'branches' => []],
+        ]);
+
+        $this->assertNotNull($entry);
+        $this->assertSame(77, $entry->rowId);
+        $this->assertSame(501, $entry->productDetailId);
+        $this->assertSame(10, $entry->supplierId);
+        $this->assertSame(1, $entry->currencyId);
+        $this->assertSame('KG', $entry->unit);
+        $this->assertNull($mapper->priceFromDetail(77, ['productDetailID' => 0]));
+    }
+
+    #[Test]
+    public function a_price_update_body_is_flat(): void
+    {
+        $body = (new PricelistMapper)->priceRequestFrom(new PricelistDraft(
+            supplierId: 10, currencyId: 1, priceDate: '2026-03-01', expireDate: '2026-06-30', branchIds: [3],
+            lines: [new PricelistDraftLine(501, 15000.5)],
+        ));
+
+        $this->assertSame([
+            'supplierID' => 10,
+            'currencyID' => 1,
+            'productDetailID' => 501,
+            'price' => 15000.5,
+            'priceDate' => '2026-03-01',
+            'expireDate' => '2026-06-30',
+            'branchIDs' => [3],
+        ], $body);
     }
 }

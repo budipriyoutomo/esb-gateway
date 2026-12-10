@@ -26,6 +26,7 @@ readonly class PricelistEntry implements JsonSerializable
         public ?string $priceDate,
         public ?string $expireDate,
         public BranchScope $branches,
+        public ?int $currencyId = null,
     ) {}
 
     /**

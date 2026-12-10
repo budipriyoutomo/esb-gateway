@@ -4189,6 +4189,94 @@ Decisions and open points:
   `/asset-images`, `/by-customer-category`, `/active-multi-company-user-customer`, and
   `/pull`, `/push` (ADR-036: the master sync copies between connections instead).
 
+### [ESB-075] Pricelist, one active price (detail + update) — master sync only
+
+```
+Purpose:         Overwrite one active supplier price in the target of a master sync
+                 (TODO-master-sync.md M4, ADR-036), after checking what its id opens.
+Family:          Core
+Method / Path:   GET {{base_url}}/pricelist/{pricelistID}
+                 PUT {{base_url}}/pricelist/{pricelistID}
+Request Body:    PUT: supplierID*, currencyID*, productDetailID*, priceDate*, expireDate*
+                 (YYYY-MM-DD), price (>= 0, decimal(20,4)), branchIDs (empty = all)
+Response:        GET: one price -- supplierID/Name, currencyID/Name, productDetailID,
+                 productCode, productName, unitName, price, lastPrice, priceDate,
+                 expireDate, applicableBranch, created/edited/authorized by+date.
+                 PUT: envelope with result null
+Errors:          400 validation with errors[]; EC03100004 -> 404
+Retry Policy:    GET is a read (retried); PUT -- exactly one attempt
+Idempotency:     none documented; assume not idempotent
+Laravel:         PricelistSource::findPrice() / updatePrice(); PricelistMapper::
+                 priceFromDetail() / priceRequestFrom(); used only by
+                 App\Sync\Masters\Types\PricelistMaster
+Log operations:  pricelist.view, pricelist.price-update
+Tests:           tests/Feature/MasterSync/PricelistMasterSyncTest.php,
+                 tests/Unit/Integrations/ESB/PricelistMapperTest.php
+```
+
+Decisions and open points:
+
+- **The list id is assumed to be the price id** (`TBD`, open-questions 2.4). The detail
+  holds exactly one product detail, which points that way, but it is not documented.
+  Before every PUT the gateway reads `GET /pricelist/{id}` and sends nothing unless it
+  is the same supplier, product detail and currency as the price being updated.
+- **The detail names the unit `unitName`** (the list says `unit`); it is mapped onto a
+  `PricelistEntry` with the id asked for.
+- **A master-sync create is a proposal authorized at once** ([ESB-031] `POST /pricelist`,
+  then [ESB-029] authorize). The ERP returns no proposal number, so the proposals
+  waiting for approval (`statusID` 38) are read before and after the create; the one new
+  proposal holding exactly this price is authorized. None, several, or a failed
+  authorize → the send is `unconfirmed`, with the proposal named; it is never deleted.
+- **Active pricelists are still not editable from the Pricelists pages**; only the
+  master sync uses PUT.
+
+### [ESB-076] Supplier, create + update — master sync only
+
+```
+Purpose:         Create and write over suppliers in the target of a master sync
+                 (TODO-master-sync.md M4, ADR-036).
+Family:          Core
+Method / Path:   POST  {{base_url}}/supplier
+                 PATCH {{base_url}}/supplier/{supplierID}
+                 reads: GET /supplier, GET /supplier/{supplierID} ([ESB-024]),
+                 GET /supplier/category/list, GET /product-detail/browse (source:
+                 a supplier product's code), GET /accounting/coa/{coaNo}
+Request Body:    supplierName* (unique, <=50), supplierCode (unique, <=20),
+                 supplierCategoryID* (active), payableCoaNo*, advancePurchaseCoaNo*,
+                 address, city, state, country, zipCode, phone1, phone2, fax, npwp,
+                 notes, dueDate, paymentID, vatSubject, lockVAT, flagInvoiceOnReceipt,
+                 supplierPic[]* {picSupplierID, picName*, greetingID*, cellPhone, email,
+                 flagDefault, flagSendingPOEmail}, supplierBank[] {bankID, bankName,
+                 bankAccountName*, bankAccountNumber*}, supplierProduct[] {ID,
+                 productDetailID, externalProductCode}
+Response:        POST result {} (no id); PATCH result null
+Errors:          400 validation with errors[]; EC03100004 -> 404
+Retry Policy:    writes -- exactly one attempt
+Idempotency:     none documented; assume not idempotent
+Laravel:         SupplierSource::createSupplier() / updateSupplier(); SupplierDraft;
+                 SupplierMapper::requestFrom(); used only by
+                 App\Sync\Masters\Types\SupplierMaster
+Log operations:  supplier.create, supplier.update
+Tests:           tests/Feature/MasterSync/SupplierMasterSyncTest.php
+```
+
+Decisions and open points (owner, 2026-12-09):
+
+- **`greetingID` is copied as it is** (the ERP lists no greetings; assumed the same in
+  every company), as for customers. `TBD`: check on staging.
+- **`paymentID` is never copied**: the payment method list is not readable ([ESB-028]),
+  so ids cannot be matched. A create sends none; an update sends the target's own.
+- **An update sends every row**: the source's, each with the target row's id (contacts
+  by name → `picSupplierID`, bank accounts by number → `bankID`, product codes by target
+  product detail → `ID`), then every row only the target has. What the ERP does with an
+  omitted row (open-questions 2.8) therefore does not matter. `TBD`: that `bankID` in
+  the detail is the row's id, not a bank master id.
+- **The create answers no id**: the target list is read again for the key; exactly one
+  supplier is the new one, otherwise the send is unconfirmed.
+- **`bankTemplateID` / `bankEmail` are not sent** (the detail's `supplierBank[]` carries
+  neither); `bankName` is sent instead, which the vendor accepts when no template is
+  given. Attachments are not copied.
+
 ## Integration Principles
 
 - Laravel is the only component that communicates with the ESB (ADR-006).
