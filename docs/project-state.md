@@ -3831,11 +3831,42 @@ lengkap (sumber + yang hanya ada di db2).
 - `POST /supplier` tidak mengembalikan id (list db2 dibaca ulang).
 - Lampiran supplier tidak disalin.
 
-**Tersisa (master sync):** M5 uji staging semua modul; `sync_reference_map` untuk data yang
-dibuat master sync belum diisi (resolver transaksi tetap mencocokkan supplier lewat kode,
-jadi tidak memengaruhi kebenaran).
+**Tersisa (master sync):** M5 uji staging semua modul.
+
+**Diputuskan (2026-12-10):** item M3 "data DB 2 yang dibuat master sync dicatat di
+`sync_reference_map`" ditutup sebagai **tidak diperlukan**. Resolver transaksi menemukan
+supplier buatan master sync lewat kode dan mengingatnya sendiri. Kalau master sync ikut
+menulis ke peta, pencocokan nama (untuk supplier tanpa kode) akan masuk ke sync transaksi,
+padahal B1 = match by code. Catatan terpisah (belum jadi item): baris peta tidak pernah
+dicek ulang, jadi kalau entitas di DB 2 dibuat ulang dengan ID baru, barisnya harus dihapus
+manual (atau pakai opsi `refresh_mapping` saat validasi).
 
 **Checks:** TDD — `SupplierMasterSyncTest` (8), `MasterSyncPageTest` (+1) merah → hijau;
 `tests/Feature/MasterSync` 75 hijau; `tests/Feature/Suppliers` + unit ESB hijau; Pint,
 PHPStan pass. Suite PHP penuh: 2520 test, 2479 lulus, 41 skipped, 0 gagal. Tidak ada
 perubahan frontend.
+
+## Update 2026-12-10 (1) — Master sync: email placeholder ERP `_@_._` tidak lagi di-block
+
+**Masalah (dilaporkan owner):** supplier dengan kontak "Admin" di-block:
+`Contact "Admin": email "_@_._" is not an address the ERP accepts.` Nilai `_@_._` adalah
+isi bawaan ERP untuk kontak tanpa email (GET mengembalikannya; aplikasi ERP tidak mewajibkan
+email). Owner memutuskan nilai ini dikirim kembali apa adanya.
+
+**Perbaikan**
+- `App\Sync\Masters\ContactEmail::accepted()` (baru) menggantikan `acceptedEmail()` yang
+  dulu terduplikasi di `CustomerMaster` dan `SupplierMaster`; `_@_._` (`ERP_NO_EMAIL`)
+  diterima, selain itu tetap `FILTER_VALIDATE_EMAIL`.
+- Berlaku untuk block saat compare dan untuk kontak yang hanya ada di db2 saat Update.
+
+**Belum terverifikasi (staging):** apakah POST/PATCH ESB menerima `_@_._` (validator email
+ESB menolak `budi@`). Kalau ditolak, record jadi `failed` dengan pesan ESB; tidak ada yang
+tertulis.
+- Form Master data Customer ikut menerima `_@_._`: `SaveCustomerRequest` memakai
+  `ContactEmail::accepted()` (menggantikan `email:filter`), dan input email di
+  `customers/form.tsx` jadi `type="text" inputMode="email"` karena browser menolak `_@_._`
+  pada `type="email"`.
+
+**Checks:** TDD — `SupplierMasterSyncTest` (+1), `CustomerMasterSyncTest` (+2), `CustomerFormTest` (+1),
+`customers/form.test.tsx` (+1) merah → hijau;
+`--filter "MasterSync|Customer"` 159 lulus, 15 skipped; PHPStan, Pint pass.

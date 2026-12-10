@@ -664,7 +664,10 @@ export default function CustomerForm({
                                         <TableCell className="align-top">
                                             <Input
                                                 aria-label={`Email, row ${row}`}
-                                                type="email"
+                                                // Not type="email": the ERP's own no-email
+                                                // value "_@_._" must pass; the server checks it.
+                                                type="text"
+                                                inputMode="email"
                                                 maxLength={50}
                                                 value={pic.email}
                                                 onChange={(event) =>

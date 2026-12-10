@@ -145,4 +145,29 @@ describe('Customer form', () => {
             },
         });
     });
+
+    it("lets a contact keep the ERP's own no-email placeholder", async () => {
+        const visit = vi.spyOn(router, 'visit').mockImplementation(() => {});
+        render(
+            <CustomerForm
+                customer={{
+                    ...saved,
+                    pics: [{ ...saved.pics[0], email: '_@_._' }],
+                }}
+                greetings={greetings}
+            />,
+        );
+
+        const email = screen.getByLabelText('Email, row 1');
+        expect(email).toHaveValue('_@_._');
+        expect(email).toBeValid();
+
+        await userEvent.click(
+            screen.getByRole('button', { name: 'Save changes' }),
+        );
+
+        expect(visit.mock.calls[0][1]).toMatchObject({
+            data: { pics: [{ id: 11, email: '_@_._' }] },
+        });
+    });
 });

@@ -174,6 +174,26 @@ class CustomerFormTest extends MasterDataFormTestCase
     }
 
     #[Test]
+    public function a_contact_may_keep_the_erp_s_own_no_email_placeholder(): void
+    {
+        $sent = [];
+        Http::fake(function (Request $request) use (&$sent) {
+            $sent[] = $request->data();
+
+            return Http::response($this->envelope($this->updatePath()));
+        });
+
+        $input = $this->validInput();
+        $input['pics'][0]['email'] = '_@_._';
+
+        $this->actingAs($this->manager())
+            ->put(route('customers.update', CoreCustomer::ID), $input)
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('_@_._', $sent[0]['customerPic'][0]['email']);
+    }
+
+    #[Test]
     public function an_update_sends_every_row_back_with_its_own_id_and_a_separate_tax_address(): void
     {
         $sent = [];

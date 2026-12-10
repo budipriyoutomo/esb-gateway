@@ -467,6 +467,22 @@ class SupplierMasterSyncTest extends TestCase
     }
 
     #[Test]
+    public function the_erp_s_own_no_email_placeholder_is_sent_back_as_read(): void
+    {
+        $this->esb[self::SOURCE_HOST]['suppliers'][10] = $this->supplier(10, [
+            'supplierPic' => [[...$this->supplier(10)['supplierPic'][0], 'picName' => 'Admin', 'email' => '_@_._']],
+        ]);
+        $record = $this->compared();
+
+        $this->assertSame(SyncMasterComparison::New, $record->comparison, implode(' | ', $record->block_reasons ?? []));
+
+        $result = app(SendSyncMaster::class)->handle($record, SyncMasterAction::Create, (string) $record->compared_hash, null);
+
+        $this->assertSame(SyncMasterSendOutcome::Sent, $result->outcome, $result->message);
+        $this->assertSame('_@_._', $this->targetWrites[0]['body']['supplierPic'][0]['email']);
+    }
+
+    #[Test]
     public function a_create_db2_does_not_list_afterwards_is_unconfirmed(): void
     {
         $this->createShowsUp = false;

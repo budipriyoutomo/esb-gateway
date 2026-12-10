@@ -13,6 +13,7 @@ use App\Integrations\Contracts\CustomerSource;
 use App\Integrations\ESB\EsbConnectionScope;
 use App\Integrations\ESB\Exceptions\EsbConfigurationException;
 use App\Integrations\ESB\Exceptions\EsbException;
+use App\Sync\Masters\ContactEmail;
 use App\Sync\Masters\SyncableMaster;
 use App\Sync\Masters\SyncFieldDifference;
 use App\Sync\Masters\SyncMasterListItem;
@@ -196,7 +197,7 @@ final class CustomerMaster implements SyncableMaster
                 $reasons[] = sprintf('Contact "%s" has no greeting.', $name);
             }
 
-            if (! self::acceptedEmail($pic['email'] ?? null)) {
+            if (! ContactEmail::accepted($pic['email'] ?? null)) {
                 $reasons[] = sprintf(
                     'Contact "%s": email "%s" is not an address the ERP accepts. Correct it in %s, then pull again.',
                     $name,
@@ -288,7 +289,7 @@ final class CustomerMaster implements SyncableMaster
         // A row only the target has is sent back as it is, and the ERP
         // validates it again: refuse here, before anything is sent.
         foreach (self::rows($merged['pics'] ?? null) as $pic) {
-            if (! self::acceptedEmail($pic['email'] ?? null)) {
+            if (! ContactEmail::accepted($pic['email'] ?? null)) {
                 throw new EsbConfigurationException(sprintf(
                     'Contact "%s" in %s has email "%s", which the ERP refuses, and an update sends every contact back. Nothing was sent. Correct it in %s, then compare again.',
                     trim((string) ($pic['name'] ?? '')),
@@ -564,19 +565,6 @@ final class CustomerMaster implements SyncableMaster
     private static function rows(mixed $rows): array
     {
         return is_array($rows) ? array_values(array_filter($rows, 'is_array')) : [];
-    }
-
-    /**
-     * No email, or one the ERP's check accepts: its validator refuses what
-     * FILTER_VALIDATE_EMAIL refuses (no domain dot, spaces, several addresses).
-     */
-    private static function acceptedEmail(mixed $email): bool
-    {
-        if ($email === null || (is_string($email) && trim($email) === '')) {
-            return true;
-        }
-
-        return is_string($email) && filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
     }
 
     private static function normalisedName(mixed $name): string

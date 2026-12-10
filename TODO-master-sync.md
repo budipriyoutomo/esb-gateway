@@ -145,8 +145,12 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
       Test: `MasterSyncBulkSendTest` (7), `index.test.tsx`.
 - [x] Kunci yang muncul dua kali di sumber dalam satu tarik: baris pertama dipakai,
       berikutnya dihitung `duplicate` + event `source_duplicate` (2026-12-09).
-- [ ] Data DB 2 yang dibuat/di-update dicatat di `sync_reference_map` — dikerjakan
-      bersama modul Supplier (resolver transaksi memakai tipe `supplier`).
+- [x] ~~Data DB 2 yang dibuat/di-update dicatat di `sync_reference_map`~~ — **tidak
+      diperlukan** (diputuskan 2026-12-10). Supplier yang dibuat master sync membawa
+      kode sumber, jadi `ReferenceResolver::supplier()` menemukannya sendiri lewat kode
+      saat transaksi pertama divalidasi dan mengingatnya; pencocokan yang gagal tidak
+      disimpan. Kalau master sync menulis ke peta, pencocokan berdasarkan nama (untuk
+      supplier tanpa kode) ikut masuk ke sync transaksi, padahal B1 = match by code.
 
 ## Fase M4 — Modul (satu commit per modul, urutan sesuai dependensi)
 

@@ -263,6 +263,37 @@ class CustomerMasterSyncTest extends TestCase
     }
 
     #[Test]
+    public function the_erp_s_own_no_email_placeholder_does_not_block_and_is_kept_as_read(): void
+    {
+        $pic = CoreCustomer::detail()['customerPic'][0];
+        $this->esb[self::SOURCE_HOST]['customers'][CoreCustomer::ID] = CoreCustomer::detail(['customerPic' => [
+            [...$pic, 'picName' => 'Admin', 'email' => '_@_._'],
+        ]]);
+
+        $record = $this->pullAndCompare();
+
+        $this->assertNotSame(SyncMasterComparison::Blocked, $record->comparison, implode(' | ', $record->block_reasons ?? []));
+        $this->assertSame('_@_._', $record->payload['pics'][0]['email']);
+    }
+
+    #[Test]
+    public function an_update_is_sent_when_a_contact_only_db2_has_carries_the_erp_s_no_email_placeholder(): void
+    {
+        $this->givenTarget(410, [
+            'phone1' => '021999999',
+            'customerPic' => [
+                ['picCustomerID' => 502, 'greetingID' => 1, 'picName' => 'Joko', 'cellPhone' => null, 'email' => '_@_._', 'flagDefault' => 1, 'flagSendingSOEmail' => 0, 'flagActive' => 1],
+            ],
+        ]);
+        $record = $this->pullAndCompare();
+
+        $result = app(SendSyncMaster::class)->handle($record, SyncMasterAction::Update, (string) $record->compared_hash, null);
+
+        $this->assertSame(SyncMasterSendOutcome::Sent, $result->outcome, $result->message);
+        $this->assertContains('_@_._', array_column($this->targetWrites[0]['body']['customerPic'], 'email'));
+    }
+
+    #[Test]
     public function an_update_is_not_sent_when_a_contact_only_db2_has_carries_an_email_the_erp_would_refuse(): void
     {
         $this->givenTarget(410, [

@@ -10,6 +10,7 @@ use App\Domain\Canonical\CustomerDraft;
 use App\Domain\Canonical\CustomerTaxAddress;
 use App\Http\Requests\BaseFormRequest;
 use App\Support\CustomerGreetings;
+use App\Sync\Masters\ContactEmail;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
@@ -89,7 +90,12 @@ class SaveCustomerRequest extends BaseFormRequest
             'pics.*.name' => ['required', 'string', 'max:50'],
             'pics.*.cellPhone' => ['nullable', 'string', 'max:20'],
             // filter, not RFC: the ERP refuses an address without a domain dot.
-            'pics.*.email' => ['nullable', 'email:filter', 'max:50'],
+            'pics.*.email' => ['nullable', 'string', 'max:50', static function (string $attribute, mixed $value, \Closure $fail): void {
+                // As master sync checks it: the ERP's own "_@_._" passes.
+                if (! ContactEmail::accepted($value)) {
+                    $fail('The :attribute field must be a valid email address.');
+                }
+            }],
             'pics.*.isDefault' => ['required', 'boolean'],
             'pics.*.sendSoEmail' => ['required', 'boolean'],
             'pics.*.active' => ['required', 'boolean'],
