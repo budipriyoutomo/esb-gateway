@@ -20,6 +20,7 @@ export type LookupKind =
     | 'customer-pricelist-products'
     | 'purposes'
     | 'bills-of-material'
+    | 'menus'
     | 'customers'
     | 'customer-branches'
     | 'sales-representatives'

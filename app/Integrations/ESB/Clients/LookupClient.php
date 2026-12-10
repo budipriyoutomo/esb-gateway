@@ -60,6 +60,7 @@ class LookupClient implements LookupSource
      * @see https://developers.esb.co.id/esb-core/#/paths/product-browse-customer-pricelist/get
      * @see https://developers.esb.co.id/esb-core/#/paths/purpose/get
      * @see https://developers.esb.co.id/esb-core/#/paths/product-bom/get
+     * @see https://developers.esb.co.id/esb-core/#/paths/menu-browse/get
      * @see https://developers.esb.co.id/esb-core/#/paths/customer/get
      * @see https://developers.esb.co.id/esb-core/#/paths/customer-list-branch/get
      * @see https://developers.esb.co.id/esb-core/#/paths/sales-representative-list/get
@@ -105,6 +106,11 @@ class LookupClient implements LookupSource
             // ADR-032: the operator picks each closing menu's recipe.
             LookupKind::BillsOfMaterial => $this->paged($kind, '/product/bom', [
                 'bomName' => $this->searchOrNull($query->search),
+                'flagActive' => 1,
+            ], $query),
+            // ADR-032: the ERP menu that receives a closing item's sales.
+            LookupKind::Menus => $this->paged($kind, '/menu/browse', [
+                'menuName' => $this->searchOrNull($query->search),
                 'flagActive' => 1,
             ], $query),
             LookupKind::Customers => $this->paged($kind, '/customer', [

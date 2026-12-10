@@ -936,6 +936,11 @@ Decisions and open points:
   are one list, `/menus?source=core|oms` (ADR-030).
 - **The row has no active flag.** `flagActive` works as a filter only; the list cannot
   show whether a row is active unless the filter is set.
+- **Picker.** Since 2026-12-10 the lookup kind `menus` (`GET /lookups/menus`, ESB-019)
+  reads `/menu/browse` with `menuName` = search, `flagActive=1`, `page`, `limit`. The
+  closing item mappings (`/closing-mappings/items`, ADR-032) pick their ERP menu with
+  it, at the owner's request: the OMS `pos-menus` lookup (FnB backend) failed there.
+  Promotions still use `pos-menus`.
 - **Not built:** create / update (none documented in the Core Menu group),
   `/menu/browse-for-product`, `/menu/validate-bom-usage`.
 

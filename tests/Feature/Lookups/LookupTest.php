@@ -13,6 +13,7 @@ use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Fixtures\CoreBom;
 use Tests\Fixtures\CoreLookup;
+use Tests\Fixtures\MenuBrowse;
 use Tests\Fixtures\OmsGetMenu;
 use Tests\Fixtures\OmsMenuCategory;
 use Tests\TestCase;
@@ -294,6 +295,32 @@ class LookupTest extends TestCase
             ->assertJsonPath('hasMore', true);
 
         $this->assertSame(['bomName' => 'nasi', 'flagActive' => '1', 'page' => '1', 'limit' => '20'], $sent);
+    }
+
+    #[Test]
+    public function active_menus_are_searched_by_name_in_the_core_menu_browse(): void // ADR-032
+    {
+        $sent = null;
+        Http::fake(function (Request $request) use (&$sent) {
+            $sent = $request->url();
+
+            return Http::response(MenuBrowse::response([
+                MenuBrowse::row(),
+                MenuBrowse::row(['menuID' => 0, 'menuName' => 'Blank']),
+            ], count: 21));
+        });
+
+        $this->lookup('menus', ['search' => 'paket'])
+            ->assertOk()
+            ->assertJsonCount(1, 'options')
+            ->assertJsonPath('options.0.value', '5564')
+            ->assertJsonPath('options.0.label', 'Paket Separate')
+            ->assertJsonPath('options.0.code', 'PS01')
+            ->assertJsonPath('hasMore', true);
+
+        $this->assertStringStartsWith('https://stg7.esb.co.id/core-int/menu/browse?', (string) $sent);
+        parse_str((string) parse_url((string) $sent, PHP_URL_QUERY), $query);
+        $this->assertSame(['menuName' => 'paket', 'flagActive' => '1', 'page' => '1', 'limit' => '20'], $query);
     }
 
     // ------------------------------------------------------------- OMS kinds

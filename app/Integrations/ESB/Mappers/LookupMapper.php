@@ -71,6 +71,8 @@ class LookupMapper
                     $row['bomCode'] ?? null,
                     ['productName' => $this->text($row['productName'] ?? null), 'uomName' => $this->text($row['uomName'] ?? null)],
                 ),
+                // The browse row has no active flag: flagActive=1 is sent as a filter.
+                LookupKind::Menus => $this->option($this->id($row['menuID'] ?? null), $row['menuName'] ?? null, $row['menuCode'] ?? null),
                 LookupKind::Customers => $this->inactive($row) ? null : $this->option(
                     $this->id($row['customerID'] ?? null),
                     $row['customerName'] ?? null,

@@ -30,6 +30,9 @@ enum LookupKind: string
     case Purposes = 'purposes';
     case BillsOfMaterial = 'bills-of-material';
 
+    /** ESB Core menus ([ESB-012]), for the closing item mappings (ADR-032). */
+    case Menus = 'menus';
+
     /** For simple sales ([ESB-060]). Customer branches belong to one customer. */
     case Customers = 'customers';
     case CustomerBranches = 'customer-branches';
