@@ -190,7 +190,8 @@ class CustomerFormTest extends MasterDataFormTestCase
             ->put(route('customers.update', CoreCustomer::ID), $input)
             ->assertSessionHasNoErrors();
 
-        $this->assertSame('_@_._', $sent[0]['customerPic'][0]['email']);
+        // Sent as no email: the ERP refuses "_@_._" on a write.
+        $this->assertArrayNotHasKey('email', $sent[0]['customerPic'][0]);
     }
 
     #[Test]

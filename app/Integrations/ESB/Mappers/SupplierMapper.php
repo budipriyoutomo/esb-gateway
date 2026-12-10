@@ -9,6 +9,7 @@ use App\Domain\Canonical\SupplierDraft;
 use App\Domain\Canonical\SupplierProduct;
 use App\Domain\Canonical\SupplierSummary;
 use App\Integrations\ESB\Clients\SupplierClient;
+use App\Integrations\ESB\ContactEmail;
 use App\Integrations\ESB\Mappers\Concerns\ReadsEsbValues;
 
 /**
@@ -196,7 +197,7 @@ class SupplierMapper
             'picName' => $pic->name,
             'greetingID' => $pic->greetingId,
             'cellPhone' => $text($pic->cellPhone),
-            'email' => $text($pic->email),
+            'email' => $text(ContactEmail::forRequest($pic->email)),
             'flagDefault' => (bool) $pic->isDefault,
             'flagSendingPOEmail' => (bool) $pic->sendsPurchaseOrderEmail,
         ], static fn (mixed $value): bool => $value !== null), $draft->contacts);

@@ -10,6 +10,7 @@ use App\Domain\Canonical\CustomerDraft;
 use App\Domain\Canonical\CustomerSummary;
 use App\Domain\Canonical\CustomerTaxAddress;
 use App\Integrations\ESB\Clients\CustomerClient;
+use App\Integrations\ESB\ContactEmail;
 use App\Integrations\ESB\Mappers\Concerns\ReadsEsbValues;
 
 /**
@@ -168,7 +169,7 @@ class CustomerMapper
                 'greetingID' => $pic->greetingId,
                 'picName' => $pic->name,
                 'cellPhone' => $pic->cellPhone,
-                'email' => $pic->email,
+                'email' => ContactEmail::forRequest($pic->email),
                 'flagDefault' => (int) $pic->isDefault,
                 'flagSendingSOEmail' => (int) $pic->sendSoEmail,
                 'flagActive' => (int) $pic->active,

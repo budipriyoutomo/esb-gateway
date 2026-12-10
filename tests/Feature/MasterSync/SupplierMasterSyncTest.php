@@ -467,7 +467,7 @@ class SupplierMasterSyncTest extends TestCase
     }
 
     #[Test]
-    public function the_erp_s_own_no_email_placeholder_is_sent_back_as_read(): void
+    public function the_erp_s_own_no_email_placeholder_passes_and_is_sent_as_no_email(): void
     {
         $this->esb[self::SOURCE_HOST]['suppliers'][10] = $this->supplier(10, [
             'supplierPic' => [[...$this->supplier(10)['supplierPic'][0], 'picName' => 'Admin', 'email' => '_@_._']],
@@ -479,7 +479,9 @@ class SupplierMasterSyncTest extends TestCase
         $result = app(SendSyncMaster::class)->handle($record, SyncMasterAction::Create, (string) $record->compared_hash, null);
 
         $this->assertSame(SyncMasterSendOutcome::Sent, $result->outcome, $result->message);
-        $this->assertSame('_@_._', $this->targetWrites[0]['body']['supplierPic'][0]['email']);
+        $this->assertSame('_@_._', $record->refresh()->draft['contacts'][0]['email']);
+        // The ERP refuses "_@_._" on a write; its app stores it for an empty email.
+        $this->assertArrayNotHasKey('email', $this->targetWrites[0]['body']['supplierPic'][0]);
     }
 
     #[Test]

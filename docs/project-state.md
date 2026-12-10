@@ -3870,3 +3870,23 @@ tertulis.
 **Checks:** TDD — `SupplierMasterSyncTest` (+1), `CustomerMasterSyncTest` (+2), `CustomerFormTest` (+1),
 `customers/form.test.tsx` (+1) merah → hijau;
 `--filter "MasterSync|Customer"` 159 lulus, 15 skipped; PHPStan, Pint pass.
+
+## Update 2026-12-10 (2) — `_@_._` dikirim sebagai "tanpa email"
+
+**Masalah (dilaporkan owner):** Update customer ke db_prod gagal:
+`CustomerRequest.PicCustomer[0].Email: failed to validate email` — ESB menolak `_@_._`
+saat ditulis (risiko yang dicatat di Update (1)).
+
+**Perbaikan**
+- `ContactEmail` pindah ke `App\Integrations\ESB\ContactEmail` (perilaku ERP, dipakai
+  mapper). Baru: `forRequest()` mengubah `_@_._` jadi tanpa email.
+- `CustomerMapper::requestFrom()` dan `SupplierMapper::requestFrom()` memakainya: kontak
+  dengan `_@_._` dikirim tanpa field `email`, sehingga ERP mengisi `_@_._` sendiri seperti
+  aplikasinya. Payload, draft dan perbandingan tetap memakai `_@_._` apa adanya.
+- Berlaku juga untuk form Master data Customer.
+
+**Belum terverifikasi (staging):** ERP memang mengisi `_@_._` untuk kontak tanpa email
+(kalau tidak, compare berikutnya akan menampilkan perbedaan email kontak itu).
+
+**Checks:** TDD — 3 test placeholder diubah (body tanpa `email`) merah → hijau;
+`--filter "MasterSync|Customer|Supplier"` 253 lulus, 25 skipped; Pint pass.

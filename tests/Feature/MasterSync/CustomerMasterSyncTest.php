@@ -290,7 +290,9 @@ class CustomerMasterSyncTest extends TestCase
         $result = app(SendSyncMaster::class)->handle($record, SyncMasterAction::Update, (string) $record->compared_hash, null);
 
         $this->assertSame(SyncMasterSendOutcome::Sent, $result->outcome, $result->message);
-        $this->assertContains('_@_._', array_column($this->targetWrites[0]['body']['customerPic'], 'email'));
+        // The ERP refuses "_@_._" on a write ("failed to validate email"); it is sent as no email.
+        $joko = array_values(array_filter($this->targetWrites[0]['body']['customerPic'], static fn (array $pic): bool => $pic['picName'] === 'Joko'))[0];
+        $this->assertArrayNotHasKey('email', $joko);
     }
 
     #[Test]

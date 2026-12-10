@@ -9,8 +9,8 @@ use App\Domain\Canonical\CustomerContact;
 use App\Domain\Canonical\CustomerDraft;
 use App\Domain\Canonical\CustomerTaxAddress;
 use App\Http\Requests\BaseFormRequest;
+use App\Integrations\ESB\ContactEmail;
 use App\Support\CustomerGreetings;
-use App\Sync\Masters\ContactEmail;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
