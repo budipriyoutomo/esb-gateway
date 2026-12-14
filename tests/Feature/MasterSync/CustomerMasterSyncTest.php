@@ -220,6 +220,7 @@ class CustomerMasterSyncTest extends TestCase
         $this->assertSame(20, $record->draft['categoryId']);
         $this->assertSame(80, $record->draft['salesRepId']);
         $this->assertSame('1103.001', $record->draft['receivableCoaNo']);
+        $this->assertSame(2, $record->draft['paymentId']);
         $this->assertSame(2, $record->draft['pics'][0]['greetingId']);
         $this->assertNull($record->draft['pics'][0]['id']);
         $this->assertNull($record->draft['branches'][0]['id']);
@@ -335,6 +336,27 @@ class CustomerMasterSyncTest extends TestCase
     }
 
     #[Test]
+    public function a_payment_db2_does_not_share_is_a_difference(): void
+    {
+        $this->givenTarget(410, [
+            'paymentID' => 1,
+            'customerPic' => [['picCustomerID' => 501, 'greetingID' => 2, 'picName' => 'Rina', 'cellPhone' => '0812000111', 'email' => 'rina@example.test', 'flagDefault' => 1, 'flagSendingSOEmail' => 1, 'flagActive' => 1]],
+            'customerBranch' => [['customerBranchID' => 601, 'branchName' => 'Gudang Cikarang', 'flagActive' => 1]],
+            'customerBank' => [['customerBankID' => 701, 'bankName' => 'BCA', 'bankAccountName' => 'PT Sentosa Abadi', 'bankAccountNumber' => '1234567890', 'flagActive' => 1]],
+        ]);
+
+        $record = $this->pullAndCompare();
+
+        $this->assertSame(SyncMasterComparison::Different, $record->comparison);
+        $this->assertSame([[
+            'field' => 'paymentId',
+            'label' => 'Payment (1 cash, 2 credit)',
+            'target' => '1',
+            'source' => '2',
+        ]], $record->differences);
+    }
+
+    #[Test]
     public function the_same_customer_in_db2_is_same(): void
     {
         $this->givenTarget(410, [
@@ -361,16 +383,18 @@ class CustomerMasterSyncTest extends TestCase
         $this->assertSame('PT Sentosa Abadi', $write['body']['customerName']);
         $this->assertSame(20, $write['body']['customerCategoryID']);
         $this->assertSame(80, $write['body']['salesRepID']);
+        $this->assertSame(2, $write['body']['paymentID']);
         $this->assertSame([['greetingID' => 2, 'picName' => 'Rina', 'cellPhone' => '0812000111', 'email' => 'rina@example.test', 'flagDefault' => 1, 'flagSendingSOEmail' => 1, 'flagActive' => 1]], $write['body']['customerPic']);
         $this->assertSame(900, $record->refresh()->target_id);
         $this->assertSame(SyncMasterStatus::Synced, $record->status);
     }
 
     #[Test]
-    public function update_keeps_db2_s_row_ids_and_every_row_only_db2_has(): void
+    public function update_sends_the_source_s_payment_and_keeps_db2_s_row_ids_and_every_row_only_db2_has(): void
     {
         $this->givenTarget(410, [
             'phone1' => '021999999',
+            'paymentID' => 1,
             'customerPic' => [
                 ['picCustomerID' => 501, 'greetingID' => 2, 'picName' => 'rina', 'cellPhone' => '0812000111', 'email' => 'old@example.test', 'flagDefault' => 1, 'flagSendingSOEmail' => 1, 'flagActive' => 1],
                 ['picCustomerID' => 502, 'greetingID' => 1, 'picName' => 'Joko', 'cellPhone' => null, 'email' => null, 'flagDefault' => 1, 'flagSendingSOEmail' => 0, 'flagActive' => 1],
@@ -386,6 +410,8 @@ class CustomerMasterSyncTest extends TestCase
         $write = $this->targetWrites[0];
         $this->assertSame(['PUT', '/customer/410'], [$write['method'], $write['path']]);
         $this->assertSame('021555000', $write['body']['phone1']);
+        // The payment is the source's: 1 cash and 2 credit are the same in every company.
+        $this->assertSame(2, $write['body']['paymentID']);
         $this->assertSame([
             ['picCustomerID' => 501, 'greetingID' => 2, 'picName' => 'Rina', 'cellPhone' => '0812000111', 'email' => 'rina@example.test', 'flagDefault' => 1, 'flagSendingSOEmail' => 1, 'flagActive' => 1],
             // Only db2 has Joko: kept as it is, no longer the default.

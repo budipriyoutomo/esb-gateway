@@ -15,8 +15,8 @@ use App\Integrations\ESB\Mappers\Concerns\ReadsEsbValues;
 /**
  * Maps ESB Core suppliers onto the canonical Supplier ([ESB-024]).
  *
- * Bank account numbers are reduced to their last four digits here, so the
- * full number never leaves the adapter.
+ * Bank account numbers are kept whole: a master sync copies them
+ * ([ESB-076]).
  */
 class SupplierMapper
 {

@@ -29,11 +29,11 @@ use Tests\TestCase;
  * TODO-master-sync.md M4).
  *
  * Owner decisions (2026-12-09): a contact's greeting id is copied as it is;
- * an update keeps db2's payment and sends every bank account -- the source's, with the id of
+ * an update sends every bank account -- the source's, with the id of
  * the db2 account it matches by number, then db2's own -- so none is lost.
- * Owner decision (2026-12-14): a create copies the source's payment when it is
- * 1 (cash) or 2 (credit) -- db_prod refuses a supplier without one -- and any
- * other payment blocks the record.
+ * Owner decisions (2026-12-14): the payment is copied when it is 1 (cash) or
+ * 2 (credit) -- db_prod refuses a supplier without one -- and any other
+ * payment blocks the record; it is compared, and an update sends the source's.
  */
 class SupplierMasterSyncTest extends TestCase
 {
@@ -433,7 +433,7 @@ class SupplierMasterSyncTest extends TestCase
             'supplierCategoryID' => 50,
             'supplierCategoryName' => 'bahan  pokok',
             'dueDate' => 14,
-            'paymentID' => 7,
+            'paymentID' => 1,
             'supplierPic' => [[...$this->supplier(40)['supplierPic'][0], 'picSupplierID' => 410, 'cellPhone' => '0811']],
             'supplierBank' => [
                 [...$this->supplier(40)['supplierBank'][0], 'bankID' => 420],
@@ -447,7 +447,11 @@ class SupplierMasterSyncTest extends TestCase
         $this->assertSame(SyncMasterComparison::Different, $record->comparison, implode(' | ', $record->block_reasons ?? []));
         $this->assertSame(40, $record->target_id);
         $fields = array_column($record->differences, 'field');
-        $this->assertSame(['creditDays', 'contacts', 'products'], $fields);
+        $this->assertSame(['creditDays', 'paymentMethodId', 'contacts', 'products'], $fields);
+        $payment = $record->differences[array_search('paymentMethodId', $fields, true)];
+        $this->assertSame('Payment (1 cash, 2 credit)', $payment['label']);
+        $this->assertSame('1', $payment['target']);
+        $this->assertSame('2', $payment['source']);
         $this->assertSame([SyncMasterAction::Update, SyncMasterAction::Create], $record->availableActions());
     }
 
@@ -537,12 +541,12 @@ class SupplierMasterSyncTest extends TestCase
     }
 
     #[Test]
-    public function update_keeps_db2_s_payment_method_and_sends_every_row_with_db2_s_ids(): void
+    public function update_sends_the_source_s_payment_and_every_row_with_db2_s_ids(): void
     {
         $this->esb[self::TARGET_HOST]['suppliers'][40] = $this->supplier(40, [
             'supplierCategoryID' => 50,
             'dueDate' => 14,
-            'paymentID' => 7,
+            'paymentID' => 1,
             'supplierPic' => [
                 [...$this->supplier(40)['supplierPic'][0], 'picSupplierID' => 410, 'picName' => 'andi'],
                 ['picSupplierID' => 411, 'picName' => 'Budi', 'cellPhone' => '', 'email' => '', 'flagDefault' => true, 'flagSendingPOEmail' => false, 'greetingID' => 2],
@@ -562,7 +566,7 @@ class SupplierMasterSyncTest extends TestCase
         $write = $this->targetWrites[0];
         $this->assertSame('PATCH', $write['method']);
         $this->assertSame('/supplier/40', $write['path']);
-        $this->assertSame(7, $write['body']['paymentID']);
+        $this->assertSame(2, $write['body']['paymentID']);
         $this->assertSame(30, $write['body']['dueDate']);
         $this->assertSame([
             ['picSupplierID' => 410, 'picName' => 'Andi', 'greetingID' => 1, 'cellPhone' => '081234567890', 'email' => 'andi@sumberpangan.test', 'flagDefault' => true, 'flagSendingPOEmail' => true],

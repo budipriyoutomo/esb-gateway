@@ -4275,7 +4275,8 @@ Decisions and open points (owner, 2026-12-09):
   found"), although the spec lists it as optional ("Payment method ID. Must exist."). It is
   taken to be the ESB Core cash/credit id that customers, purchases, receipts and
   disbursements use (the spec example sends 2), not the POS payment method of [ESB-028].
-  An update still sends the target's own, so it never changes.
+  It is compared ("Payment (1 cash, 2 credit)") and an update sends the source's, as for
+  customers (owner, 2026-12-14).
 - **An update sends every row**: the source's, each with the target row's id (contacts
   by name → `picSupplierID`, bank accounts by number → `bankID`, product codes by target
   product detail → `ID`), then every row only the target has. What the ERP does with an

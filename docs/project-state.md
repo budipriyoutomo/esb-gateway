@@ -3913,3 +3913,22 @@ PHPStan, Pint pass.
 
 **Tindak lanjut di db_prod:** record supplier yang `failed` → "Pull and compare" lagi, lalu
 Create ulang.
+
+## Update 2026-12-14 (2) — Master sync Supplier: payment ikut compare & update
+
+**Keputusan owner (2026-12-14):** `paymentMethodId` masuk field yang dibandingkan
+("Payment (1 cash, 2 credit)"), dan Update mengirim `paymentID` sumber (bukan milik db2),
+sama seperti Customer. Menggantikan "update memakai milik db2" dari Update 2026-12-14 (1).
+
+- `SupplierMaster`: `FIELDS` + `paymentMethodId`; `draftOf()` membaca payment dari draft
+  (create & update). Supplier yang payment-nya beda dengan db tujuan akan tampil
+  `different` setelah compare berikutnya.
+- Komentar `SupplierMapper` yang masih bilang nomor rekening dipotong 4 digit dibetulkan
+  (nomor disimpan utuh).
+
+**Checks:** TDD — `SupplierMasterSyncTest` (compare memuat payment 1 → 2; update mengirim
+`paymentID` 2) merah → hijau; `tests/Feature/MasterSync` 82 lulus; PHPStan, Pint pass.
+- `CustomerMasterSyncTest` (+1 test, +4 assert): draft membawa `paymentId`, beda payment
+  db2 (1) vs sumber (2) tampil sebagai difference, POST & PUT mengirim `paymentID` sumber.
+  Perilaku sudah ada (test penjaga regresi); diverifikasi gagal bila payment dihapus dari
+  `FIELDS`/`draftOf()`. `tests/Feature/MasterSync` 83 lulus.

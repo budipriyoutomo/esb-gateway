@@ -39,11 +39,10 @@ use App\Sync\UnresolvedReference;
  * Owner decisions (2026-12-09):
  * - a contact's greeting id is copied as it is (the ERP lists no greetings;
  *   assumed the same in every company), as for customers;
- * - the payment (2026-12-14): a create copies the source's when it is 1
- *   (cash) or 2 (credit), the ids every ESB Core company shares; anything
- *   else blocks the record, since db_prod refuses a supplier without one
- *   ("PaymentID data is not found"). An update sends the target's own, so it
- *   never changes;
+ * - the payment (2026-12-14): copied when it is 1 (cash) or 2 (credit), the
+ *   ids every ESB Core company shares, on a create and on an update, and
+ *   compared like any other field; anything else blocks the record, since
+ *   db_prod refuses a supplier without one ("PaymentID data is not found");
  * - an update sends every row: the source's, each with the id of the target
  *   row it matches (contacts by name, bank accounts by number, supplier
  *   product codes by the target product detail), then every row only the
@@ -77,6 +76,7 @@ final class SupplierMaster implements SyncableMaster
         'npwp' => 'NPWP',
         'notes' => 'Notes',
         'creditDays' => 'Credit terms (days)',
+        'paymentMethodId' => 'Payment (1 cash, 2 credit)',
         'payableCoaNo' => 'Payable account',
         'advancePurchaseCoaNo' => 'Advance purchase account',
         'vatSubject' => 'Subject to VAT',
@@ -305,7 +305,7 @@ final class SupplierMaster implements SyncableMaster
     {
         unset($this->targetIds[$target->name()]);
 
-        $target->make(SupplierSource::class)->createSupplier(self::draftOf($draft, (int) ($draft['paymentMethodId'] ?? 0) ?: null));
+        $target->make(SupplierSource::class)->createSupplier(self::draftOf($draft));
 
         unset($this->targetIds[$target->name()]);
 
@@ -349,7 +349,7 @@ final class SupplierMaster implements SyncableMaster
 
         unset($this->targetIds[$target->name()], $this->targetSuppliers[$target->name()][$targetId]);
 
-        $target->make(SupplierSource::class)->updateSupplier($targetId, self::draftOf($merged, $current->paymentMethodId));
+        $target->make(SupplierSource::class)->updateSupplier($targetId, self::draftOf($merged));
     }
 
     /**
@@ -496,7 +496,7 @@ final class SupplierMaster implements SyncableMaster
     /**
      * @param  array<string, mixed>  $draft
      */
-    private static function draftOf(array $draft, ?int $paymentMethodId): SupplierDraft
+    private static function draftOf(array $draft): SupplierDraft
     {
         $string = static fn (mixed $value): ?string => is_string($value) && trim($value) !== '' ? $value : null;
         $int = static fn (mixed $value): ?int => is_numeric($value) && (int) $value > 0 ? (int) $value : null;
@@ -518,7 +518,7 @@ final class SupplierMaster implements SyncableMaster
             npwp: $string($draft['npwp'] ?? null),
             notes: $string($draft['notes'] ?? null),
             creditDays: is_numeric($draft['creditDays'] ?? null) ? (int) $draft['creditDays'] : null,
-            paymentMethodId: $paymentMethodId,
+            paymentMethodId: $int($draft['paymentMethodId'] ?? null),
             vatSubject: (bool) ($draft['vatSubject'] ?? false),
             lockVat: (bool) ($draft['lockVat'] ?? false),
             invoiceOnReceipt: (bool) ($draft['invoiceOnReceipt'] ?? false),
