@@ -176,7 +176,7 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
 - [x] **Pricelist** ✅ 2026-12-09 — kunci: kode supplier + kode produk + satuan + sign
       currency + tanggal harga. Kode supplier & sign currency dibaca dari lookup masing-
       masing sisi (nama bisa beda antar DB); supplier tanpa kode → kunci nama (lalu
-      blocked). Referensi db2: supplier lewat kode, currency lewat sign, produk lewat kode +
+      blocked; sejak 2026-12-14 dicocokkan lewat nama, ADR-038). Referensi db2: supplier lewat kode, currency lewat sign, produk lewat kode +
       satuan, cabang spesifik lewat kode ("semua cabang" tetap semua). Tanpa expire date →
       blocked. Create = `POST /pricelist` → proposal baru (dibaca sebelum & sesudah) →
       **authorize otomatis**; tidak ketemu / lebih dari satu / authorize gagal →

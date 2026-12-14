@@ -308,6 +308,56 @@ final class ReferenceResolver
     }
 
     /**
+     * As supplier(), but a source supplier that is active with no code is
+     * matched by name: the one active target supplier with the same name
+     * (ignoring case and spacing). For the pricelist master sync only (owner,
+     * 2026-12-14, ADR-038): a transaction sync keeps B1, match by code.
+     *
+     * A name match is never remembered, so it never reaches supplier().
+     *
+     * @param  string|null  $label  How the document names the supplier.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function supplierByCodeOrName(int $sourceSupplierId, ?string $label = null): ResolvedReference
+    {
+        $sourceOption = $this->find(
+            $this->optionsOf('source', LookupKind::Suppliers),
+            static fn (LookupOption $option): bool => $option->value === (string) $sourceSupplierId,
+        );
+
+        if ($sourceOption === null || self::normalise($sourceOption->code) !== '') {
+            return $this->supplier($sourceSupplierId, $label);
+        }
+
+        $name = trim($sourceOption->label) !== '' ? trim($sourceOption->label) : trim($label ?? '');
+        $wanted = self::normalise($name);
+
+        if ($wanted === '') {
+            return $this->supplier($sourceSupplierId, $label);
+        }
+
+        $matches = array_values(array_filter(
+            $this->optionsOf('target', LookupKind::Suppliers),
+            static fn (LookupOption $option): bool => self::normalise($option->label) === $wanted,
+        ));
+
+        if (count($matches) !== 1) {
+            throw new UnresolvedReference(sprintf(
+                'Supplier "%s" has no code at %s, and %s has %s with this name.%s',
+                $name,
+                $this->sourceName(),
+                $this->targetName(),
+                $matches === [] ? 'no active supplier' : count($matches).' active suppliers',
+                $matches === [] ? ' Sync the supplier first.' : '',
+            ));
+        }
+
+        return new ResolvedReference((int) $matches[0]->value, $name, $matches[0]->label);
+    }
+
+    /**
      * The target customer category with the same name as the source's.
      * Categories have no code (B1 falls back to the name).
      *

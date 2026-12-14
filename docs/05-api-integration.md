@@ -3916,6 +3916,10 @@ Request Body:    create: {customerID*, currencyID*, priceDate*, expireDate* (YYY
                  formDetail*[] {productDetailID*, price (min 0)}} -- min 1 line
                  update: {customerID*, currencyID*, priceDate*, expireDate*,
                  productDetailID*, price} -- one row
+                 price: a whole price must be a JSON integer (19000, not
+                 19000.0): the ESB refuses 19000.0 with EC03100003 "invalid JSON
+                 syntax please check your payload" (production, 2026-12-14).
+                 PricelistDraftLine holds whole prices as int (also [pricelist]).
 Response:        code "EC03100000".
                  list rows: ID, customerName, productCode, productName, uomName,
                  currencyName, price, priceDate, expireDate (null if not set)

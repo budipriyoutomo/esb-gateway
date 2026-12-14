@@ -3952,3 +3952,36 @@ kosong, sehingga tidak ada keterangan field mana yang ditolak.
 **Berikutnya**
 - Ulangi sync customer pricelist di server, lalu cari reference baru di log untuk melihat
   body yang ditolak ESB.
+
+## Update 2026-12-14 (4) — Harga bulat dikirim sebagai integer (customer pricelist & pricelist)
+
+**Temuan (dari log ADR-037, production)**: `customer-pricelist.create` ditolak
+`EC03100003` "invalid JSON syntax please check your payload". Body kita mengirim
+`"price":19000.0` (float dari master sync, `json_encode` menulis `.0`); field lain normal.
+
+**Selesai**
+- `PricelistDraftLine` menyimpan harga bulat sebagai `int` (pecahan tetap float), jadi
+  body ESB berisi `"price":19000`. Berlaku untuk customer pricelist & pricelist supplier,
+  dari form maupun master sync. docs/05 [ESB-070] dicatat.
+- Test: `CustomerPricelistMapperTest` +2, `PricelistMapperTest` +1 (merah → hijau);
+  filter `Pricelist` 112 lulus; Pint, PHPStan pass.
+
+**Berikutnya**
+- Deploy, ulangi sync customer pricelist. Kalau harga pecahan (mis. 12500.5) juga ditolak,
+  berarti ESB hanya menerima integer — perlu keputusan owner.
+
+## Update 2026-12-14 (5) — Master sync Pricelist: supplier tanpa kode dicocokkan lewat nama (ADR-038)
+
+**Latar**: production blocked "Supplier "AROMA JAYA" has no code at default, so it cannot
+be matched in db_prod." Owner memilih fallback nama khusus master sync pricelist.
+
+**Selesai**
+- `ReferenceResolver::supplierByCodeOrName()`: supplier sumber aktif tanpa kode → satu
+  supplier aktif db tujuan dengan nama sama (abaikan huruf besar/kecil & spasi); 0 / >1 →
+  blocked dengan alasan. Tidak disimpan ke `sync_reference_map`; `supplier()` (sync
+  transaksi) tetap B1 = kode.
+- `PricelistMaster`: pakai method itu; harga db tujuan juga diindeks lewat nama supplier;
+  draft hasil cocok-nama tanpa `supplierCode` sehingga create menemukan harganya.
+- `PricelistMasterSyncTest` +4 (merah → hijau, pesan production tereproduksi).
+  `MasterSync|TransactionSync` 323 lulus; Pint pass; PHPStan: 6 temuan lama di test
+  (baris 144–168, 567), bukan dari perubahan ini.

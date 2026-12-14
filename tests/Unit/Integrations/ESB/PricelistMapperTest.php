@@ -115,4 +115,16 @@ class PricelistMapperTest extends TestCase
             'branchIDs' => [3],
         ], $body);
     }
+
+    #[Test]
+    public function a_whole_price_is_sent_as_an_integer(): void
+    {
+        $draft = new PricelistDraft(
+            supplierId: 10, currencyId: 1, priceDate: '2026-03-01', expireDate: '2026-06-30', branchIds: [3],
+            lines: [new PricelistDraftLine(501, 15000.0)],
+        );
+
+        $this->assertSame(15000, (new PricelistMapper)->priceRequestFrom($draft)['price']);
+        $this->assertSame(15000, (new PricelistMapper)->requestFrom($draft)['pricelistDetails'][0]['price']);
+    }
 }

@@ -2210,3 +2210,44 @@ are never included, and each body over 16 KiB of JSON is cut short. Nothing is a
 **Open**
 Log retention and access for production (`docs/11-logging-monitoring.md`, TBD) decide
 whether the flag stays on there.
+
+## ADR-038 — Pricelist Master Sync Matches a Supplier With No Code by Name
+
+**Status:** Accepted (amends ADR-036 for the pricelist type only)
+
+**Context**
+ADR-036 matches the pricelist's supplier in the target by supplier code, through
+`ReferenceResolver::supplier()`, and a supplier with no code is blocked (B1: match by
+code). `supplierCode` is optional in the ERP, and real suppliers have none: on
+2026-12-14 a production pricelist sync was blocked with "Supplier "AROMA JAYA" has no
+code at default, so it cannot be matched in db_prod." The supplier master sync already
+keys a supplier with no code by its name, so such a supplier can exist in both databases
+and still have its prices blocked.
+
+**Decision**
+For the pricelist master sync only, a source supplier that is active with no code is
+matched by name: `ReferenceResolver::supplierByCodeOrName()` takes the one active
+target supplier whose name is the same, ignoring case and spacing. No match, or more
+than one, blocks the price with that reason. A supplier with a code still goes through
+`supplier()`, and a supplier inactive at the source stays blocked. A name match is never
+written to `sync_reference_map`. `PricelistMaster` also indexes each target price under
+its supplier's name, so a source price keyed by name finds it, and a draft matched by
+name carries no supplier code, so a create finds its new price the same way.
+
+**Reason**
+- Owner decision, 2026-12-14: prices of suppliers without a code must sync.
+- Keeping the fallback out of `supplier()` and out of the remembered map leaves the
+  transaction syncs (PO, purchase invoice, simple purchase, disbursement) on B1.
+
+**Consequences**
+- Two different suppliers with the same name, one per database, are paired. Names are
+  unique per database in the ERP (`supplierName*` unique on create), and a name shared by
+  several target suppliers blocks.
+- A source price of a supplier with no code can match a target price whose supplier has
+  a code, through the name index.
+
+**Rejected**
+- A name fallback in `supplier()` itself — it would reach transaction syncs and be
+  remembered.
+- Requiring a code (fix the data) — left to the operator as before; the owner chose the
+  fallback.

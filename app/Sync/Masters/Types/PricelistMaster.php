@@ -37,9 +37,12 @@ use App\Sync\UnresolvedReference;
  * list rows carry supplier and currency ids and names only, and names may
  * differ between the two databases, so each side's code and sign are read
  * from that side's own lookup lists (once per run). A supplier without a
- * code (e.g. inactive) is keyed by its name; resolving it then fails with
- * the reason. The price date is part of the key, as for customer prices: a
- * price from another date is another row.
+ * code is keyed by its name. Such a supplier, when active at the source, is
+ * matched in the target by name (ReferenceResolver::supplierByCodeOrName(),
+ * ADR-038), and every target price is also indexed under its supplier's
+ * name so that key finds it; an inactive one stays blocked. The price date
+ * is part of the key, as for customer prices: a price from another date is
+ * another row.
  *
  * Create = propose (POST /pricelist) and authorize that proposal at once
  * (owner, 2026-12-08). The ERP answers the proposal without a number, so the
@@ -110,8 +113,27 @@ final class PricelistMaster implements SyncableMaster
     public function key(array $payload): string
     {
         $code = mb_strtoupper(self::spaced($payload['supplierCode'] ?? null));
+
+        return $this->keyFor($code !== '' ? $code : self::nameKey($payload), $payload);
+    }
+
+    /**
+     * The supplier part of a key, by the supplier's name ('' for no name).
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private static function nameKey(array $payload): string
+    {
         $name = mb_strtolower(self::spaced($payload['supplierName'] ?? null));
-        $supplier = $code !== '' ? $code : ($name !== '' ? 'name:'.$name : '');
+
+        return $name !== '' ? 'name:'.$name : '';
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function keyFor(string $supplier, array $payload): string
+    {
         $product = mb_strtoupper(trim((string) ($payload['productCode'] ?? '')));
 
         if ($supplier === '' || $product === '') {
@@ -166,7 +188,7 @@ final class PricelistMaster implements SyncableMaster
 
         if (is_int($payload['supplierId'] ?? null)) {
             try {
-                $supplier = $references->supplier($payload['supplierId'], $supplierName);
+                $supplier = $references->supplierByCodeOrName($payload['supplierId'], $supplierName);
             } catch (UnresolvedReference $exception) {
                 $reasons[] = $exception->getMessage();
             }
@@ -213,7 +235,9 @@ final class PricelistMaster implements SyncableMaster
 
         return SyncResolution::ready([
             'supplierId' => $supplier->targetId,
-            'supplierCode' => $supplier->matchedOn,
+            // A supplier matched by name keeps no code, so the draft is
+            // keyed by name as its source is (and finds its price after a create).
+            'supplierCode' => self::spaced($payload['supplierCode'] ?? null) !== '' ? $supplier->matchedOn : null,
             'supplierName' => $supplierName,
             'productDetailId' => $product->targetId,
             'productCode' => $code,
@@ -510,8 +534,18 @@ final class PricelistMaster implements SyncableMaster
                 $payload = $this->payloadOf($target, $entry);
                 $key = $this->key($payload);
 
+                $record = new SyncMasterTargetRecord($entry->rowId, $this->label($payload), $payload, []);
+
                 if ($key !== '') {
-                    $index[$key][] = new SyncMasterTargetRecord($entry->rowId, $this->label($payload), $payload, []);
+                    $index[$key][] = $record;
+                }
+
+                // Also under its supplier's name, for a source supplier with
+                // no code (ADR-038).
+                $byName = $this->keyFor(self::nameKey($payload), $payload);
+
+                if ($byName !== '' && $byName !== $key) {
+                    $index[$byName][] = $record;
                 }
             }
 

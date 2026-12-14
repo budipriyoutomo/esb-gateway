@@ -104,4 +104,32 @@ class CustomerPricelistMapperTest extends TestCase
             'price' => 13000,
         ], $body);
     }
+
+    #[Test]
+    public function a_whole_price_is_sent_as_an_integer(): void
+    {
+        // The ESB refuses `"price":19000.0` -- what json_encode makes of a
+        // float -- with "invalid JSON syntax please check your payload"
+        // (production, 2026-12-14). A master sync reads prices as floats.
+        $draft = new CustomerPricelistDraft(
+            customerId: 1,
+            currencyId: 1,
+            priceDate: '2026-10-01',
+            expireDate: '2026-12-07',
+            lines: [new PricelistDraftLine(1129, 19000.0)],
+        );
+
+        $create = (new CustomerPricelistMapper)->createRequestFrom($draft);
+        $update = (new CustomerPricelistMapper)->updateRequestFrom($draft);
+
+        $this->assertSame(19000, $create['formDetail'][0]['price']);
+        $this->assertSame(19000, $update['price']);
+        $this->assertStringContainsString('"price":19000}', (string) json_encode($create));
+    }
+
+    #[Test]
+    public function a_fractional_price_stays_a_fraction(): void
+    {
+        $this->assertSame(12500.5, (new PricelistDraftLine(1051, 12500.5))->price);
+    }
 }

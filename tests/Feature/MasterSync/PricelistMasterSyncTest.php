@@ -10,11 +10,13 @@ use App\Actions\MasterSync\SyncMasterSendOutcome;
 use App\Models\EsbConnection;
 use App\Models\SyncMasterRecord;
 use App\Models\SyncMasterRun;
+use App\Models\SyncReferenceMapping;
 use App\Sync\Masters\SyncMasterAction;
 use App\Sync\Masters\SyncMasterComparison;
 use App\Sync\Masters\SyncMasterStatus;
 use App\Sync\Masters\SyncMasterStep;
 use App\Sync\Masters\SyncMasterType;
+use App\Sync\ReferenceResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -261,9 +263,13 @@ class PricelistMasterSyncTest extends TestCase
         $proposal = $this->targetProposals[$number] ?? throw new RuntimeException('Unknown proposal '.$number);
         unset($this->targetProposals[$number]);
 
+        $supplierNames = array_column($this->lookups[self::TARGET_HOST]['suppliers'], 'supplierName', 'supplierID');
+
         foreach ($proposal['pricelistDetails'] as $line) {
             $this->targetRows[] = $this->targetRow($this->nextTargetId++, [
                 'pricelistNum' => 'PL'.substr($number, 3),
+                'supplierID' => $proposal['supplierID'],
+                'supplierName' => $supplierNames[$proposal['supplierID']] ?? 'Sumber Pangan (DB2)',
                 'productDetailID' => $line['productDetailID'],
                 'price' => $line['price'],
                 'priceDate' => $proposal['priceDate'],
@@ -589,6 +595,104 @@ class PricelistMasterSyncTest extends TestCase
             'The price has no amount.',
             'The price has no expire date; db2 needs one to create or update it.',
         ], $record->block_reasons);
+    }
+
+    // ---- A supplier with no code at the source: matched by name ---------
+
+    private const AROMA_KEY = 'name:aroma jaya|BB-001|kg|IDR|2026-11-01';
+
+    /**
+     * AROMA JAYA is active at the source with no supplier code (production,
+     * 2026-12-14); db2 lists it with a code and different spacing.
+     */
+    private function aromaJaya(): void
+    {
+        $this->suppliers(self::SOURCE_HOST, [...$this->lookups[self::SOURCE_HOST]['suppliers'], ['supplierID' => 12, 'supplierCode' => '', 'supplierName' => 'AROMA JAYA']]);
+        $this->suppliers(self::TARGET_HOST, [...$this->lookups[self::TARGET_HOST]['suppliers'], ['supplierID' => 150, 'supplierCode' => 'AJ-01', 'supplierName' => 'Aroma  Jaya']]);
+        $this->sourceRows = [$this->sourceRow(31, ['supplierID' => 12, 'supplierName' => 'AROMA JAYA'])];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $suppliers
+     */
+    private function suppliers(string $host, array $suppliers): void
+    {
+        $this->lookups[$host] = [...$this->lookups[$host], 'suppliers' => $suppliers];
+    }
+
+    #[Test]
+    public function a_supplier_without_a_code_is_matched_in_db2_by_its_name(): void
+    {
+        $this->aromaJaya();
+        $this->pull();
+
+        $this->compare();
+
+        $record = $this->record(self::AROMA_KEY);
+        $this->assertSame(SyncMasterComparison::New, $record->comparison, implode(' ', $record->block_reasons ?? []));
+        $this->assertSame(150, $record->draft['supplierId']);
+
+        // A name match is no code match: it is never remembered, so a
+        // transaction sync still matches this supplier by code only (B1).
+        $this->assertFalse(SyncReferenceMapping::query()->where('reference_type', ReferenceResolver::SUPPLIER)->where('source_key', '12')->exists());
+    }
+
+    #[Test]
+    public function a_price_of_a_supplier_without_a_code_finds_db2_s_price_by_the_supplier_name(): void
+    {
+        $this->aromaJaya();
+        $this->targetRows = [$this->targetRow(77, ['supplierID' => 150, 'supplierName' => 'Aroma Jaya', 'price' => 14500.25])];
+        $this->pull();
+
+        $this->compare();
+
+        $record = $this->record(self::AROMA_KEY);
+        $this->assertSame(SyncMasterComparison::Same, $record->comparison);
+        $this->assertSame(77, $record->target_id);
+    }
+
+    #[Test]
+    public function a_created_price_of_a_supplier_without_a_code_is_found_afterwards(): void
+    {
+        $this->aromaJaya();
+        $this->pull();
+        $this->compare();
+        $record = $this->record(self::AROMA_KEY);
+
+        $result = app(SendSyncMaster::class)->handle($record, SyncMasterAction::Create, (string) $record->compared_hash, null);
+
+        $this->assertSame(SyncMasterSendOutcome::Sent, $result->outcome, $result->message);
+        $this->assertSame(150, $this->targetWrites[0]['body']['supplierID']);
+        $this->assertSame(900, $record->refresh()->target_id);
+    }
+
+    #[Test]
+    public function a_supplier_without_a_code_db2_has_no_or_two_of_by_name_is_blocked(): void
+    {
+        $this->aromaJaya();
+        $this->suppliers(self::TARGET_HOST, [$this->lookups[self::TARGET_HOST]['suppliers'][0]]);
+        $this->pull();
+
+        $this->compare();
+
+        $record = $this->record(self::AROMA_KEY);
+        $this->assertSame(SyncMasterComparison::Blocked, $record->comparison);
+        $this->assertSame(
+            'Supplier "AROMA JAYA" has no code at default, and db2 has no active supplier with this name. Sync the supplier first.',
+            $record->block_reasons[0],
+        );
+
+        $this->suppliers(self::TARGET_HOST, [
+            ...$this->lookups[self::TARGET_HOST]['suppliers'],
+            ['supplierID' => 150, 'supplierCode' => 'AJ-01', 'supplierName' => 'Aroma Jaya'],
+            ['supplierID' => 151, 'supplierCode' => 'AJ-02', 'supplierName' => 'AROMA JAYA'],
+        ]);
+        $this->compare();
+
+        $this->assertSame(
+            'Supplier "AROMA JAYA" has no code at default, and db2 has 2 active suppliers with this name.',
+            $this->record(self::AROMA_KEY)->block_reasons[0],
+        );
     }
 
     // ---- Send: create ---------------------------------------------------
