@@ -4348,7 +4348,9 @@ Never log:
 - static API keys;
 - access tokens or refresh tokens;
 - `Authorization` headers;
-- full sensitive personal or financial payloads.
+- full sensitive personal or financial payloads -- except the bounded, redacted
+  request and response bodies of a validation refusal, in the application log only
+  (ADR-037, `docs/11-logging-monitoring.md`).
 
 The login and refresh responses contain `accessToken` and `refreshToken` in the body —
 these responses must be redacted before any logging, not just their headers.

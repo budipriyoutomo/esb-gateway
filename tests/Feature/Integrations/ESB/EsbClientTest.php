@@ -17,6 +17,9 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Mockery\Exception\InvalidCountException;
+use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -601,5 +604,179 @@ class EsbClientTest extends TestCase
 
         Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'page=2')
             && str_contains($request->url(), 'limit=50'));
+    }
+
+    /**
+     * The context of the one "ESB validation refusal payload" warning, or
+     * null when none was logged.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function validationPayloadLogged(): ?array
+    {
+        $found = null;
+
+        /** @var MockInterface $spy */
+        $spy = Log::getFacadeRoot();
+
+        try {
+            $spy->shouldHaveReceived('warning')->withArgs(function (string $message, array $context = []) use (&$found): bool {
+                if ($message !== 'ESB validation refusal payload') {
+                    return false;
+                }
+
+                $found = $context;
+
+                return true;
+            });
+        } catch (InvalidCountException) {
+            return null;
+        }
+
+        return $found;
+    }
+
+    #[Test]
+    public function a_validation_refusal_logs_the_request_and_response_bodies(): void
+    {
+        Log::spy();
+        $refusal = [...$this->failure('EC03100003', 'Validation Error'), 'errors' => []];
+        Http::fake(['*' => Http::response($refusal, 400)]);
+
+        try {
+            $this->client()->post(EsbFamily::Core, '/customer-pricelist', [
+                'customerID' => 7,
+                'priceDate' => '2026-12-01',
+                'formDetail' => [['productDetailID' => 12, 'price' => 15000]],
+            ], operation: 'customer-pricelist.create');
+            $this->fail('A validation refusal was expected.');
+        } catch (EsbValidationException $exception) {
+            $context = $this->validationPayloadLogged();
+
+            $this->assertNotNull($context, 'The refusal payload was not logged.');
+            $this->assertSame($exception->context->correlationId, $context['correlation_id']);
+            $this->assertSame('customer-pricelist.create', $context['operation']);
+            $this->assertSame([
+                'customerID' => 7,
+                'priceDate' => '2026-12-01',
+                'formDetail' => [['productDetailID' => 12, 'price' => 15000]],
+            ], $context['request_body']);
+            $this->assertSame($refusal, $context['response_body']);
+        }
+    }
+
+    #[Test]
+    public function a_validation_refusal_on_a_read_logs_its_query(): void
+    {
+        Log::spy();
+        Http::fake(['*' => Http::response($this->failure('EC03100003', 'Validation Error'))]);
+
+        try {
+            $this->client()->get(EsbFamily::Core, '/customer-pricelist', ['page' => 1, 'limit' => 100], operation: 'customer-pricelist.list');
+        } catch (EsbValidationException) {
+            // expected
+        }
+
+        $this->assertSame(['page' => 1, 'limit' => 100], $this->validationPayloadLogged()['request_query'] ?? null);
+    }
+
+    #[Test]
+    public function the_logged_refusal_payload_redacts_secrets(): void
+    {
+        Log::spy();
+        Http::fake(['*' => Http::response([
+            ...$this->failure('EC03100003', 'Validation Error'),
+            'result' => ['accessToken' => 'leaked-token'],
+        ])]);
+
+        try {
+            $this->client()->post(EsbFamily::Core, '/auth/login', [
+                'username' => 'gateway-integration',
+                'password' => 'not-a-real-password',
+                'nested' => ['refreshToken' => 'refresh-secret', 'apiKey' => 'api-secret'],
+            ], operation: 'auth.login');
+        } catch (EsbValidationException) {
+            // expected
+        }
+
+        $raw = (string) json_encode($this->validationPayloadLogged());
+
+        $this->assertStringContainsString('gateway-integration', $raw);
+        $this->assertStringNotContainsString('not-a-real-password', $raw);
+        $this->assertStringNotContainsString('refresh-secret', $raw);
+        $this->assertStringNotContainsString('api-secret', $raw);
+        $this->assertStringNotContainsString('leaked-token', $raw);
+        $this->assertStringNotContainsString('a-static-api-key', $raw);
+    }
+
+    #[Test]
+    public function the_logged_refusal_payload_never_carries_file_contents(): void
+    {
+        Log::spy();
+        Http::fake(['*' => Http::response($this->failure('EC03100003', 'Validation Error'))]);
+
+        try {
+            $this->client()->upload(EsbFamily::Core, '/customer-pricelist/import', 'file', 'secret-sheet-bytes', 'prices.xlsx');
+        } catch (EsbValidationException) {
+            // expected
+        }
+
+        $context = $this->validationPayloadLogged();
+
+        $this->assertNotNull($context);
+        $this->assertSame(['file' => ['prices.xlsx']], $context['request_files']);
+        $this->assertStringNotContainsString('secret-sheet-bytes', (string) json_encode($context));
+    }
+
+    #[Test]
+    public function a_large_refusal_payload_is_cut_short(): void
+    {
+        Log::spy();
+        Http::fake(['*' => Http::response($this->failure('EC03100003', 'Validation Error'))]);
+
+        try {
+            $this->client()->post(EsbFamily::Core, '/customer-pricelist', [
+                'formDetail' => array_fill(0, 5000, ['productDetailID' => 123456, 'price' => 99999.5]),
+            ]);
+        } catch (EsbValidationException) {
+            // expected
+        }
+
+        $body = $this->validationPayloadLogged()['request_body'] ?? null;
+
+        $this->assertIsString($body);
+        $this->assertLessThanOrEqual(16 * 1024 + 64, strlen($body));
+        $this->assertStringEndsWith('[truncated]', $body);
+    }
+
+    #[Test]
+    public function other_failures_do_not_log_a_payload(): void
+    {
+        Log::spy();
+        Http::fake(['*' => Http::response($this->failure('EC03100032', 'Unknown Error'))]);
+
+        try {
+            $this->client()->post(EsbFamily::Core, '/customer-pricelist', ['customerID' => 7]);
+        } catch (\Throwable) {
+            // expected
+        }
+
+        $this->assertNull($this->validationPayloadLogged());
+    }
+
+    #[Test]
+    public function the_refusal_payload_log_can_be_turned_off(): void
+    {
+        config()->set('esb.logging.validation_payloads', false);
+        Log::spy();
+        Http::fake(['*' => Http::response($this->failure('EC03100003', 'Validation Error'))]);
+
+        try {
+            $this->client()->post(EsbFamily::Core, '/customer-pricelist', ['customerID' => 7]);
+        } catch (EsbValidationException) {
+            // expected
+        }
+
+        $this->assertNull($this->validationPayloadLogged());
     }
 }

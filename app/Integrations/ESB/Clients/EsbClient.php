@@ -14,6 +14,7 @@ use App\Integrations\ESB\Exceptions\EsbException;
 use App\Integrations\ESB\Exceptions\EsbMalformedResponseException;
 use App\Integrations\ESB\Exceptions\EsbTimeoutException;
 use App\Integrations\ESB\Exceptions\EsbUpstreamException;
+use App\Integrations\ESB\Exceptions\EsbValidationException;
 use App\Integrations\ESB\Responses\EsbEnvelope;
 use App\Models\IntegrationLog;
 use Illuminate\Contracts\Config\Repository as Config;
@@ -39,6 +40,12 @@ class EsbClient
      * Attempts for a retryable read: the first try plus two retries.
      */
     private const READ_ATTEMPTS = 3;
+
+    /** Each body in a logged validation refusal is cut at this many bytes. */
+    private const PAYLOAD_LOG_MAX_BYTES = 16 * 1024;
+
+    /** Keys whose values never reach a logged payload, at any depth. */
+    private const SECRET_KEY_PATTERN = '/pass(word)?|secret|token|authorization|api_?key|credential|pin$/i';
 
     public function __construct(
         private readonly Config $config,
@@ -308,6 +315,10 @@ class EsbClient
                 continue;
             }
 
+            if ($exception instanceof EsbValidationException) {
+                $this->logValidationPayload($attemptContext, $query, $body, $files, $response);
+            }
+
             throw $exception;
         }
 
@@ -406,6 +417,99 @@ class EsbClient
             upstreamMessage: $failure->getMessage(),
             previous: $failure,
         );
+    }
+
+    /**
+     * Write what was sent and what came back for a call the ESB refused as
+     * invalid, under its correlation ID. The ESB often names no field
+     * (`errors` empty), and then this is the only way to see why.
+     *
+     * Application log only, never integration_logs. Secrets are redacted by
+     * key, files are named but their contents never included, and each body
+     * is cut at PAYLOAD_LOG_MAX_BYTES. Off with esb.logging.validation_payloads.
+     *
+     * @param  array<string, mixed>  $query
+     * @param  array<int|string, mixed>  $body
+     * @param  list<array{name: string, contents: string, filename: string}>  $files
+     */
+    private function logValidationPayload(EsbContext $context, array $query, array $body, array $files, Response $response): void
+    {
+        if (! (bool) $this->config->get('esb.logging.validation_payloads', true)) {
+            return;
+        }
+
+        try {
+            $fileNames = [];
+
+            foreach ($files as $file) {
+                $fileNames[$file['name']][] = $file['filename'];
+            }
+
+            $decoded = $response->json();
+
+            Log::warning('ESB validation refusal payload', [
+                'correlation_id' => $context->correlationId,
+                'operation' => $context->operation,
+                'method' => $context->method,
+                'path' => $context->path,
+                'upstream_status' => $response->status(),
+                'request_query' => $this->boundedPayload($this->redacted($query)),
+                'request_body' => $this->boundedPayload($this->redacted($body)),
+                'request_files' => $fileNames,
+                'response_body' => is_array($decoded)
+                    ? $this->boundedPayload($this->redacted($decoded))
+                    : $this->truncated($response->body()),
+            ]);
+        } catch (Throwable $exception) {
+            // A diagnostic aid must never replace the refusal it describes.
+            Log::error('Failed to log an ESB validation refusal payload', [
+                ...$context->toLogContext(),
+                'reason' => $exception->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * @param  array<int|string, mixed>  $values
+     * @return array<int|string, mixed>
+     */
+    private function redacted(array $values): array
+    {
+        foreach ($values as $key => $value) {
+            if (is_string($key) && preg_match(self::SECRET_KEY_PATTERN, $key) === 1) {
+                $values[$key] = '[redacted]';
+            } elseif (is_array($value)) {
+                $values[$key] = $this->redacted($value);
+            }
+        }
+
+        return $values;
+    }
+
+    /**
+     * The payload as is when its JSON fits the bound, else its JSON cut short.
+     *
+     * @param  array<int|string, mixed>  $payload
+     * @return array<int|string, mixed>|string
+     */
+    private function boundedPayload(array $payload): array|string
+    {
+        $json = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        if ($json === false) {
+            return '[unencodable]';
+        }
+
+        return strlen($json) > self::PAYLOAD_LOG_MAX_BYTES ? $this->truncated($json) : $payload;
+    }
+
+    private function truncated(string $text): string
+    {
+        if (strlen($text) <= self::PAYLOAD_LOG_MAX_BYTES) {
+            return $text;
+        }
+
+        return mb_strcut($text, 0, self::PAYLOAD_LOG_MAX_BYTES).' … [truncated]';
     }
 
     private function backoff(int $attempt): void

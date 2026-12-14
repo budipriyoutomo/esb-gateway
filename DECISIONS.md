@@ -2160,3 +2160,53 @@ edited / nothing is changed on the target" rule for master data only
   `stale`); a refusal fails that record and the batch goes on; the first `unconfirmed`,
   stopped or busy send stops the batch and the rest count as `not_sent`. The batch
   reuses one type instance and one reference resolver, so lists are read once.
+
+## ADR-037 — Log the Payloads of an ESB Validation Refusal
+
+**Status:** Accepted
+
+**Context**
+`EsbClient` records metadata only: `integration_logs` and the `ESB call failed` warning
+carry the correlation ID, operation, path, status and ESB code, never a body
+(`docs/11-logging-monitoring.md`, `docs/05-api-integration.md` § Logging). ESB Core
+answers many refusals with `EC03100003 "Validation Error"` and an empty `errors[]`. Then
+the operator sees only "The ERP service rejected this request as invalid (reference: …)",
+and nothing on our side says which field was refused. A customer pricelist master sync
+on 2026-12-14 failed this way and could not be diagnosed.
+
+**Decision**
+When a call ends in `EsbValidationException`, `EsbClient` also writes the warning
+`ESB validation refusal payload` to the application log, with the same `correlation_id`,
+the request query and body, the names of any uploaded files and the response body.
+Values under secret-looking keys are replaced by `[redacted]` at any depth, file contents
+are never included, and each body over 16 KiB of JSON is cut short. Nothing is added to
+`integration_logs`. On by default; `ESB_LOG_VALIDATION_PAYLOADS=false`
+(`esb.logging.validation_payloads`) turns it off.
+
+**Reason**
+- A refusal with no field errors cannot be fixed without seeing what was sent and what
+  came back.
+- Only refused calls are logged, so the volume and the business data in the log stay
+  small; successful calls and other failures stay metadata only.
+- The application log is the diagnostic channel; `integration_logs` is visible in the
+  app and kept for retention, so it stays free of payloads.
+
+**Consequences**
+- The log file can now contain business data (customer, product, price, document
+  fields) from refused requests. Log file access and rotation must reflect that, or the
+  flag must be off.
+- Redaction is by key name. A secret under an unexpected key name would be logged; new
+  credential-bearing payloads must use a key the pattern covers, or the pattern must grow.
+- The request body logged is the one the gateway sent, so the ESB's view (defaults it
+  fills) is not shown.
+
+**Rejected**
+- Logging every request and response — far more personal and financial data in the log
+  for no diagnostic gain on successful calls.
+- Storing payloads in `integration_logs` — shown in the app, and its retention is still TBD.
+- Logging only for customer pricelist — the same empty-`errors[]` refusal happens on
+  other Core writes (supplier category, pricelist authorize).
+
+**Open**
+Log retention and access for production (`docs/11-logging-monitoring.md`, TBD) decide
+whether the flag stays on there.

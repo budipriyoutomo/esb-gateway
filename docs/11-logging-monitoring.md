@@ -29,6 +29,16 @@ and record the decision as an ADR in `DECISIONS.md` if it changes the request sh
 by `EsbClient` on every call. Metadata only -- no request or response payloads, because
 the vendor's payloads carry personal and financial data and retention is still TBD.
 
+One exception, in the application log and never in this table (ADR-037): when the ESB
+refuses a call as invalid (`EsbValidationException`), `EsbClient` writes the warning
+`ESB validation refusal payload` with the call's `correlation_id`, operation, method,
+path, upstream status, `request_query`, `request_body`, `request_files` (file names only,
+never contents) and `response_body`. Values under secret-looking keys (password, secret,
+token, authorization, api key, credential, pin) are `[redacted]` at any depth, and a body
+over 16 KiB of JSON is logged as JSON text cut short with `[truncated]`. Off with
+`ESB_LOG_VALIDATION_PAYLOADS=false`. To trace a "rejected this request as invalid
+(reference: …)" message, search the log for that reference.
+
 A failure to write the log is logged and swallowed: losing an audit-of-activity row must
 not take down the business operation that produced it.
 

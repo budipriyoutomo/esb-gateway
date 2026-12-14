@@ -3932,3 +3932,23 @@ sama seperti Customer. Menggantikan "update memakai milik db2" dari Update 2026-
   db2 (1) vs sumber (2) tampil sebagai difference, POST & PUT mengirim `paymentID` sumber.
   Perilaku sudah ada (test penjaga regresi); diverifikasi gagal bila payment dihapus dari
   `FIELDS`/`draftOf()`. `tests/Feature/MasterSync` 83 lulus.
+
+## Update 2026-12-14 (3) — Log payload penolakan validasi ESB (ADR-037)
+
+**Latar**: sync master Customer Pricelist gagal dengan "The ERP service rejected this
+request as invalid (reference: fb1e1c5a-…)". ESB menjawab `EC03100003` dengan `errors[]`
+kosong, sehingga tidak ada keterangan field mana yang ditolak.
+
+**Selesai**
+- `EsbClient`: bila panggilan berakhir `EsbValidationException`, tulis warning
+  `ESB validation refusal payload` ke log aplikasi (bukan `integration_logs`) dengan
+  `correlation_id` sama + `request_query`, `request_body`, `request_files` (nama saja),
+  `response_body`. Key rahasia → `[redacted]` di semua kedalaman, isi file tidak pernah
+  dilog, body > 16 KiB dipotong `[truncated]`. Toggle `ESB_LOG_VALIDATION_PAYLOADS`
+  (`esb.logging.validation_payloads`, default on). ADR-037; docs/11 & docs/05 diperbarui.
+- `EsbClientTest` +7 test (5 merah → hijau; 2 penjaga: kegagalan lain & flag off tidak
+  log). PHPStan: 1 temuan lama (`assertNotNull` baris 498, bukan dari perubahan ini).
+
+**Berikutnya**
+- Ulangi sync customer pricelist di server, lalu cari reference baru di log untuk melihat
+  body yang ditolak ESB.

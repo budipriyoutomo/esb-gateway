@@ -157,6 +157,24 @@ return [
     ],
 
     /*
+    |--------------------------------------------------------------------------
+    | Validation refusal payloads
+    |--------------------------------------------------------------------------
+    |
+    | When the ESB refuses a call as invalid (EC03100003 and the like) it
+    | often names no field, so the only way to see why is the request that was
+    | sent and the body that came back. With this on, EsbClient writes both to
+    | the application log (never to integration_logs), under the call's
+    | correlation ID: secrets redacted, file contents left out, each body cut
+    | at 16 KiB. Turn it off where business data must not reach the log file.
+    |
+    */
+
+    'logging' => [
+        'validation_payloads' => (bool) env('ESB_LOG_VALIDATION_PAYLOADS', true),
+    ],
+
+    /*
     |---------------------------------------------------------------------
     | Rate limit
     |---------------------------------------------------------------------
