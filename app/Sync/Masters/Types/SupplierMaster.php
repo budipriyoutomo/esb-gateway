@@ -39,8 +39,10 @@ use App\Sync\UnresolvedReference;
  * Owner decisions (2026-12-09):
  * - a contact's greeting id is copied as it is (the ERP lists no greetings;
  *   assumed the same in every company), as for customers;
- * - the payment method cannot be matched (its list is not readable,
- *   [ESB-028]): a create sends none, an update sends the target's own, so it
+ * - the payment (2026-12-14): a create copies the source's when it is 1
+ *   (cash) or 2 (credit), the ids every ESB Core company shares; anything
+ *   else blocks the record, since db_prod refuses a supplier without one
+ *   ("PaymentID data is not found"). An update sends the target's own, so it
  *   never changes;
  * - an update sends every row: the source's, each with the id of the target
  *   row it matches (contacts by name, bank accounts by number, supplier
@@ -52,6 +54,9 @@ use App\Sync\UnresolvedReference;
 final class SupplierMaster implements SyncableMaster
 {
     private const PAGE_SIZE = 100;
+
+    /** The payments a create copies: 1 cash, 2 credit, the same ids in every company. */
+    private const PAYMENTS = [1, 2];
 
     /** A bound on the target read: PAGE_SIZE × this many suppliers. */
     private const MAX_TARGET_PAGES = 100;
@@ -145,9 +150,7 @@ final class SupplierMaster implements SyncableMaster
 
     public function fingerprint(array $payload): array
     {
-        // The payment method is never sent from the source, so a change to
-        // it is no change to the record.
-        $fingerprint = array_diff_key($payload, ['id' => true, 'paymentMethodId' => true]);
+        $fingerprint = array_diff_key($payload, ['id' => true]);
         $fingerprint['contacts'] = array_map(static fn (array $row): array => array_diff_key($row, ['id' => true]), self::rows($payload['contacts'] ?? null));
         $fingerprint['bankAccounts'] = array_map(static fn (array $row): array => array_diff_key($row, ['bankId' => true]), self::rows($payload['bankAccounts'] ?? null));
         $fingerprint['products'] = array_map(static fn (array $row): array => array_diff_key($row, ['rowId' => true]), self::rows($payload['products'] ?? null));
@@ -158,7 +161,15 @@ final class SupplierMaster implements SyncableMaster
     public function resolve(array $payload, ReferenceResolver $references): SyncResolution
     {
         $reasons = [];
-        $draft = array_diff_key($payload, ['id' => true, 'active' => true, 'paymentMethodId' => true, 'categoryName' => true]);
+        $draft = array_diff_key($payload, ['id' => true, 'active' => true, 'categoryName' => true]);
+
+        $paymentId = $payload['paymentMethodId'] ?? null;
+
+        if (! is_int($paymentId) || $paymentId <= 0) {
+            $reasons[] = 'The supplier has no payment (1 cash or 2 credit); the ERP needs one.';
+        } elseif (! in_array($paymentId, self::PAYMENTS, true)) {
+            $reasons[] = sprintf('The supplier\'s payment id %d is not 1 (cash) or 2 (credit), so it cannot be copied.', $paymentId);
+        }
 
         $categoryName = trim((string) ($payload['categoryName'] ?? ''));
 
@@ -294,7 +305,7 @@ final class SupplierMaster implements SyncableMaster
     {
         unset($this->targetIds[$target->name()]);
 
-        $target->make(SupplierSource::class)->createSupplier(self::draftOf($draft, null));
+        $target->make(SupplierSource::class)->createSupplier(self::draftOf($draft, (int) ($draft['paymentMethodId'] ?? 0) ?: null));
 
         unset($this->targetIds[$target->name()]);
 

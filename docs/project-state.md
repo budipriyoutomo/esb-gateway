@@ -3890,3 +3890,26 @@ saat ditulis (risiko yang dicatat di Update (1)).
 
 **Checks:** TDD — 3 test placeholder diubah (body tanpa `email`) merah → hijau;
 `--filter "MasterSync|Customer|Supplier"` 253 lulus, 25 skipped; Pint pass.
+
+## Update 2026-12-14 (1) — Master sync Supplier: create menyalin `paymentID` 1/2
+
+**Masalah:** create supplier ke db_prod ditolak ESB: "SupplierRequest.PaymentID: PaymentID
+data is not found". Create sebelumnya sengaja tidak mengirim `paymentID` (keputusan
+2026-12-09), padahal spec menulis "Payment method ID. Must exist." dan db_prod mewajibkannya.
+
+**Keputusan owner (2026-12-14):** create menyalin `paymentID` sumber bila 1 (cash) / 2
+(credit); kosong/0/nilai lain → `blocked` dengan alasan. Update tetap memakai milik db2.
+Dasar: `paymentID` supplier dianggap id cash/credit ESB Core yang sama dengan customer &
+transaksi (contoh spec mengirim 2), bukan payment method POS [ESB-028]. Belum dikonfirmasi
+vendor (open-questions 2.8).
+
+- `SupplierMaster`: `paymentMethodId` ikut draft & fingerprint (perubahan payment di sumber
+  = data berubah saat pull; record yang ada akan "repulled" sekali), block reason di `resolve()`.
+- Docs: `05-api-integration.md` [ESB-076], `open-questions.md` 2.8, `TODO-master-sync.md`.
+
+**Checks:** TDD — `SupplierMasterSyncTest` (+4: draft/POST membawa paymentID, block untuk
+null/0/7, perubahan payment = repulled) merah → hijau; `tests/Feature/MasterSync` 82 lulus;
+PHPStan, Pint pass.
+
+**Tindak lanjut di db_prod:** record supplier yang `failed` → "Pull and compare" lagi, lalu
+Create ulang.

@@ -4269,8 +4269,13 @@ Decisions and open points (owner, 2026-12-09):
 
 - **`greetingID` is copied as it is** (the ERP lists no greetings; assumed the same in
   every company), as for customers. `TBD`: check on staging.
-- **`paymentID` is never copied**: the payment method list is not readable ([ESB-028]),
-  so ids cannot be matched. A create sends none; an update sends the target's own.
+- **`paymentID` (owner, 2026-12-14; replaces "never copied"):** a create copies the
+  source's when it is 1 (cash) or 2 (credit); any other value, or none, blocks the record.
+  db_prod refuses a create without it ("SupplierRequest.PaymentID: PaymentID data is not
+  found"), although the spec lists it as optional ("Payment method ID. Must exist."). It is
+  taken to be the ESB Core cash/credit id that customers, purchases, receipts and
+  disbursements use (the spec example sends 2), not the POS payment method of [ESB-028].
+  An update still sends the target's own, so it never changes.
 - **An update sends every row**: the source's, each with the target row's id (contacts
   by name → `picSupplierID`, bank accounts by number → `bankID`, product codes by target
   product detail → `ID`), then every row only the target has. What the ERP does with an

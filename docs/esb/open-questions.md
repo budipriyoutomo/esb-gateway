@@ -92,6 +92,10 @@ sampingnya.
 disalin apa adanya; update selalu mengirim semua rekening (sumber + yang hanya ada di
 db2) dengan `bankID` baris db2 — diasumsikan `bankID` = ID baris; `paymentID` tidak
 pernah disalin (create kosong, update memakai milik db2).
+*Diganti 2026-12-14 (owner):* db_prod menolak create tanpa `paymentID` ("PaymentID data is
+not found"). Create kini menyalin `paymentID` sumber bila 1 (cash) / 2 (credit), selain itu
+blocked; update tetap memakai milik db2. Mohon konfirmasi vendor: `paymentID` supplier =
+1 Cash / 2 Credit yang sama dengan customer & transaksi (bukan payment method POS)?
 
 **2.9 [B] Customer — create/update** (2026-12-09, `[ESB-074]`).
 - `greetingID` (PIC) wajib dan tidak ada endpoint daftar. *Sementara:* daftar dipegang

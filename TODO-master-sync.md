@@ -74,7 +74,9 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
 - [x] Update pricelist: edit pricelist aktif (`PUT /pricelist/{id}`) (owner, 2026-12-09).
 - [x] Supplier `greetingID` dan `PATCH` tanpa `supplierBank[]` (open-questions 2.8):
       owner, 2026-12-09 — greeting disalin apa adanya, update mengirim semua rekening,
-      paymentID tidak disalin.
+      paymentID tidak disalin. **Diganti 2026-12-14** (owner): create menyalin paymentID
+      sumber bila 1 (cash) / 2 (credit), selain itu `blocked` — db_prod menolak supplier
+      tanpa paymentID ("PaymentID data is not found"). Update tetap memakai milik db2.
 - [ ] Lampiran supplier bisa diunduh dari sumber? (Sementara tidak disalin.)
 
 ---
@@ -163,6 +165,7 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
       uang muka harus aktif dengan nomor sama, kode produk supplier: kode produk sumber
       dicari di `product-detail/browse` (lewat nama) lalu dicocokkan kode + satuan di db2.
       Keputusan owner: greetingID disalin apa adanya; paymentID tidak disalin (create
+      — **diganti 2026-12-14: create menyalin 1/2 dari sumber, selain itu blocked**; create
       kosong, update memakai milik db2); update mengirim semua baris (kontak lewat nama,
       rekening lewat nomor, kode produk lewat product detail db2) + baris yang hanya ada
       di db2. Create tanpa id → list db2 dibaca ulang. Adapter `[ESB-076]`. Test:

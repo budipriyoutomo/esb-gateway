@@ -19,6 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use Tests\TestCase;
@@ -28,9 +29,11 @@ use Tests\TestCase;
  * TODO-master-sync.md M4).
  *
  * Owner decisions (2026-12-09): a contact's greeting id is copied as it is;
- * a create sends no payment method (none can be matched) and an update keeps
- * db2's; an update sends every bank account -- the source's, with the id of
+ * an update keeps db2's payment and sends every bank account -- the source's, with the id of
  * the db2 account it matches by number, then db2's own -- so none is lost.
+ * Owner decision (2026-12-14): a create copies the source's payment when it is
+ * 1 (cash) or 2 (credit) -- db_prod refuses a supplier without one -- and any
+ * other payment blocks the record.
  */
 class SupplierMasterSyncTest extends TestCase
 {
@@ -340,13 +343,13 @@ class SupplierMasterSyncTest extends TestCase
     // ---- Compare --------------------------------------------------------
 
     #[Test]
-    public function a_new_supplier_s_draft_names_db2_s_category_and_products_and_no_payment_method(): void
+    public function a_new_supplier_s_draft_names_db2_s_category_and_products_and_copies_the_payment(): void
     {
         $record = $this->compared();
 
         $this->assertSame(SyncMasterComparison::New, $record->comparison, implode(' | ', $record->block_reasons ?? []));
         $this->assertSame(50, $record->draft['categoryId']);
-        $this->assertArrayNotHasKey('paymentMethodId', $record->draft);
+        $this->assertSame(2, $record->draft['paymentMethodId']);
         $this->assertSame(1, $record->draft['contacts'][0]['greetingId']);
         $this->assertNull($record->draft['contacts'][0]['id']);
         $this->assertSame([[
@@ -387,6 +390,42 @@ class SupplierMasterSyncTest extends TestCase
         $this->assertStringContainsString('Product Gula Pasir (KG): product detail #777', $reasons);
     }
 
+    /**
+     * @return array<string, array{0: mixed, 1: string}>
+     */
+    public static function paymentsThatCannotBeCopied(): array
+    {
+        return [
+            'none' => [null, 'The supplier has no payment (1 cash or 2 credit); the ERP needs one.'],
+            'zero' => [0, 'The supplier has no payment (1 cash or 2 credit); the ERP needs one.'],
+            'another id' => [7, 'The supplier\'s payment id 7 is not 1 (cash) or 2 (credit), so it cannot be copied.'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('paymentsThatCannotBeCopied')]
+    public function a_payment_other_than_cash_or_credit_is_a_block_reason(mixed $paymentId, string $reason): void
+    {
+        $this->esb[self::SOURCE_HOST]['suppliers'][10] = $this->supplier(10, ['paymentID' => $paymentId]);
+
+        $record = $this->compared();
+
+        $this->assertSame(SyncMasterComparison::Blocked, $record->comparison);
+        $this->assertSame([$reason], $record->block_reasons);
+    }
+
+    #[Test]
+    public function a_payment_change_at_the_source_is_a_change_to_the_record(): void
+    {
+        $this->pull();
+        $this->esb[self::SOURCE_HOST]['suppliers'][10] = $this->supplier(10, ['paymentID' => 1]);
+
+        $run = $this->pull();
+
+        $this->assertSame(1, $run->counts['repulled'], json_encode($run->counts, JSON_THROW_ON_ERROR));
+        $this->assertSame(1, $this->record()->payload['paymentMethodId']);
+    }
+
     #[Test]
     public function a_matched_supplier_lists_the_fields_and_rows_an_update_would_change(): void
     {
@@ -415,7 +454,7 @@ class SupplierMasterSyncTest extends TestCase
     // ---- Send -----------------------------------------------------------
 
     #[Test]
-    public function create_posts_the_supplier_without_a_payment_method_and_finds_its_id(): void
+    public function create_posts_the_supplier_with_the_source_s_payment_and_finds_its_id(): void
     {
         $record = $this->compared();
 
@@ -439,6 +478,7 @@ class SupplierMasterSyncTest extends TestCase
                 'dueDate' => 30,
                 'payableCoaNo' => '2101',
                 'advancePurchaseCoaNo' => '1150',
+                'paymentID' => 2,
                 'vatSubject' => true,
                 'lockVAT' => false,
                 'flagInvoiceOnReceipt' => false,
