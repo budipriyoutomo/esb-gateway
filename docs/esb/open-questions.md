@@ -351,3 +351,18 @@ dimaksud?
 ---
 
 Terima kasih. Kontak teknis: Budi Priyo Utomo.
+
+## Pricelist creates refused as "invalid JSON syntax" (2026-12-14, production)
+
+`POST /customer-pricelist` and `POST /pricelist` on production (`services.esb.co.id/core`)
+answer HTTP 400, `EC03100003`, `"invalid JSON syntax please check your payload"`,
+`errors: null`, for bodies that match the vendor OpenAPI schema field for field:
+
+```json
+{"customerID":1,"currencyID":1,"priceDate":"2026-10-01","expireDate":"2026-12-07","formDetail":[{"productDetailID":1129,"price":19000}]}
+{"supplierID":74,"currencyID":1,"priceDate":"2026-10-01","expireDate":"2026-12-31","branchIDs":[],"pricelistDetails":[{"productDetailID":386,"price":50000}]}
+```
+
+Sent by `EsbClient` as JSON, like the supplier and customer writes. Ruled out: a whole price
+as `19000.0` (refused the same as `19000`). Open: what the ESB's own web app sends for the
+same create (capture it), and whether these endpoints are live in production as documented.

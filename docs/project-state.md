@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-08
+2026-12-14 (handoff: see "Update 2026-12-14 — Handoff sesi" at the end)
 
 ## Current Phase
 
@@ -3985,3 +3985,100 @@ be matched in db_prod." Owner memilih fallback nama khusus master sync pricelist
 - `PricelistMasterSyncTest` +4 (merah → hijau, pesan production tereproduksi).
   `MasterSync|TransactionSync` 323 lulus; Pint pass; PHPStan: 6 temuan lama di test
   (baris 144–168, 567), bukan dari perubahan ini.
+
+## Update 2026-12-14 (6) — Koreksi: penolakan "invalid JSON syntax" BUKAN karena 19000.0
+
+Setelah deploy, production tetap menolak `customer-pricelist.create` (`"price":19000`) dan
+juga `pricelist.create` dengan pesan sama. Body cocok persis dengan skema OpenAPI vendor
+(diunduh ulang 2026-12-14). Dugaan Update (4) salah; komentar & docs/05 dikoreksi, harga
+bulat tetap dikirim sebagai int (tidak berbahaya). Penyebab belum diketahui — dicatat di
+`docs/esb/open-questions.md`. Langkah berikutnya: tangkap payload yang dikirim web ESB
+Core sendiri saat membuat customer pricelist / pricelist, lalu bandingkan.
+
+## Update 2026-12-14 (7) — Katalog ESB di-regenerate (vendor 2026-12-14)
+
+**Selesai**
+- `docs/esb/generate-catalog.py` dijalankan ulang dari sumber vendor yang diunduh
+  2026-12-14. Core 1224 → **1232**, OMS 38 → **40** (total 1272). Tidak ada versi operasi
+  yang berubah; endpoint pricelist / customer pricelist tidak berubah (hanya judul picker).
+- Core **+12**: `GET /inventory/stock-list/details/export`,
+  `GET /inventory/stock-opname/latest-stock-date`,
+  `GET /purchase/purchase-request/{purchaseRequestNum}/authorize-preview`,
+  `GET /purchase/simple-purchase/pricelist-prices`,
+  `PATCH /inventory/stock-opname/{stockOpnameNum}/reject`,
+  `POST /inventory/stock-opname/booked-qty`, `POST /inventory/stock-opname/live-stock-qty`,
+  `POST /purchase/purchase-request/create-preview`,
+  `POST /report/pos-settlement-report/{detail,detail/export,summary,summary/export}`.
+- Core **−4**: `GET /purchase/purchasing-dashboard/comparison`,
+  `GET /report/pos-settlement-report{,/export,/summarize}` (diganti versi POST di atas).
+  Tidak satu pun dipakai gateway.
+- OMS **+2**: `GET /extv1/master/voucher`, `POST /extv1/master/branch`.
+- Vendor mengganti semua nama grup Core jadi "Induk › Anak" (mis. `Master Product` →
+  `Master - Product › Product`) dan banyak judul operasi. Grup hanya dipakai sebagai nilai
+  filter dari data, jadi tidak ada kode aplikasi yang bergantung.
+- Test disesuaikan: `ImportEndpointCatalogTest`, `EndpointCatalogTest` (126 grup: "Report"
+  Core kini "Report › Report", tidak lagi bentrok dengan OMS), `DatabaseSeederTest`;
+  README. `EndpointCatalog` 18 + `DatabaseSeederTest` 4 lulus.
+
+**Berikutnya**
+- Jalankan `php artisan esb:import-catalog` di server setelah deploy agar halaman katalog
+  ikut terbarui.
+
+## Update 2026-12-14 — Handoff sesi (pricelist sync production, log validasi, katalog)
+
+Ringkasan sesi; rinciannya di Update 2026-12-14 (3)–(7) di atas.
+
+**Selesai**
+- Di-commit owner (`189b0d7`, `0c86827`):
+  - Log payload penolakan validasi ESB (ADR-037): `EsbClient` menulis warning
+    `ESB validation refusal payload` (body request/respons, redaksi rahasia, tanpa isi
+    file, maks 16 KiB) ke log aplikasi; toggle `ESB_LOG_VALIDATION_PAYLOADS`.
+  - Master sync Pricelist: supplier sumber tanpa kode dicocokkan lewat nama (ADR-038,
+    `ReferenceResolver::supplierByCodeOrName()`, indeks nama di `PricelistMaster`).
+  - `PricelistDraftLine`: harga bulat dikirim sebagai int.
+- **Belum di-commit** (working tree):
+  - Katalog ESB di-regenerate (Core 1232, OMS 40; grup Core kini "Induk › Anak"),
+    test katalog/seeder, README.
+  - Koreksi komentar/docs bahwa `19000.0` BUKAN penyebab penolakan pricelist
+    (`PricelistDraftLine`, `CustomerPricelistMapperTest`, docs/05 [ESB-070]),
+    `docs/esb/open-questions.md`, TODO.md (Blocked).
+- Dicek, tidak perlu diubah: customer pricelist sudah mencocokkan customer lewat nama.
+
+**Tersisa**
+- Penyebab penolakan create pricelist di production (lihat Known issues).
+- Setelah deploy: `php artisan esb:import-catalog` di server; Compare ulang pricelist
+  AROMA JAYA untuk memastikan fallback nama bekerja di data nyata.
+- Putuskan apakah `ESB_LOG_VALIDATION_PAYLOADS` tetap on di production (ADR-037 Open:
+  akses & retensi log).
+
+**Known issues**
+- `POST /customer-pricelist` dan `POST /pricelist` ditolak production `EC03100003`
+  "invalid JSON syntax please check your payload" (`errors: null`), padahal body sesuai
+  skema OpenAPI vendor (dicek dengan spec yang diunduh 2026-12-14). Create harga di master
+  sync Customer Pricelist & Pricelist tidak bisa jalan. Belum diperbaiki karena
+  penyebabnya belum diketahui; satu dugaan (format harga) sudah terbukti salah. Dugaan
+  berikutnya, BELUM terbukti: field tanggal (`priceDate`/`expireDate`) — dua endpoint ini
+  satu-satunya write yang gagal dan satu-satunya yang membawa tanggal. Jangan deploy
+  tebakan lain tanpa bukti. Blocked oleh vendor/data: perlu payload dari web ESB Core
+  (DevTools) atau jawaban tim ESB — TODO.md "Blocked — needs answers from the ESB team".
+- PHPStan, temuan lama di test (bukan dari sesi ini): `EsbClientTest` baris 498
+  (`assertNotNull`), `PricelistMasterSyncTest` baris 144–168 dan 567 (tipe array query /
+  shape `$lookups`).
+
+**Assumptions / TBD**
+- Nama supplier unik per database ERP (dasar fallback nama ADR-038; `supplierName*`
+  unique di create vendor) — ADR-038 Consequences.
+- Redaksi log berdasar nama key (`EsbClient::SECRET_KEY_PATTERN`) — ADR-037 Consequences.
+- Penyebab penolakan pricelist — TBD di `docs/05-api-integration.md` [ESB-070] dan
+  `docs/esb/open-questions.md`.
+
+**Checks dijalankan**
+- `php artisan test` (full, setelah log ADR-037) — pass: 2537 test, 2496 lulus, 41 skipped.
+- Setelah perubahan berikutnya (tidak full): `--filter='MasterSync|TransactionSync'` 323
+  lulus; `--filter=Pricelist` 112 lulus; `--filter=PricelistMapperTest` 16 lulus;
+  `--filter=EndpointCatalog` 18 lulus; `--filter=DatabaseSeederTest` 4 lulus.
+- Pint — pass untuk file yang diubah. PHPStan — pass untuk kode baru; temuan lama di atas.
+- `python docs/esb/generate-catalog.py` — Core 1232, OMS 40.
+- Tidak dijalankan: full suite setelah regenerate katalog dan koreksi docs; `npm run build`
+  (tidak ada perubahan frontend). `php artisan test --parallel` tidak tersedia (paratest
+  tidak terpasang).

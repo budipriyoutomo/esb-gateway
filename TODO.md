@@ -732,4 +732,11 @@ they must be resolved before pointing the gateway at a real environment.
 - [ ] Is `companyID` / `companyCode` scoping implied by the credential, or per request?
 - [ ] Base URLs for the operations where the vendor declares none: four Core "Flow"
       pages, and some OMS `Push_Sales_Data` and `Report` entries.
-- [ ] Which of the 1262 operations are actually in scope for this project?
+- [ ] Which of the 1272 operations are actually in scope for this project?
+- [ ] **Production refuses `POST /customer-pricelist` and `POST /pricelist`** with
+      `EC03100003` "invalid JSON syntax please check your payload", `errors: null`, for
+      bodies that match the vendor OpenAPI schema (2026-12-14). Blocks creating prices
+      in the customer pricelist and pricelist master syncs (and likely the gateway's
+      own create forms). Next: capture the payload the ESB Core web app sends for the
+      same create (DevTools → Network), or ask the ESB team. Details in
+      `docs/esb/open-questions.md`.

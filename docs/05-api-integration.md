@@ -3916,10 +3916,12 @@ Request Body:    create: {customerID*, currencyID*, priceDate*, expireDate* (YYY
                  formDetail*[] {productDetailID*, price (min 0)}} -- min 1 line
                  update: {customerID*, currencyID*, priceDate*, expireDate*,
                  productDetailID*, price} -- one row
-                 price: a whole price must be a JSON integer (19000, not
-                 19000.0): the ESB refuses 19000.0 with EC03100003 "invalid JSON
-                 syntax please check your payload" (production, 2026-12-14).
-                 PricelistDraftLine holds whole prices as int (also [pricelist]).
+                 TBD: production refuses create (and POST /pricelist) with
+                 EC03100003 "invalid JSON syntax please check your payload",
+                 errors null, for a body that matches the vendor schema
+                 (2026-12-14). Not the price format: 19000 is refused as
+                 19000.0 was. Cause unknown -- see open-questions.
+                 PricelistDraftLine sends whole prices as int regardless.
 Response:        code "EC03100000".
                  list rows: ID, customerName, productCode, productName, uomName,
                  currencyName, price, priceDate, expireDate (null if not set)

@@ -26,10 +26,10 @@ class ImportEndpointCatalogTest extends TestCase
     {
         $this->artisan('esb:import-catalog')->assertSuccessful();
 
-        // 1224 ESB Core plus 38 ESB OMS, matching the generated catalogs.
-        $this->assertSame(1262, IntegrationEndpoint::query()->count());
-        $this->assertSame(1224, IntegrationEndpoint::query()->where('product', 'core')->count());
-        $this->assertSame(38, IntegrationEndpoint::query()->where('product', 'oms')->count());
+        // 1232 ESB Core plus 40 ESB OMS, matching the generated catalogs.
+        $this->assertSame(1272, IntegrationEndpoint::query()->count());
+        $this->assertSame(1232, IntegrationEndpoint::query()->where('product', 'core')->count());
+        $this->assertSame(40, IntegrationEndpoint::query()->where('product', 'oms')->count());
     }
 
     #[Test]
@@ -44,9 +44,9 @@ class ImportEndpointCatalogTest extends TestCase
             ->where('code', 'core:GET /product/list')
             ->sole();
 
-        $this->assertSame('List all products', $endpoint->name);
+        $this->assertSame('List products with BOM and unit (paginated)', $endpoint->name);
         $this->assertSame('2.0.0', $endpoint->version);
-        $this->assertSame('Master Product', $endpoint->group);
+        $this->assertSame('Master - Product › Product', $endpoint->group);
         $this->assertSame('GET', $endpoint->method);
         $this->assertSame('/product/list', $endpoint->path);
         $this->assertSame('core', $endpoint->family);
@@ -117,7 +117,7 @@ class ImportEndpointCatalogTest extends TestCase
         $this->artisan('esb:import-catalog');
         $this->artisan('esb:import-catalog');
 
-        $this->assertSame(1262, IntegrationEndpoint::query()->count());
+        $this->assertSame(1272, IntegrationEndpoint::query()->count());
     }
 
     #[Test]
@@ -150,7 +150,7 @@ class ImportEndpointCatalogTest extends TestCase
     public function it_reports_what_it_did(): void
     {
         $this->artisan('esb:import-catalog')
-            ->expectsOutputToContain('1262')
+            ->expectsOutputToContain('1272')
             ->assertSuccessful();
     }
 }

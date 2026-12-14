@@ -53,7 +53,7 @@ class EndpointCatalogTest extends TestCase
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->component('endpoints/index')
                 ->has('endpoints.data')
-                ->where('endpoints.total', 1262),
+                ->where('endpoints.total', 1272),
             );
     }
 
@@ -71,7 +71,7 @@ class EndpointCatalogTest extends TestCase
     public function it_filters_by_group(): void
     {
         $this->actingAs($this->viewer())
-            ->get(route('endpoints.index', ['group' => 'Master Product']))
+            ->get(route('endpoints.index', ['group' => 'Master - Product › Product']))
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->where('endpoints.total', 35),
             );
@@ -110,13 +110,14 @@ class EndpointCatalogTest extends TestCase
     {
         // Offering a group with nothing in it would be a dead end.
         //
-        // 125, not 126: Core declares 116 groups and OMS 10, but "Report"
-        // appears in both products. The filter matches on group name, so it
-        // is one option.
+        // Core declares 116 groups and OMS 10. Since the vendor's 2026-12
+        // regrouping, Core's is "Report › Report", so no name is shared with
+        // OMS's "Report" and every group is its own option (the filter
+        // matches on group name).
         $this->actingAs($this->viewer())
             ->get(route('endpoints.index'))
             ->assertInertia(fn (AssertableInertia $page) => $page
-                ->has('groups', 125)
+                ->has('groups', 126)
                 ->has('methods')
                 ->has('families'),
             );

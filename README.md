@@ -55,7 +55,7 @@ writing code, and should update `docs/project-state.md` after finishing a unit o
 
 The ESB API contract was imported on 2026-09-09 from
 https://developers.esb.co.id/esb-core/ and https://developers.esb.co.id/esb-oms/, and the
-catalogs were regenerated on 2026-09-30 — 1262 operations in total (1224 Core, 38 OMS). `docs/05-api-integration.md` records the authentication flow,
+catalogs were regenerated on 2026-12-14 — 1272 operations in total (1232 Core, 40 OMS). `docs/05-api-integration.md` records the authentication flow,
 response envelope, pagination, error-code catalog, and retry/idempotency rules.
 
 Two things still need answers from the ESB team before ESB integration work can be

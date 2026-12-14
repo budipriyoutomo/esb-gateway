@@ -108,9 +108,8 @@ class CustomerPricelistMapperTest extends TestCase
     #[Test]
     public function a_whole_price_is_sent_as_an_integer(): void
     {
-        // The ESB refuses `"price":19000.0` -- what json_encode makes of a
-        // float -- with "invalid JSON syntax please check your payload"
-        // (production, 2026-12-14). A master sync reads prices as floats.
+        // A master sync reads prices as floats; a whole one is sent as
+        // `19000`, not json_encode's `19000.0`.
         $draft = new CustomerPricelistDraft(
             customerId: 1,
             currencyId: 1,

@@ -1,10 +1,10 @@
 # ESB OMS API — Endpoint Catalog (v2.0.0)
 
-> Generated from the official apiDoc source (`https://developers.esb.co.id/esb-oms/api_data.json`) on 2026-09-30 by `docs/esb/generate-catalog.py`. This is a mechanical transcription of the vendor documentation, not a design document. Do not hand-edit — regenerate it, and record contract changes in `docs/05-api-integration.md`.
+> Generated from the official apiDoc source (`https://developers.esb.co.id/esb-oms/api_data.json`) on 2026-12-14 by `docs/esb/generate-catalog.py`. This is a mechanical transcription of the vendor documentation, not a design document. Do not hand-edit — regenerate it, and record contract changes in `docs/05-api-integration.md`.
 
 Official documentation: https://developers.esb.co.id/esb-oms/
 
-**Total operations:** 38 across 10 groups.
+**Total operations:** 40 across 10 groups.
 
 Paths below are relative to the base URL declared for their group. Base URLs are not uniform across groups — see `docs/05-api-integration.md`.
 
@@ -17,7 +17,7 @@ Paths below are relative to the base URL declared for their group. Base URLs are
 - [Master Menu Template](#master-menu-template) — 3 operations
 - [Master POS](#master-pos) — 5 operations
 - [Master Promotion](#master-promotion) — 6 operations
-- [Other](#other) — 3 operations
+- [Other](#other) — 5 operations
 - [Push Sales Data](#push-sales-data) — 5 operations
 - [Report](#report) — 7 operations
 
@@ -95,13 +95,15 @@ Production base URL: `https://core-api.esb.co.id`
 
 ## Other
 
-Production base URL: `https://esbcore.co.id`, `https://core-api.esb.co.id`
+Production base URL: `https://services.esb.co.id/oms`, `https://esbcore.co.id`, `https://core-api.esb.co.id`
 
 | Method | Path | Operation | Version | Ref |
 | --- | --- | --- | --- | --- |
 | `GET` | `/corev1/sales/get-daily-sales-material-usage` | Daily Sales Material Usage | `1.0.0` | [docs](https://developers.esb.co.id/esb-oms/#api-Other-Daily-Sales-Material-Usage) |
 | `POST` | `/external/general/get-sales` | Get Sales | `1.0.0` | [docs](https://developers.esb.co.id/esb-oms/#api-Other-get-sales) |
 | `POST` | `/external/general/sales-branch-summary` | Branch Sales Summary | `1.0.0` | [docs](https://developers.esb.co.id/esb-oms/#api-Other-sales-branch-summary) |
+| `POST` | `/extv1/master/branch` | Create Branch | `1.0.0` | [docs](https://developers.esb.co.id/esb-oms/#api-Other-create-branch) |
+| `GET` | `/extv1/master/voucher` | Online Voucher List | `1.0.0` | [docs](https://developers.esb.co.id/esb-oms/#api-Other-online-voucher-list) |
 
 ## Push Sales Data
 
