@@ -201,9 +201,10 @@ class PricelistMapper
 
     /**
      * The body of POST /pricelist and PUT /pricelist/temp/{num}. No branches
-     * is the vendor's "all branches" (an empty branchIDs). expireDate is
-     * RFC3339, priceDate a bare date, as the ESB Core web app sends them
-     * (WritesEsbDates).
+     * is the vendor's "all branches" (an empty branchIDs). Both dates are
+     * RFC3339 (WritesEsbDates): a bare-date expireDate is refused; priceDate
+     * follows the customer pricelist (owner's decision, 2026-12-15), although
+     * the ESB Core web app was seen sending it bare.
      *
      * @return array<string, mixed>
      */
@@ -212,7 +213,7 @@ class PricelistMapper
         return [
             'supplierID' => $draft->supplierId,
             'currencyID' => $draft->currencyId,
-            'priceDate' => $draft->priceDate,
+            'priceDate' => $this->rfc3339Date($draft->priceDate),
             'expireDate' => $this->rfc3339Date($draft->expireDate),
             'branchIDs' => $draft->branchIds,
             'pricelistDetails' => array_map(

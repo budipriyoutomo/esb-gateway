@@ -84,8 +84,10 @@ class CustomerPricelistMapper
     /**
      * The body of POST /customer-pricelist: every line under formDetail.
      *
-     * TBD: expireDate as RFC3339 is inferred from POST /pricelist (see
-     * WritesEsbDates); this create was refused the same way with a bare date.
+     * TBD: both dates are sent as RFC3339 (see WritesEsbDates). A bare-date
+     * body was refused as "invalid JSON syntax", and so was one with only
+     * expireDate as RFC3339 (2026-12-15); the ESB web app's own request for
+     * this endpoint has not been seen.
      *
      * @return array<string, mixed>
      */
@@ -93,6 +95,7 @@ class CustomerPricelistMapper
     {
         return [
             ...$this->header($draft),
+            'priceDate' => $this->rfc3339Date($draft->priceDate),
             'expireDate' => $this->rfc3339Date($draft->expireDate),
             'formDetail' => array_map(
                 static fn (PricelistDraftLine $line): array => ['productDetailID' => $line->productDetailId, 'price' => $line->price],

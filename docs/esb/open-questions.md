@@ -373,11 +373,13 @@ as `19000.0` (refused the same as `19000`).
 ```
 
 `expireDate` is RFC3339 (a Go `time.Time`), `priceDate` a bare date, although the spec
-documents both as `YYYY-MM-DD`. The gateway now sends `expireDate` as `YYYY-MM-DDT00:00:00Z`
-on both creates (`Concerns\WritesEsbDates`).
+documents both as `YYYY-MM-DD`. The gateway sends `expireDate` as `YYYY-MM-DDT00:00:00Z`
+on both creates (`Concerns\WritesEsbDates`), and — by the owner's choice (2026-12-15), to
+match the customer pricelist — `priceDate` too.
 
 Still open:
-- `POST /customer-pricelist`: RFC3339 is inferred from the pricelist, not seen. Confirm
-  with a real create (or the web app's request).
+- `POST /customer-pricelist`: still refused (2026-12-15) with `expireDate` as RFC3339 and
+  `priceDate` bare. The gateway now sends **both** dates as RFC3339 — a guess, not seen.
+  Confirm with a real create, or capture the web app's request.
 - The updates (`PUT /pricelist/{id}`, `PATCH /customer-pricelist/{id}`) still send a
   bare-date `expireDate`. Change them only if production refuses them the same way.

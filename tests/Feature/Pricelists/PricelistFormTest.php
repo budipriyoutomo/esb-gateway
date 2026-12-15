@@ -77,7 +77,7 @@ class PricelistFormTest extends TestCase
         return [
             'supplierID' => 10,
             'currencyID' => 1,
-            'priceDate' => '2026-04-01',
+            'priceDate' => '2026-04-01T00:00:00Z',
             'expireDate' => '2026-06-30T00:00:00Z',
             'branchIDs' => [1, 2],
             'pricelistDetails' => [

@@ -155,7 +155,7 @@ class CustomerPricelistFormTest extends TestCase
         $this->assertSame([['POST '.self::BASE_URL.'/customer-pricelist', [
             'customerID' => 7,
             'currencyID' => 1,
-            'priceDate' => '2026-11-01',
+            'priceDate' => '2026-11-01T00:00:00Z',
             'expireDate' => '2026-12-31T00:00:00Z',
             'formDetail' => [
                 ['productDetailID' => 1051, 'price' => 12500.5],

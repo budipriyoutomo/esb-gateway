@@ -421,7 +421,7 @@ class CustomerPricelistMasterSyncTest extends TestCase
             'body' => [
                 'customerID' => 70,
                 'currencyID' => 10,
-                'priceDate' => '2026-11-01',
+                'priceDate' => '2026-11-01T00:00:00Z',
                 'expireDate' => '2026-12-31T00:00:00Z',
                 'formDetail' => [['productDetailID' => 5001, 'price' => 12500.5]],
             ],

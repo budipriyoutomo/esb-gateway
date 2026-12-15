@@ -736,7 +736,8 @@ they must be resolved before pointing the gateway at a real environment.
 - [ ] **Pricelist `expireDate` must be RFC3339, not the spec's `YYYY-MM-DD`.** Production
       refused both creates with `EC03100003` "invalid JSON syntax" (2026-12-14). Fixed
       2026-12-15 for `POST /pricelist` (confirmed from the ESB Core web app's request) and
-      `POST /customer-pricelist` (inferred). Left to verify on production: a customer
+      `POST /customer-pricelist` (inferred; still refused 2026-12-15, so it now sends
+      `priceDate` as RFC3339 too). Left to verify on production: a customer
       pricelist create, and the updates (`PUT /pricelist/{id}`,
       `PATCH /customer-pricelist/{id}`), which still send a bare date. Details in
       `docs/esb/open-questions.md`.

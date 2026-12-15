@@ -1962,11 +1962,13 @@ Request Body:    product:   productName* (<=100), productCode (<=50), categoryID
                             productDetails[]* {productDetailID, uomID*, qty, isBase,
                             isPurchase, isSales, isStock, isTransfer, sku (<=50),
                             basePrice, weight, flagActive, menuID, cubication}
-                 pricelist: supplierID*, currencyID*, priceDate* (YYYY-MM-DD),
-                            expireDate* (RFC3339, e.g. 2026-12-31T00:00:00Z --
-                            NOT the spec's YYYY-MM-DD: a bare date is refused
-                            EC03100003 "invalid JSON syntax"; confirmed from the
-                            ESB Core web app's own request, 2026-12-15),
+                 pricelist: supplierID*, currencyID*, priceDate*, expireDate*
+                            -- both sent as RFC3339 (2026-12-31T00:00:00Z), NOT
+                            the spec's YYYY-MM-DD. A bare expireDate is refused
+                            EC03100003 "invalid JSON syntax" (the ESB Core web
+                            app sends it RFC3339, 2026-12-15). The web app sends
+                            priceDate bare; RFC3339 for it is the owner's choice,
+                            matching the customer pricelist (TBD).
                             branchIDs (empty = all), pricelistDetails[]*
                             {productDetailID* (unique), price (>=0, decimal(20,4))}
 Response:        product create: {isTemp, productID}; others [] / null;
@@ -3920,13 +3922,13 @@ Request Body:    create: {customerID*, currencyID*, priceDate*, expireDate* (YYY
                  formDetail*[] {productDetailID*, price (min 0)}} -- min 1 line
                  update: {customerID*, currencyID*, priceDate*, expireDate*,
                  productDetailID*, price} -- one row
-                 create sends expireDate as RFC3339 (2026-12-31T00:00:00Z),
-                 priceDate as YYYY-MM-DD: production refused a bare-date
-                 expireDate with EC03100003 "invalid JSON syntax please check
-                 your payload", errors null (2026-12-14). Confirmed for
-                 POST /pricelist from the ESB Core web app's request;
-                 TBD for this endpoint (inferred, same refusal) and for
-                 PATCH update, which still sends YYYY-MM-DD.
+                 create sends priceDate AND expireDate as RFC3339
+                 (2026-12-31T00:00:00Z). Production refused EC03100003
+                 "invalid JSON syntax please check your payload", errors
+                 null, both for bare dates (2026-12-14) and for an RFC3339
+                 expireDate with a bare priceDate (2026-12-15). TBD: not
+                 confirmed by the ESB web app's request for this endpoint;
+                 PATCH update still sends YYYY-MM-DD.
                  PricelistDraftLine sends whole prices as int regardless.
 Response:        code "EC03100000".
                  list rows: ID, customerName, productCode, productName, uomName,

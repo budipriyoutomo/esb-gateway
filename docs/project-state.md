@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-15 (see "Update 2026-12-15 — Pricelist expireDate RFC3339" at the end)
+2026-12-15 (see "Update 2026-12-15 (3)" at the end)
 
 ## Current Phase
 
@@ -4119,3 +4119,42 @@ Ringkasan sesi; rinciannya di Update 2026-12-14 (3)–(7) di atas.
 - `php artisan test --filter=Pricelist` — pass (117 test, 107 lulus, 10 skipped).
 - Pint — pass (file yang diubah). PHPStan `app/Integrations/ESB/Mappers` — pass.
 - Full suite tidak dijalankan ulang (±17 menit).
+
+## Update 2026-12-15 (2) — Customer pricelist create: priceDate juga RFC3339
+
+**Selesai**
+- Production masih menolak `POST /customer-pricelist` setelah deploy `d36c02a` (record 361,
+  reference `e87502e2-3dc7-450d-9285-166b82c85172`). Atas permintaan owner,
+  `CustomerPricelistMapper::createRequestFrom()` kini mengirim `priceDate` juga sebagai
+  RFC3339 (`2026-10-01T00:00:00Z`). Supplier pricelist tidak diubah (web ESB Core mengirim
+  `priceDate` tanggal biasa di sana).
+- Test diubah dulu (TDD): `CustomerPricelistMapperTest`, `CustomerPricelistFormTest`,
+  `CustomerPricelistMasterSyncTest`.
+
+**Known issues**
+- Log `ESB validation refusal payload` tidak muncul di production sejak 2026-12-15 — belum
+  diketahui kenapa (nama file log/`LOG_LEVEL`/izin tulis belum dicek di server).
+
+**Assumptions / TBD**
+- Format tanggal customer pricelist masih tebakan, belum dikonfirmasi payload web ESB Core.
+
+**Checks dijalankan**
+- `php artisan test --filter=CustomerPricelist` — pass (55 test, 45 lulus, 10 skipped).
+- Pint, PHPStan (`CustomerPricelistMapper`) — pass.
+
+## Update 2026-12-15 (3) — Pricelist (supplier): priceDate juga RFC3339
+
+**Selesai**
+- Atas permintaan owner, `PricelistMapper::requestFrom()` (POST /pricelist,
+  PUT /pricelist/temp/{num}) kini mengirim `priceDate` juga RFC3339, sama dengan customer
+  pricelist. `priceRequestFrom()` (PUT /pricelist/{id}) tidak diubah.
+- Test diubah dulu (TDD): `PricelistMapperTest`, `PricelistFormTest`, `PricelistMasterSyncTest`.
+
+**Assumptions / TBD**
+- Web ESB Core terlihat mengirim `priceDate` tanggal biasa untuk POST /pricelist; RFC3339
+  di sini keputusan owner, belum terbukti diterima production. Kalau ditolak, kembalikan
+  `priceDate` ke tanggal biasa (satu baris di `requestFrom()`).
+
+**Checks dijalankan**
+- `php artisan test --filter=Pricelist` — pass (117 test, 107 lulus, 10 skipped).
+- Pint, PHPStan (`app/Integrations/ESB/Mappers`) — pass.
