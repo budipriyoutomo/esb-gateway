@@ -364,5 +364,20 @@ answer HTTP 400, `EC03100003`, `"invalid JSON syntax please check your payload"`
 ```
 
 Sent by `EsbClient` as JSON, like the supplier and customer writes. Ruled out: a whole price
-as `19000.0` (refused the same as `19000`). Open: what the ESB's own web app sends for the
-same create (capture it), and whether these endpoints are live in production as documented.
+as `19000.0` (refused the same as `19000`).
+
+**Answered for `POST /pricelist` (2026-12-15).** The ESB Core web app's own request:
+
+```json
+{"priceDate":"2026-12-15","expireDate":"2026-12-15T00:00:00Z","supplierID":1,"currencyID":1,"pricelistDetails":[{"productDetailID":1077,"price":1000}],"branchIDs":[1]}
+```
+
+`expireDate` is RFC3339 (a Go `time.Time`), `priceDate` a bare date, although the spec
+documents both as `YYYY-MM-DD`. The gateway now sends `expireDate` as `YYYY-MM-DDT00:00:00Z`
+on both creates (`Concerns\WritesEsbDates`).
+
+Still open:
+- `POST /customer-pricelist`: RFC3339 is inferred from the pricelist, not seen. Confirm
+  with a real create (or the web app's request).
+- The updates (`PUT /pricelist/{id}`, `PATCH /customer-pricelist/{id}`) still send a
+  bare-date `expireDate`. Change them only if production refuses them the same way.

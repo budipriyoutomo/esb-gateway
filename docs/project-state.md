@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-14 (handoff: see "Update 2026-12-14 — Handoff sesi" at the end)
+2026-12-15 (see "Update 2026-12-15 — Pricelist expireDate RFC3339" at the end)
 
 ## Current Phase
 
@@ -4082,3 +4082,40 @@ Ringkasan sesi; rinciannya di Update 2026-12-14 (3)–(7) di atas.
 - Tidak dijalankan: full suite setelah regenerate katalog dan koreksi docs; `npm run build`
   (tidak ada perubahan frontend). `php artisan test --parallel` tidak tersedia (paratest
   tidak terpasang).
+
+## Update 2026-12-15 — Pricelist expireDate RFC3339 (penyebab "invalid JSON syntax")
+
+**Selesai**
+- Penyebab penolakan create pricelist ditemukan dari request payload web ESB Core
+  (`POST /pricelist`): `{"priceDate":"2026-12-15","expireDate":"2026-12-15T00:00:00Z",…}`.
+  `expireDate` adalah Go `time.Time` (RFC3339), `priceDate` string tanggal biasa — spec
+  vendor menulis keduanya `YYYY-MM-DD`.
+- Trait baru `App\Integrations\ESB\Mappers\Concerns\WritesEsbDates::rfc3339Date()`
+  (`YYYY-MM-DD` → `YYYY-MM-DDT00:00:00Z`, nilai lain tidak diubah).
+- `PricelistMapper::requestFrom()` (POST /pricelist, PUT /pricelist/temp/{num}) dan
+  `CustomerPricelistMapper::createRequestFrom()` (POST /customer-pricelist) mengirim
+  `expireDate` RFC3339. Update (`priceRequestFrom`, `updateRequestFrom`) TIDAK diubah.
+- Test (TDD): `PricelistMapperTest` +1, ekspektasi body diubah di
+  `CustomerPricelistMapperTest`, `CustomerPricelistFormTest`, `PricelistFormTest`,
+  `CustomerPricelistMasterSyncTest`, `PricelistMasterSyncTest`.
+- Docs: `docs/05-api-integration.md` (body pricelist, [ESB-070]),
+  `docs/esb/open-questions.md`, TODO.md.
+
+**Tersisa**
+- Deploy, lalu jalankan ulang sync Pricelist & Customer Pricelist di production.
+
+**Known issues**
+- Penolakan "invalid JSON syntax" pada create pricelist — diperbaiki, belum diverifikasi
+  di production.
+
+**Assumptions / TBD**
+- Customer pricelist create memakai format yang sama — diinferensi dari pricelist
+  (penolakan identik), TBD di `CustomerPricelistMapper::createRequestFrom()` docblock dan
+  docs/05 [ESB-070].
+- Update pricelist/customer pricelist masih mengirim tanggal biasa; ubah hanya kalau
+  production menolaknya dengan cara yang sama.
+
+**Checks dijalankan**
+- `php artisan test --filter=Pricelist` — pass (117 test, 107 lulus, 10 skipped).
+- Pint — pass (file yang diubah). PHPStan `app/Integrations/ESB/Mappers` — pass.
+- Full suite tidak dijalankan ulang (±17 menit).

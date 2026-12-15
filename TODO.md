@@ -733,10 +733,10 @@ they must be resolved before pointing the gateway at a real environment.
 - [ ] Base URLs for the operations where the vendor declares none: four Core "Flow"
       pages, and some OMS `Push_Sales_Data` and `Report` entries.
 - [ ] Which of the 1272 operations are actually in scope for this project?
-- [ ] **Production refuses `POST /customer-pricelist` and `POST /pricelist`** with
-      `EC03100003` "invalid JSON syntax please check your payload", `errors: null`, for
-      bodies that match the vendor OpenAPI schema (2026-12-14). Blocks creating prices
-      in the customer pricelist and pricelist master syncs (and likely the gateway's
-      own create forms). Next: capture the payload the ESB Core web app sends for the
-      same create (DevTools → Network), or ask the ESB team. Details in
+- [ ] **Pricelist `expireDate` must be RFC3339, not the spec's `YYYY-MM-DD`.** Production
+      refused both creates with `EC03100003` "invalid JSON syntax" (2026-12-14). Fixed
+      2026-12-15 for `POST /pricelist` (confirmed from the ESB Core web app's request) and
+      `POST /customer-pricelist` (inferred). Left to verify on production: a customer
+      pricelist create, and the updates (`PUT /pricelist/{id}`,
+      `PATCH /customer-pricelist/{id}`), which still send a bare date. Details in
       `docs/esb/open-questions.md`.

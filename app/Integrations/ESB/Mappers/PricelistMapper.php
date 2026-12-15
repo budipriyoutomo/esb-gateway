@@ -12,6 +12,7 @@ use App\Domain\Canonical\TempPricelistLine;
 use App\Domain\Canonical\TempPricelistSummary;
 use App\Integrations\ESB\Clients\PricelistClient;
 use App\Integrations\ESB\Mappers\Concerns\ReadsEsbValues;
+use App\Integrations\ESB\Mappers\Concerns\WritesEsbDates;
 
 /**
  * Maps ESB Core pricelists onto the canonical pricelist DTOs ([ESB-027]).
@@ -19,6 +20,7 @@ use App\Integrations\ESB\Mappers\Concerns\ReadsEsbValues;
 class PricelistMapper
 {
     use ReadsEsbValues;
+    use WritesEsbDates;
 
     /**
      * @param  list<array<string, mixed>>  $rows
@@ -199,7 +201,9 @@ class PricelistMapper
 
     /**
      * The body of POST /pricelist and PUT /pricelist/temp/{num}. No branches
-     * is the vendor's "all branches" (an empty branchIDs).
+     * is the vendor's "all branches" (an empty branchIDs). expireDate is
+     * RFC3339, priceDate a bare date, as the ESB Core web app sends them
+     * (WritesEsbDates).
      *
      * @return array<string, mixed>
      */
@@ -209,7 +213,7 @@ class PricelistMapper
             'supplierID' => $draft->supplierId,
             'currencyID' => $draft->currencyId,
             'priceDate' => $draft->priceDate,
-            'expireDate' => $draft->expireDate,
+            'expireDate' => $this->rfc3339Date($draft->expireDate),
             'branchIDs' => $draft->branchIds,
             'pricelistDetails' => array_map(
                 static fn (PricelistDraftLine $line): array => ['productDetailID' => $line->productDetailId, 'price' => $line->price],

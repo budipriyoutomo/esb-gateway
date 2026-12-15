@@ -8,6 +8,7 @@ use App\Domain\Canonical\CustomerPricelistEntry;
 use App\Domain\Canonical\PricelistDraftLine;
 use App\Integrations\ESB\Clients\CustomerPricelistClient;
 use App\Integrations\ESB\Mappers\Concerns\ReadsEsbValues;
+use App\Integrations\ESB\Mappers\Concerns\WritesEsbDates;
 
 /**
  * Maps ESB Core customer pricelists onto the canonical CustomerPricelist
@@ -16,6 +17,7 @@ use App\Integrations\ESB\Mappers\Concerns\ReadsEsbValues;
 class CustomerPricelistMapper
 {
     use ReadsEsbValues;
+    use WritesEsbDates;
 
     /**
      * @param  list<array<string, mixed>>  $rows
@@ -82,12 +84,16 @@ class CustomerPricelistMapper
     /**
      * The body of POST /customer-pricelist: every line under formDetail.
      *
+     * TBD: expireDate as RFC3339 is inferred from POST /pricelist (see
+     * WritesEsbDates); this create was refused the same way with a bare date.
+     *
      * @return array<string, mixed>
      */
     public function createRequestFrom(CustomerPricelistDraft $draft): array
     {
         return [
             ...$this->header($draft),
+            'expireDate' => $this->rfc3339Date($draft->expireDate),
             'formDetail' => array_map(
                 static fn (PricelistDraftLine $line): array => ['productDetailID' => $line->productDetailId, 'price' => $line->price],
                 $draft->lines,

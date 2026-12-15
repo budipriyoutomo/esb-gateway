@@ -422,7 +422,7 @@ class CustomerPricelistMasterSyncTest extends TestCase
                 'customerID' => 70,
                 'currencyID' => 10,
                 'priceDate' => '2026-11-01',
-                'expireDate' => '2026-12-31',
+                'expireDate' => '2026-12-31T00:00:00Z',
                 'formDetail' => [['productDetailID' => 5001, 'price' => 12500.5]],
             ],
         ]], $this->targetWrites);

@@ -719,7 +719,7 @@ class PricelistMasterSyncTest extends TestCase
                     'supplierID' => 140,
                     'currencyID' => 7,
                     'priceDate' => '2026-11-01',
-                    'expireDate' => '2026-12-31',
+                    'expireDate' => '2026-12-31T00:00:00Z',
                     'branchIDs' => [],
                     'pricelistDetails' => [['productDetailID' => 5001, 'price' => 14500.25]],
                 ],
