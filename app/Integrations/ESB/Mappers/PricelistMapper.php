@@ -201,10 +201,11 @@ class PricelistMapper
 
     /**
      * The body of POST /pricelist and PUT /pricelist/temp/{num}. No branches
-     * is the vendor's "all branches" (an empty branchIDs). Both dates are
-     * RFC3339 (WritesEsbDates): a bare-date expireDate is refused; priceDate
-     * follows the customer pricelist (owner's decision, 2026-12-15), although
-     * the ESB Core web app was seen sending it bare.
+     * is the vendor's "all branches" (an empty branchIDs). The dates as the
+     * ESB Core web app sends them (WritesEsbDates): expireDate RFC3339 (bare is
+     * refused "invalid JSON syntax"), priceDate YYYY-MM-DD (RFC3339 is refused
+     * "priceDate does not implement 'YYYY-MM-DD' date format"; production,
+     * 2026-12-15).
      *
      * @return array<string, mixed>
      */
@@ -213,7 +214,7 @@ class PricelistMapper
         return [
             'supplierID' => $draft->supplierId,
             'currencyID' => $draft->currencyId,
-            'priceDate' => $this->rfc3339Date($draft->priceDate),
+            'priceDate' => $draft->priceDate,
             'expireDate' => $this->rfc3339Date($draft->expireDate),
             'branchIDs' => $draft->branchIds,
             'pricelistDetails' => array_map(

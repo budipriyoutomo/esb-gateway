@@ -131,9 +131,11 @@ class PricelistMapperTest extends TestCase
     #[Test]
     public function a_create_body_sends_the_expire_date_as_rfc3339_and_the_price_date_as_a_date(): void
     {
-        // The ESB Core web app posts {"priceDate":"2026-12-15",
-        // "expireDate":"2026-12-15T00:00:00Z",...}; a bare-date expireDate is
-        // refused as "invalid JSON syntax" (EC03100003).
+        // As the ESB Core web app posts it: {"priceDate":"2026-12-15",
+        // "expireDate":"2026-12-15T00:00:00Z",...}. A bare-date expireDate is
+        // refused as "invalid JSON syntax"; an RFC3339 priceDate as
+        // "PricelistRequest.PriceDate: priceDate does not implement
+        // 'YYYY-MM-DD' date format" (production, 2026-12-15).
         $body = (new PricelistMapper)->requestFrom(new PricelistDraft(
             supplierId: 74, currencyId: 1, priceDate: '2026-10-01', expireDate: '2026-12-31', branchIds: [],
             lines: [new PricelistDraftLine(386, 50000)],

@@ -374,8 +374,10 @@ as `19000.0` (refused the same as `19000`).
 
 `expireDate` is RFC3339 (a Go `time.Time`), `priceDate` a bare date, although the spec
 documents both as `YYYY-MM-DD`. The gateway sends `expireDate` as `YYYY-MM-DDT00:00:00Z`
-on both creates (`Concerns\WritesEsbDates`), and — by the owner's choice (2026-12-15), to
-match the customer pricelist — `priceDate` too.
+on both creates (`Concerns\WritesEsbDates`). `priceDate` stays `YYYY-MM-DD` on
+`POST /pricelist`: sent as RFC3339 it was refused with a field error, "PricelistRequest.
+PriceDate: priceDate does not implement 'YYYY-MM-DD' date format" (2026-12-15) — which
+also shows the body now decodes, so the RFC3339 `expireDate` is accepted.
 
 Still open:
 - `POST /customer-pricelist`: still refused (2026-12-15) with `expireDate` as RFC3339 and

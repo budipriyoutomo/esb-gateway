@@ -1966,8 +1966,10 @@ Request Body:    product:   productName* (<=100), productCode (<=50), categoryID
                             expireDate* (RFC3339, e.g. 2026-12-31T00:00:00Z --
                             NOT the spec's YYYY-MM-DD: a bare date is refused
                             EC03100003 "invalid JSON syntax"; confirmed from the
-                            ESB Core web app's own request, 2026-12-15),
-                            branchIDs (empty = all), pricelistDetails[]*
+                            ESB Core web app's own request, 2026-12-15;
+                            priceDate as RFC3339 is refused "PricelistRequest.
+                            PriceDate: priceDate does not implement 'YYYY-MM-DD'
+                            date format"), branchIDs (empty = all), pricelistDetails[]*
                             {productDetailID* (unique), price (>=0, decimal(20,4))}
 Response:        product create: {isTemp, productID}; others [] / null;
                  reorder echoes {coaNo, type}

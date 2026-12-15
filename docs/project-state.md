@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-15 (see "Update 2026-12-15 (3)" at the end)
+2026-12-15 (see "Update 2026-12-15 (4)" at the end)
 
 ## Current Phase
 
@@ -4154,6 +4154,26 @@ Ringkasan sesi; rinciannya di Update 2026-12-14 (3)–(7) di atas.
 - Web ESB Core terlihat mengirim `priceDate` tanggal biasa untuk POST /pricelist; RFC3339
   di sini keputusan owner, belum terbukti diterima production. Kalau ditolak, kembalikan
   `priceDate` ke tanggal biasa (satu baris di `requestFrom()`).
+
+**Checks dijalankan**
+- `php artisan test --filter=Pricelist` — pass (117 test, 107 lulus, 10 skipped).
+- Pint, PHPStan (`app/Integrations/ESB/Mappers`) — pass.
+
+## Update 2026-12-15 (4) — Pricelist (supplier): priceDate kembali YYYY-MM-DD
+
+**Selesai**
+- Production menolak `priceDate` RFC3339 (Update (3)) dengan
+  `PricelistRequest.PriceDate: priceDate does not implement 'YYYY-MM-DD' date format`.
+  Error per field ini juga membuktikan body sudah ter-decode, jadi `expireDate` RFC3339
+  diterima. `PricelistMapper::requestFrom()` kembali mengirim `priceDate` tanggal biasa,
+  persis payload web ESB Core.
+- Test (TDD): `PricelistMapperTest` (sudah mengharapkan tanggal biasa di `a37b05a`),
+  `PricelistFormTest`.
+
+**Assumptions / TBD**
+- Customer pricelist create masih mengirim `priceDate` RFC3339 (Update (2)). Kalau
+  production menolaknya dengan pesan `...PriceDate: priceDate does not implement
+  'YYYY-MM-DD'...`, kembalikan ke tanggal biasa seperti supplier.
 
 **Checks dijalankan**
 - `php artisan test --filter=Pricelist` — pass (117 test, 107 lulus, 10 skipped).
