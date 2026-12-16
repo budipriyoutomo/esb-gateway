@@ -183,6 +183,78 @@ class TransactionSyncPageTest extends TestCase
     }
 
     #[Test]
+    public function the_document_list_its_counts_and_runs_can_be_filtered_by_type(): void
+    {
+        $this->storedDocument(['status' => SyncDocumentStatus::Blocked]);
+        $this->storedDocument([
+            'document_type' => SyncDocumentType::PurchaseOrder,
+            'source_number' => 'PO202603260001',
+            'status' => SyncDocumentStatus::Blocked,
+        ]);
+        $this->storedDocument([
+            'document_type' => SyncDocumentType::PurchaseOrder,
+            'source_number' => 'PO202603260002',
+            'status' => SyncDocumentStatus::Ready,
+        ]);
+        SyncRun::query()->create([
+            'step' => SyncStep::Pull,
+            'document_type' => SyncDocumentType::PurchaseRequest,
+            'source_connection' => 'default',
+            'target_connection' => 'db2',
+            'filters' => [],
+            'status' => SyncRunStatus::Finished,
+            'started_at' => now(),
+            'finished_at' => now(),
+        ]);
+
+        $this->actingAs($this->admin())
+            ->get(route('transaction-sync.index', ['type' => 'purchase-order', 'status' => 'blocked']))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->has('documents.data', 1)
+                ->where('documents.data.0.sourceNumber', 'PO202603260001')
+                ->where('counts.blocked', 1)
+                ->where('counts.ready', 1)
+                ->has('runs', 0)
+                ->where('filters', ['status' => 'blocked', 'type' => 'purchase-order']),
+            );
+    }
+
+    #[Test]
+    public function a_run_of_another_type_still_holds_the_pull_form(): void
+    {
+        SyncRun::query()->create([
+            'step' => SyncStep::Pull,
+            'document_type' => SyncDocumentType::PurchaseRequest,
+            'source_connection' => 'default',
+            'target_connection' => 'db2',
+            'filters' => [],
+            'status' => SyncRunStatus::Running,
+            'started_at' => now(),
+        ]);
+
+        $this->actingAs($this->admin())
+            ->get(route('transaction-sync.index', ['type' => 'purchase-order']))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->has('runs', 0)
+                ->where('busy', true),
+            );
+    }
+
+    #[Test]
+    public function an_unknown_type_filter_shows_every_type(): void
+    {
+        $this->storedDocument();
+        $this->storedDocument(['document_type' => SyncDocumentType::PurchaseOrder, 'source_number' => 'PO202603260001']);
+
+        $this->actingAs($this->admin())
+            ->get(route('transaction-sync.index', ['type' => 'nope']))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->has('documents.data', 2)
+                ->where('filters.type', null),
+            );
+    }
+
+    #[Test]
     public function the_screen_does_not_call_the_esb(): void
     {
         Http::fake();

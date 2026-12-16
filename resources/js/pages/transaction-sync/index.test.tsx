@@ -36,13 +36,18 @@ function renderPage(
                 total: 1,
             }}
             counts={{ pulled: 0, changed_at_source: 1 }}
-            filters={{ status: null }}
+            filters={{ status: null, type: null }}
             runs={[]}
             busy={false}
             documentTypes={[
                 {
                     value: 'purchase-request',
                     label: 'Purchase request',
+                    filtersByBranch: true,
+                },
+                {
+                    value: 'purchase-order',
+                    label: 'Purchase order',
                     filtersByBranch: true,
                 },
             ]}
@@ -87,7 +92,7 @@ describe('Transaction sync', () => {
                     total: 0,
                 }}
                 counts={{}}
-                filters={{ status: null }}
+                filters={{ status: null, type: null }}
                 runs={[]}
                 busy={false}
                 documentTypes={[
@@ -139,6 +144,59 @@ describe('Transaction sync', () => {
             Record<string, unknown>,
         ];
         expect(query).toEqual({ status: 'changed_at_source' });
+    });
+
+    it('filters the list by type, keeping the status filter', async () => {
+        const get = vi.spyOn(router, 'get').mockImplementation(() => {});
+        const user = userEvent.setup();
+        renderPage({ filters: { status: 'blocked', type: null } });
+
+        await user.click(
+            screen.getByRole('combobox', { name: 'Document type' }),
+        );
+        await user.click(
+            screen.getByRole('option', { name: 'Purchase order' }),
+        );
+
+        const [, query] = get.mock.calls[0] as [
+            string,
+            Record<string, unknown>,
+        ];
+        expect(query).toEqual({ status: 'blocked', type: 'purchase-order' });
+    });
+
+    it('shows every type again, and keeps the type when the status changes', async () => {
+        const get = vi.spyOn(router, 'get').mockImplementation(() => {});
+        const user = userEvent.setup();
+        renderPage({ filters: { status: null, type: 'purchase-order' } });
+
+        expect(
+            screen.getByRole('combobox', { name: 'Document type' }),
+        ).toHaveTextContent('Purchase order');
+
+        await user.click(
+            screen.getByRole('button', { name: 'Changed at source (1)' }),
+        );
+        await user.click(
+            screen.getByRole('combobox', { name: 'Document type' }),
+        );
+        await user.click(screen.getByRole('option', { name: 'All types' }));
+
+        const queries = get.mock.calls.map(
+            (call) => call[1] as Record<string, unknown>,
+        );
+        expect(queries).toEqual([
+            { type: 'purchase-order', status: 'changed_at_source' },
+            {},
+        ]);
+    });
+
+    it('offers the type filter to whoever may only look', () => {
+        renderPage({ canRun: false });
+
+        expect(
+            screen.getByRole('combobox', { name: 'Document type' }),
+        ).toHaveTextContent('All types');
     });
 
     it('validates the chosen pair again, with or without reloading the mapping', async () => {

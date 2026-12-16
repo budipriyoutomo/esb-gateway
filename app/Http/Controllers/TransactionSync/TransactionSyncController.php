@@ -23,7 +23,9 @@ use App\Models\SyncDocument;
 use App\Models\SyncDocumentEvent;
 use App\Models\SyncRun;
 use App\Sync\SyncDocumentStatus;
+use App\Sync\SyncDocumentType;
 use App\Sync\SyncDocumentTypes;
+use App\Sync\SyncRunStatus;
 use App\Sync\SyncStep;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -56,8 +58,11 @@ class TransactionSyncController extends Controller
         Gate::authorize(Permission::ViewTransactionSync->value);
 
         $status = SyncDocumentStatus::tryFrom((string) $request->query('status'));
+        // An unknown type shows every type rather than nothing.
+        $type = SyncDocumentType::tryFrom((string) $request->query('type'));
 
         $documents = SyncDocument::query()
+            ->when($type !== null, fn ($query) => $query->where('document_type', $type))
             ->when($status !== null, fn ($query) => $query->where('status', $status))
             ->latest('id')
             ->paginate(self::PER_PAGE)
@@ -66,12 +71,13 @@ class TransactionSyncController extends Controller
 
         $counts = array_fill_keys(SyncDocumentStatus::values(), 0);
 
-        foreach (SyncDocument::query()->selectRaw('status, count(*) as aggregate')->groupBy('status')->get() as $row) {
+        foreach (SyncDocument::query()->when($type !== null, fn ($query) => $query->where('document_type', $type))->selectRaw('status, count(*) as aggregate')->groupBy('status')->get() as $row) {
             $counts[(string) $row->getAttribute('status')->value] = (int) $row->getAttribute('aggregate');
         }
 
         $runs = SyncRun::query()
             ->with('user:id,name')
+            ->when($type !== null, fn ($query) => $query->where('document_type', $type))
             ->latest('id')
             ->limit(self::RUN_LIMIT)
             ->get();
@@ -79,7 +85,7 @@ class TransactionSyncController extends Controller
         return Inertia::render('transaction-sync/index', [
             'documents' => $documents,
             'counts' => $counts,
-            'filters' => ['status' => $status?->value],
+            'filters' => ['status' => $status?->value, 'type' => $type?->value],
             'runs' => $runs->map(fn (SyncRun $run): array => [
                 'id' => $run->id,
                 'step' => $run->step->value,
@@ -94,7 +100,11 @@ class TransactionSyncController extends Controller
                 'startedAt' => $run->started_at?->toIso8601String(),
                 'finishedAt' => $run->finished_at?->toIso8601String(),
             ])->values()->all(),
-            'busy' => $runs->contains(fn (SyncRun $run): bool => $run->isRunning()),
+            // Over every type, not only the one shown: the pull form may
+            // start any type.
+            'busy' => $type === null
+                ? $runs->contains(fn (SyncRun $run): bool => $run->isRunning())
+                : SyncRun::query()->where('status', SyncRunStatus::Running)->exists(),
             'documentTypes' => SyncDocumentTypes::options(),
             'connectionNames' => $resolver->connectionNames(),
             'statuses' => SyncDocumentStatus::values(),

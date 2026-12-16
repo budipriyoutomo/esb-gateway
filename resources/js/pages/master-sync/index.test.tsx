@@ -115,6 +115,26 @@ describe('Master sync list', () => {
         ).toBeVisible();
     });
 
+    it('switches the list to another type, even for whoever may only look', async () => {
+        const get = vi.spyOn(router, 'get').mockImplementation(() => {});
+        const user = userEvent.setup();
+        renderIndex({ canRun: false });
+
+        const filter = screen.getByRole('combobox', { name: 'Master type' });
+        expect(filter).toHaveTextContent('Supplier category');
+
+        await user.click(filter);
+        await user.click(
+            screen.getByRole('option', { name: 'Supplier price' }),
+        );
+
+        const [, query] = get.mock.calls[0] as [
+            string,
+            Record<string, unknown>,
+        ];
+        expect(query).toEqual({ type: 'pricelist' });
+    });
+
     it('offers a tick box only on records a bulk send can take', () => {
         renderIndex();
 

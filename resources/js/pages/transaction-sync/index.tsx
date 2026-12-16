@@ -5,6 +5,7 @@ import type { DataTableColumn } from '@/components/data-table';
 import { DateRangeField } from '@/components/date-range-field';
 import { ListPagination } from '@/components/list-pagination';
 import { PageHeader } from '@/components/page-header';
+import { SelectFilterField } from '@/components/select-filter-field';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -61,7 +62,7 @@ type SourceBranches = {
 type Props = {
     documents: LaravelPaginator<SyncDocumentSummary>;
     counts: Record<string, number>;
-    filters: { status: string | null };
+    filters: { status: string | null; type: string | null };
     runs: SyncRunSummary[];
     busy: boolean;
     documentTypes: DocumentTypeOption[];
@@ -707,12 +708,19 @@ export default function TransactionSyncIndex({
         };
     }, [busy]);
 
-    function filterBy(status: string | null) {
-        router.get(
-            transactionSyncIndex().url,
-            status === null ? {} : { status },
-            { preserveState: true, preserveScroll: true },
-        );
+    // The list's filters as a query, leaving out the ones not applied.
+    function query(status: string | null, type: string | null) {
+        return {
+            ...(type === null ? {} : { type }),
+            ...(status === null ? {} : { status }),
+        };
+    }
+
+    function filterBy(status: string | null, type: string | null) {
+        router.get(transactionSyncIndex().url, query(status, type), {
+            preserveState: true,
+            preserveScroll: true,
+        });
     }
 
     return (
@@ -736,6 +744,21 @@ export default function TransactionSyncIndex({
                     />
                 )}
 
+                <SelectFilterField
+                    id="filter-type"
+                    label="Document type"
+                    anyLabel="All types"
+                    options={documentTypes.map(({ value, label }) => ({
+                        value,
+                        label,
+                    }))}
+                    value={filters.type ?? ''}
+                    onChange={(value) => {
+                        filterBy(filters.status, value === '' ? null : value);
+                    }}
+                    className="w-56"
+                />
+
                 <nav
                     aria-label="Filter by sync status"
                     className="flex flex-wrap gap-2"
@@ -746,7 +769,7 @@ export default function TransactionSyncIndex({
                             filters.status === null ? 'default' : 'outline'
                         }
                         onClick={() => {
-                            filterBy(null);
+                            filterBy(null, filters.type);
                         }}
                     >
                         All
@@ -761,7 +784,7 @@ export default function TransactionSyncIndex({
                                     : 'outline'
                             }
                             onClick={() => {
-                                filterBy(status);
+                                filterBy(status, filters.type);
                             }}
                         >
                             {syncStatusLabel(status)} ({counts[status] ?? 0})
@@ -775,7 +798,11 @@ export default function TransactionSyncIndex({
                     rows={documents.data}
                     rowKey={(document) => String(document.id)}
                     rowHref={(document) => transactionSyncShow(document.id).url}
-                    empty="Nothing has been pulled yet."
+                    empty={
+                        filters.type === null && filters.status === null
+                            ? 'Nothing has been pulled yet.'
+                            : 'No pulled document matches these filters.'
+                    }
                 />
 
                 <ListPagination
@@ -785,9 +812,7 @@ export default function TransactionSyncIndex({
                         router.get(
                             transactionSyncIndex().url,
                             {
-                                ...(filters.status === null
-                                    ? {}
-                                    : { status: filters.status }),
+                                ...query(filters.status, filters.type),
                                 page,
                             },
                             { preserveScroll: true },

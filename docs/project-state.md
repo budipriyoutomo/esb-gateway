@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-16 (see "Update 2026-12-16 (5)" at the end)
+2026-12-16 (see "Update 2026-12-16 (6)" at the end)
 
 ## Current Phase
 
@@ -4330,3 +4330,22 @@ in db_prod through a template."**
 - `BranchMasterSyncTest` (11): RED dulu, lalu GREEN.
 - `php artisan test --filter='MasterSync|Branch|Sync'` — 429 lulus. Pint, PHPStan — pass.
   Suite penuh belum dijalankan ulang. Belum dicoba ke ESB sungguhan. Belum di-commit.
+
+## Update 2026-12-16 (6) — Filter type di Transaction sync dan Master sync
+
+**Selesai**
+- Transaction sync (`/transaction-sync`): filter **Document type** (`?type=`, pilihan
+  "All types") selalu tampil, juga untuk user yang hanya boleh melihat. Mempersempit daftar
+  dokumen, jumlah per status, dan daftar run. Bisa digabung dengan filter status; type tidak
+  dikenal = semua type. `busy` tetap dihitung untuk semua type (sama dengan kunci di
+  `StartSyncRun`), karena form pull bisa memulai type apa pun.
+- Master sync (`/master-sync`): filter **Master type** selalu tampil. Sebelumnya type hanya
+  bisa diganti lewat form pull, yang tidak muncul untuk user tanpa izin run. Ganti type akan
+  mereset filter comparison.
+
+**Checks dijalankan**
+- `TransactionSyncPageTest` (+3), `transaction-sync/index.test.tsx` (+3),
+  `master-sync/index.test.tsx` (+1): RED dulu, lalu GREEN (kecuali test `busy`, yang ditulis
+  bersama perbaikannya).
+- `TransactionSyncPageTest|MasterSyncPageTest` 49 lulus; UI test kedua halaman 31 lulus;
+  `tsc`, `vp check`, Pint, PHPStan — pass. Build frontend belum dijalankan. Belum di-commit.

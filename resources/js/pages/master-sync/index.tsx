@@ -643,6 +643,36 @@ export default function MasterSyncIndex({
                     />
                 )}
 
+                <div className="grid gap-1.5">
+                    <Label htmlFor="filter-master-type">Master type</Label>
+                    <Select
+                        value={filters.type}
+                        onValueChange={(value) => {
+                            // Comparison counts are per type, so the
+                            // comparison filter starts over.
+                            router.get(
+                                masterSyncIndex().url,
+                                { type: value },
+                                { preserveScroll: true },
+                            );
+                        }}
+                    >
+                        <SelectTrigger id="filter-master-type" className="w-56">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {masterTypes.map((option) => (
+                                <SelectItem
+                                    key={option.value}
+                                    value={option.value}
+                                >
+                                    {option.label}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </div>
+
                 <nav
                     aria-label="Filter by comparison"
                     className="flex flex-wrap gap-2"
