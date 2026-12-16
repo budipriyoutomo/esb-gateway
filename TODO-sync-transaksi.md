@@ -227,6 +227,8 @@ ESB** (hanya read ke DB 1 dan DB 2). Usulan §6.3.
 - [x] `App\Sync\ReferenceResolver` (per run, baca tiap daftar sekali):
   - cabang → **kode cabang** (`GET /branch`, tanpa beda huruf besar/kecil dan spasi);
   - request template → **nama template** di cabang tujuan (`GET /document-template/list`);
+    template yang sudah nonaktif di sumber dibaca lewat id dan boleh dicocokkan ke
+    template nonaktif bernama sama di cabang tujuan (owner, 2026-12-16);
   - baris → **kode produk + satuan + nama request process** di template tujuan
     (`GET /purchase/purchase-request/template-details`), yang sekaligus memberi
     `productDetailId` dan `requestProcessId` DB 2. Nama process baris sumber diambil

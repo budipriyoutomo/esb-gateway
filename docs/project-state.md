@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-16 (see "Update 2026-12-16 (8)" at the end)
+2026-12-16 (see "Update 2026-12-16 (9)" at the end)
 
 ## Current Phase
 
@@ -4383,3 +4383,26 @@ in db_prod through a template."**
 **Checks dijalankan**
 - `DocumentTemplateMasterSyncTest` (+2, total 18): RED dulu (pesan yang dilaporkan), lalu
   GREEN. `tests/Feature/MasterSync` 129 lulus.
+
+## Update 2026-12-16 (9) — Sync PR: request template nonaktif di sumber
+
+**Selesai**
+- Pemicu: `Request template #12 is no longer active for the branch at default, so it
+  cannot be matched in db_prod.` `/document-template/list` hanya memberi template aktif,
+  jadi template yang dipakai PR lalu dinonaktifkan tidak ketemu.
+- Keputusan owner: cocokkan lewat nama, termasuk template nonaktif.
+  `ReferenceResolver::requestTemplate()` membaca template sumber lewat
+  `GET /document-template/{id}`. Di db tujuan dicari dulu template aktif bernama sama;
+  bila tidak ada, template nonaktif bernama sama di cabang itu
+  (`GET /document-template?flagActive=0`, tiap kandidat dibaca per id untuk cek
+  `branchIDs`). Template yang tidak ada sama sekali di sumber memberi pesan
+  "Request template #N is not found at ...". Dicatat di ADR-035 B1.
+
+**Checks dijalankan**
+- `ValidateSyncDocumentsTest` (+4): RED dulu, lalu GREEN. `tests/Feature/TransactionSync`
+  248 lulus. Pint dan PHPStan bersih.
+
+**Belum diverifikasi ke ESB**
+- Apakah ESB menerima PR dengan template nonaktif (kalau ditolak, error muncul saat Create).
+- Apakah `template-details` tetap memberi baris template nonaktif (kalau kosong, baris
+  blocked "its request process is no longer on template").
