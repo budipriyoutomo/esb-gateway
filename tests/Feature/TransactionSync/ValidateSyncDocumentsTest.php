@@ -59,7 +59,7 @@ class ValidateSyncDocumentsTest extends TestCase
     /**
      * What each side answers, by host. Tests change these.
      *
-     * @var array<string, array{branches: list<array<string, mixed>>, templates: array<int, list<array<string, mixed>>>, lines: array<string, list<array<string, mixed>>>, allTemplates?: array<int, array<string, mixed>>, products?: list<array<string, mixed>>}>
+     * @var array<string, array{branches: list<array<string, mixed>>, templates: array<int, list<array<string, mixed>>>, lines: array<string, list<array<string, mixed>>>, products?: list<array<string, mixed>>}>
      */
     private array $esb = [];
 
@@ -179,31 +179,6 @@ class ValidateSyncDocumentsTest extends TestCase
                         ], 'errors' => null]);
                     }
                 }
-            }
-
-            // Every template, active or not, by id: GET /document-template
-            // filtered by name, and GET /document-template/{id}.
-            if (str_ends_with($path, '/document-template')) {
-                $name = strtoupper((string) ($query['requestTemplateName'] ?? ''));
-                $rows = array_values(array_filter(
-                    $side['allTemplates'] ?? [],
-                    static fn (array $template): bool => str_contains(strtoupper($template['requestTemplateName']), $name)
-                        && (! isset($query['flagActive']) || (int) $query['flagActive'] === $template['flagActive']),
-                ));
-
-                return Http::response(['status' => 'ok', 'code' => 'EC03100000', 'message' => 'OK', 'result' => [
-                    'count' => count($rows), 'data' => $rows, 'limit' => 100, 'next' => '', 'page' => 1, 'prev' => '',
-                ], 'errors' => null]);
-            }
-
-            if (preg_match('#/document-template/(\d+)$#', $path, $match) === 1) {
-                $template = $side['allTemplates'][(int) $match[1]] ?? null;
-
-                if ($template === null) {
-                    return Http::response(['status' => 'fail', 'code' => 'EC03100004', 'message' => 'Not found', 'result' => null, 'errors' => null], 404);
-                }
-
-                return Http::response(['status' => 'ok', 'code' => 'EC03100000', 'message' => 'OK', 'result' => $template, 'errors' => null]);
             }
 
             $result = match (true) {
@@ -406,78 +381,58 @@ class ValidateSyncDocumentsTest extends TestCase
     }
 
     /**
-     * Template #7 no longer active at the source (owner, 2026-12-16): it is
-     * read by its id and matched by name on the target, an inactive target
-     * template on the branch included.
+     * A template no longer active at the source (owner, 2026-12-16): the
+     * document goes without it, its lines matched as lines with no template.
      */
-    private function sourceTemplateInactive(): void
+    #[Test]
+    public function a_header_template_inactive_at_the_source_is_left_out_and_its_lines_matched_by_code_and_unit(): void
     {
         $this->esb[self::SOURCE_HOST]['templates'][3] = [];
-        $this->esb[self::SOURCE_HOST]['allTemplates'][7] = ['requestTemplateID' => 7, 'requestTemplateName' => 'Weekly bar', 'flagActive' => 0, 'branchIDs' => [3]];
+        $document = $this->stored(['purchaseRequestDetails' => [$this->sourceLine(901, 2, 'Air_mineral')]]);
+
+        $this->validate();
+        $document->refresh();
+
+        $this->assertSame(SyncDocumentStatus::Ready, $document->status, implode(' / ', $document->block_reasons ?? []));
+        $this->assertIsArray($document->resolved_payload);
+        $this->assertNull($document->resolved_payload['templateId']);
+        $this->assertSame(
+            [['productDetailId' => 9010, 'requestProcessId' => 2, 'qty' => 24, 'notes' => null]],
+            $document->resolved_payload['lines'] ?? null,
+        );
     }
 
     #[Test]
-    public function a_template_inactive_at_the_source_is_matched_by_name_to_an_inactive_one_on_the_target_branch(): void
+    public function a_line_template_inactive_at_the_source_matches_that_line_by_code_and_unit_only(): void
     {
-        $this->sourceTemplateInactive();
-        $this->esb[self::TARGET_HOST]['templates'][30] = [];
-        $this->esb[self::TARGET_HOST]['allTemplates'] = [
-            69 => ['requestTemplateID' => 69, 'requestTemplateName' => 'Weekly bar', 'flagActive' => 0, 'branchIDs' => [31]],
-            70 => ['requestTemplateID' => 70, 'requestTemplateName' => 'WEEKLY BAR ', 'flagActive' => 0, 'branchIDs' => [30, 31]],
-        ];
-        $document = $this->stored();
+        $document = $this->stored(['purchaseRequestDetails' => [
+            $this->sourceLine(901, 1, 'Air_mineral'),
+            $this->sourceLine(902, 3, 'Es_batu', 'Bag', templateId: '8'),
+        ]]);
 
         $this->validate();
         $document->refresh();
 
         $this->assertSame(SyncDocumentStatus::Ready, $document->status, implode(' / ', $document->block_reasons ?? []));
         $this->assertSame(70, $document->resolved_payload['templateId'] ?? null);
-        $this->assertSame(9010, $document->resolved_payload['lines'][0]['productDetailId'] ?? null);
+        $this->assertSame([
+            ['productDetailId' => 9010, 'requestProcessId' => 11, 'qty' => 24, 'notes' => null],
+            ['productDetailId' => 9020, 'requestProcessId' => 3, 'qty' => 24, 'notes' => null],
+        ], $document->resolved_payload['lines'] ?? null);
     }
 
     #[Test]
-    public function a_template_inactive_at_the_source_prefers_an_active_target_template_with_its_name(): void
+    public function a_line_of_an_inactive_template_whose_product_db2_lacks_is_blocked_as_a_line_without_a_template(): void
     {
-        $this->sourceTemplateInactive();
-        $document = $this->stored();
+        $this->esb[self::SOURCE_HOST]['templates'][3] = [];
+        $document = $this->stored(['purchaseRequestDetails' => [$this->sourceLine(903, 1, 'Lemon', 'Kg')]]);
 
         $this->validate();
         $document->refresh();
 
-        $this->assertSame(SyncDocumentStatus::Ready, $document->status, implode(' / ', $document->block_reasons ?? []));
-        $this->assertSame(70, $document->resolved_payload['templateId'] ?? null);
-    }
-
-    #[Test]
-    public function a_template_inactive_at_the_source_is_blocked_when_the_target_branch_has_none_with_its_name(): void
-    {
-        $this->sourceTemplateInactive();
-        $this->esb[self::TARGET_HOST]['templates'][30] = [];
-        $this->esb[self::TARGET_HOST]['allTemplates'] = [
-            69 => ['requestTemplateID' => 69, 'requestTemplateName' => 'Weekly bar', 'flagActive' => 0, 'branchIDs' => [31]],
-        ];
-        $document = $this->stored();
-
-        $this->validate();
-
-        $this->assertSame(
-            ['Request template "Weekly bar" (inactive at default): db2 has no template, active or inactive, with this name for branch SNP.'],
-            $document->refresh()->block_reasons,
-        );
-    }
-
-    #[Test]
-    public function a_template_the_source_no_longer_has_at_all_is_blocked(): void
-    {
-        $this->esb[self::SOURCE_HOST]['templates'][3] = [];
-        $document = $this->stored();
-
-        $this->validate();
-
-        $this->assertSame(
-            ['Request template #7 is not found at default, so it cannot be matched in db2.'],
-            $document->refresh()->block_reasons,
-        );
+        $this->assertSame(SyncDocumentStatus::Blocked, $document->status);
+        $this->assertCount(1, $document->block_reasons ?? []);
+        $this->assertStringStartsWith('Line 1, Lemon (Kg)', ($document->block_reasons ?? [''])[0]);
     }
 
     #[Test]
@@ -941,10 +896,18 @@ class ValidateSyncDocumentsTest extends TestCase
             $branch->source_connection, $branch->target_connection, $branch->source_key, $branch->target_id, $branch->matched_on,
         ]);
 
-        // The next validation reads neither branch nor template lists.
+        // The next validation reads no branch list and no target template
+        // list. The source's template list is read: a template no longer
+        // active there is left out (owner, 2026-12-16).
         Http::fake(function (Request $request) {
-            if (str_contains($request->url(), '/branch') || str_contains($request->url(), '/document-template/list')) {
+            $source = str_starts_with($request->url(), self::SOURCE_HOST);
+
+            if (str_contains($request->url(), '/branch') || (! $source && str_contains($request->url(), '/document-template/list'))) {
                 throw new RuntimeException('Remembered references must not be looked up again: '.$request->url());
+            }
+
+            if (str_contains($request->url(), '/document-template/list')) {
+                return Http::response(['status' => 'ok', 'code' => 'EC03100000', 'message' => 'OK', 'errors' => null, 'result' => $this->esb[self::SOURCE_HOST]['templates'][3]]);
             }
 
             return Http::response(['status' => 'ok', 'code' => 'EC03100000', 'message' => 'OK', 'errors' => null, 'result' => str_starts_with($request->url(), self::SOURCE_HOST)

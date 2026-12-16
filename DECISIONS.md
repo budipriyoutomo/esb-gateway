@@ -1835,13 +1835,14 @@ Facts from the code that constrain the setup:
   are remembered per connection pair in `sync_reference_map`. "Reload mapping" clears
   them. A reference without exactly one match blocks the document, with every reason
   listed. Nothing is sent with a guessed id.
-  A request template no longer active at the source (owner, 2026-12-16) is read by its
-  id (`GET /document-template/{id}`) and matched by name like an active one. If the
-  target branch has no active template with that name, an inactive one on that branch
-  is taken (`GET /document-template?flagActive=0`, each candidate read by id for its
-  branches). Not yet tried against the vendor: whether it accepts a purchase request
-  on an inactive template, and whether `template-details` lists an inactive
-  template's lines.
+  A request template no longer active at the source (owner, 2026-12-16) is left out:
+  the document is sent without it, and its lines are matched like lines with no
+  template (product code and unit, `requestProcessId` copied). A line whose own
+  template is inactive does not fall back to the header's. The request in the target
+  is not linked to any template. (A first try that matched the inactive template by
+  name, inactive target templates included, was replaced the same day: it still
+  failed.) Because of this, the source template list is read on every validation,
+  even when the template match is remembered.
 - **B3: every source status is sent.** Validation does not check the source document's
   status.
 - **B4: follow the source status** (Phase 4). After the gateway creates a document on the

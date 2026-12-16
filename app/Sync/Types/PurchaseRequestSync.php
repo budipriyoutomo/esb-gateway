@@ -236,7 +236,19 @@ final class PurchaseRequestSync implements SyncableDocument
             }
         }
 
-        $lineTemplateIds = array_map(fn (array $line): ?int => $this->id($line, 'requestTemplateId') ?? $sourceTemplateId, $lines);
+        // A template no longer active at the source is left out (owner,
+        // 2026-12-16): the document goes without it, and its lines are
+        // matched as lines with no template.
+        $active = fn (?int $templateId): ?int => $templateId !== null && $sourceBranchId !== null
+            && ! $references->sourceTemplateIsActive($sourceBranchId, $templateId) ? null : $templateId;
+
+        $sourceTemplateId = $active($sourceTemplateId);
+        $lineTemplateIds = array_map(function (array $line) use ($active, $sourceTemplateId): ?int {
+            $own = $this->id($line, 'requestTemplateId');
+
+            // A line's own inactive template does not fall back to the header's.
+            return $own === null ? $sourceTemplateId : $active($own);
+        }, $lines);
 
         // Each source template is matched once, however many lines are on it;
         // one that does not match is one reason. Null: it did not match.

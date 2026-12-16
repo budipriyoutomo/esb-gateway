@@ -5,8 +5,6 @@ namespace App\Sync;
 use App\Domain\Canonical\Branch;
 use App\Domain\Canonical\BranchQuery;
 use App\Domain\Canonical\BranchSummary;
-use App\Domain\Canonical\DocumentTemplate;
-use App\Domain\Canonical\DocumentTemplateQuery;
 use App\Domain\Canonical\LookupKind;
 use App\Domain\Canonical\LookupOption;
 use App\Domain\Canonical\LookupQuery;
@@ -323,22 +321,11 @@ final class ReferenceResolver
             static fn (RequestTemplate $template): bool => $template->id === $sourceTemplateId,
         );
 
-        $sourceInactive = false;
-
         if ($sourceTemplate === null) {
-            // No longer active at the source (owner, 2026-12-16): read by id,
-            // and matched by name on the target, inactive ones included.
-            $inactive = $this->templateById('source', $sourceTemplateId);
-
-            if ($inactive === null || trim($inactive->name) === '') {
-                throw new UnresolvedReference(sprintf(
-                    'Request template #%d is not found at %s, so it cannot be matched in %s.',
-                    $sourceTemplateId, $this->sourceName(), $this->targetName(),
-                ));
-            }
-
-            $sourceTemplate = new RequestTemplate($inactive->id, $inactive->name);
-            $sourceInactive = true;
+            throw new UnresolvedReference(sprintf(
+                'Request template #%d is no longer active for the branch at %s, so it cannot be matched in %s.',
+                $sourceTemplateId, $this->sourceName(), $this->targetName(),
+            ));
         }
 
         $name = self::normalise($sourceTemplate->name);
@@ -347,17 +334,6 @@ final class ReferenceResolver
             $this->templatesOf('target', $targetBranch->targetId),
             static fn (RequestTemplate $template): bool => self::normalise($template->name) === $name,
         ));
-
-        if ($matches === [] && $sourceInactive) {
-            $matches = $this->inactiveTargetTemplates($sourceTemplate->name, $targetBranch->targetId);
-
-            if ($matches === []) {
-                throw new UnresolvedReference(sprintf(
-                    'Request template "%s" (inactive at %s): %s has no template, active or inactive, with this name for branch %s.',
-                    $sourceTemplate->name, $this->sourceName(), $this->targetName(), $targetBranch->matchedOn,
-                ));
-            }
-        }
 
         if (count($matches) !== 1) {
             throw new UnresolvedReference(sprintf(
@@ -374,6 +350,21 @@ final class ReferenceResolver
             $key,
             new ResolvedReference($matches[0]->id, $sourceTemplate->name, $matches[0]->name),
         );
+    }
+
+    /**
+     * Whether the source still lists this template as active for the branch.
+     * A purchase request on a template no longer active goes without it
+     * (owner, 2026-12-16): its lines are matched as lines with no template.
+     *
+     * @throws EsbException
+     */
+    public function sourceTemplateIsActive(int $sourceBranchId, int $sourceTemplateId): bool
+    {
+        return $this->find(
+            $this->templatesOf('source', $sourceBranchId),
+            static fn (RequestTemplate $template): bool => $template->id === $sourceTemplateId,
+        ) !== null;
     }
 
     /**
@@ -1211,55 +1202,6 @@ final class ReferenceResolver
     {
         return $this->templates[$side.':'.$branchId]
             ??= ($side === 'source' ? $this->sourceRequests : $this->targetRequests)->listRequestTemplates($branchId);
-    }
-
-    /**
-     * A template by its id, active or not; null when the side has none.
-     *
-     * @throws EsbException
-     */
-    private function templateById(string $side, int $id): ?DocumentTemplate
-    {
-        try {
-            return ($side === 'source' ? $this->source : $this->target)->make(DocumentTemplateSource::class)->findDocumentTemplate($id);
-        } catch (EsbNotFoundException) {
-            return null;
-        }
-    }
-
-    /**
-     * The target's inactive templates with this name (ignoring case and
-     * spacing) on the target branch. The list does not say a template's
-     * branches, so each candidate is read by its id.
-     *
-     * @return list<RequestTemplate>
-     *
-     * @throws EsbException
-     */
-    private function inactiveTargetTemplates(string $name, int $targetBranchId): array
-    {
-        $wanted = self::normalise($name);
-        $page = $this->target->make(DocumentTemplateSource::class)->listDocumentTemplates(new DocumentTemplateQuery(
-            limit: DocumentTemplateQuery::MAX_LIMIT,
-            name: trim($name),
-            activeOnly: false,
-        ));
-
-        $matches = [];
-
-        foreach ($page->templates as $summary) {
-            if ($summary->id === null || self::normalise($summary->name) !== $wanted) {
-                continue;
-            }
-
-            $template = $this->templateById('target', $summary->id);
-
-            if ($template !== null && in_array($targetBranchId, $template->branchIds, true)) {
-                $matches[] = new RequestTemplate($template->id, $template->name);
-            }
-        }
-
-        return $matches;
     }
 
     /**
