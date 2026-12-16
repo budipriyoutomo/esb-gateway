@@ -2216,7 +2216,8 @@ whether the flag stays on there.
 
 ## ADR-038 — Pricelist Master Sync Matches a Supplier With No Code by Name
 
-**Status:** Accepted (amends ADR-036 for the pricelist type only)
+**Status:** Accepted (amends ADR-036 for the pricelist type; extended to the document
+template type on 2026-12-16, see "Decided since")
 
 **Context**
 ADR-036 matches the pricelist's supplier in the target by supplier code, through
@@ -2254,3 +2255,12 @@ name carries no supplier code, so a create finds its new price the same way.
   remembered.
 - Requiring a code (fix the data) — left to the operator as before; the owner chose the
   fallback.
+
+**Decided since**
+- 2026-12-16 (owner): the **document template** master sync uses the same rule for a
+  template's supplier. A document template sync was blocked with "Supplier "ARALUZ" has no
+  code at default, so it cannot be matched in db_prod." `DocumentTemplateMaster` now calls
+  `supplierByCodeOrName()`: a supplier with a code is still matched by code; one with no
+  code is matched only when exactly one active target supplier has the same name (case and
+  spacing ignored), else the template is blocked with that reason. Transaction syncs stay
+  on B1 (match by code).

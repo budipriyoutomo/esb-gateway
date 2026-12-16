@@ -35,7 +35,8 @@ use App\Sync\UnresolvedReference;
  * is read for every template.
  *
  * The draft names the target's branches (by code), products (by code and
- * unit), purposes (by name), supplier (by code), currency (by sign) and
+ * unit), purposes (by name), supplier (by code, or by name when it has
+ * none: ADR-038), currency (by sign) and
  * destination branch (by code). The request process (0-3) and mode ("+"/"-")
  * are ids the vendor fixes for every company, so they are copied as they
  * are. Cost centers have no adapter yet: a template with any is blocked
@@ -186,7 +187,8 @@ final class DocumentTemplateMaster implements SyncableMaster
             'active' => ($payload['active'] ?? true) !== false,
             'autoTransfer' => self::flag($payload['autoTransfer'] ?? null),
             'allowZeroPricelist' => self::flag($payload['allowZeroPricelist'] ?? null),
-            'supplierId' => $supplierId === null ? null : $reference(static fn () => $references->supplier($supplierId)),
+            // A supplier with no code is matched by name (ADR-038).
+            'supplierId' => $supplierId === null ? null : $reference(static fn () => $references->supplierByCodeOrName($supplierId)),
             'currencyId' => $currencyId === null ? null : $reference(static fn () => $references->currency($currencyId)),
             'destinationBranchId' => $destinationId === null ? null : $reference(static fn () => $references->branch($destinationId)),
             'branchIds' => array_values(array_unique($branchIds)),

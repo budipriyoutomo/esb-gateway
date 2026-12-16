@@ -206,7 +206,8 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
 - [x] **Document Template** ✅ 2026-12-16 — kunci: nama (tanpa beda huruf besar/kecil dan
       spasi ganda; ERP menolak nama ganda). Detail sumber dibaca per template. Referensi
       db2: cabang & cabang tujuan lewat kode, produk lewat kode + satuan (kode dari baris,
-      atau dari `GET /product/{id}` sumber), purpose lewat nama, supplier lewat kode,
+      atau dari `GET /product/{id}` sumber), purpose lewat nama, supplier lewat kode (tanpa kode → lewat nama, ADR-038,
+      owner 2026-12-16),
       currency lewat sign. `requestProcessID` (0–3) dan `mode` (+/−) disalin apa adanya
       (enum vendor, sama di semua company). Cost center → `blocked` (belum ada adapter,
       sama seperti PR sync). Dua baris yang jadi product detail db2 yang sama → `blocked`.

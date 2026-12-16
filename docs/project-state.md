@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-16 (see "Update 2026-12-16 (6)" at the end)
+2026-12-16 (see "Update 2026-12-16 (7)" at the end)
 
 ## Current Phase
 
@@ -4349,3 +4349,21 @@ in db_prod through a template."**
   bersama perbaikannya).
 - `TransactionSyncPageTest|MasterSyncPageTest` 49 lulus; UI test kedua halaman 31 lulus;
   `tsc`, `vp check`, Pint, PHPStan — pass. Build frontend belum dijalankan. Belum di-commit.
+
+## Update 2026-12-16 (7) — Document template: supplier tanpa kode lewat nama
+
+**Selesai**
+- Pemicu: master sync Document Template blocked dengan `Supplier "ARALUZ" has no code at
+  default, so it cannot be matched in db_prod.` Penyebab: `supplierCode` ARALUZ kosong di
+  `default` (kode supplier tidak wajib di ERP), dan modul ini mencocokkan supplier hanya
+  lewat kode.
+- Keputusan owner: ADR-038 diperluas ke Document Template. `DocumentTemplateMaster` kini
+  memanggil `ReferenceResolver::supplierByCodeOrName()`. Supplier tanpa kode dicocokkan
+  lewat nama, hanya jika db2 punya tepat satu supplier aktif dengan nama itu. Sync
+  transaksi tetap lewat kode (B1). Dicatat di ADR-038 "Decided since".
+
+**Checks dijalankan**
+- `DocumentTemplateMasterSyncTest` (+2, total 16): RED dulu (mereproduksi pesan yang
+  dilaporkan), lalu GREEN.
+- `--filter='MasterSync|Pricelist'` — 208 lulus, 10 skipped. Pint, PHPStan — pass. Belum
+  di-commit.

@@ -31,7 +31,8 @@ use Tests\TestCase;
  *
  * The key is the template's name (the ERP refuses a second template with
  * the same name). Branches are matched by code, products by code and unit,
- * purposes by name, the supplier by code and the currency by sign. The
+ * purposes by name, the supplier by code (by name when it has none,
+ * ADR-038) and the currency by sign. The
  * request process and mode are fixed ids every company shares, so they are
  * copied. An update never takes a branch, product or cost center away from
  * db2's template.
@@ -402,6 +403,42 @@ class DocumentTemplateMasterSyncTest extends TestCase
             ],
         ], $record->draft['lines']);
         $this->assertSame([SyncMasterAction::Create], $record->availableActions());
+    }
+
+    #[Test]
+    public function a_supplier_without_a_code_is_matched_by_name(): void
+    {
+        // ADR-038, extended to document templates (owner, 2026-12-16).
+        $this->esb[self::SOURCE_HOST]['suppliers'] = [['supplierID' => 14, 'supplierCode' => '', 'supplierName' => 'ARALUZ']];
+        $this->esb[self::TARGET_HOST]['suppliers'] = [
+            ['supplierID' => 140, 'supplierCode' => 'ppj', 'supplierName' => 'Properti Jaya (DB2)'],
+            ['supplierID' => 141, 'supplierCode' => '', 'supplierName' => ' araluz '],
+        ];
+
+        $record = $this->compared();
+
+        $this->assertSame(SyncMasterComparison::New, $record->comparison, implode(' | ', $record->block_reasons ?? []));
+        $this->assertSame(141, $record->draft['supplierId']);
+    }
+
+    #[Test]
+    public function a_supplier_without_a_code_needs_exactly_one_active_db2_supplier_with_its_name(): void
+    {
+        $this->esb[self::SOURCE_HOST]['suppliers'] = [['supplierID' => 14, 'supplierCode' => '', 'supplierName' => 'ARALUZ']];
+        $this->esb[self::TARGET_HOST]['suppliers'] = [
+            ['supplierID' => 141, 'supplierCode' => '', 'supplierName' => 'ARALUZ'],
+            ['supplierID' => 142, 'supplierCode' => 'ARZ', 'supplierName' => 'Araluz'],
+        ];
+
+        $record = $this->compared();
+
+        $this->assertSame(SyncMasterComparison::Blocked, $record->comparison);
+        $this->assertContains('Supplier "ARALUZ" has no code at default, and db2 has 2 active suppliers with this name.', $record->block_reasons);
+
+        $this->esb[self::TARGET_HOST]['suppliers'] = [];
+        $record = $this->compared();
+
+        $this->assertContains('Supplier "ARALUZ" has no code at default, and db2 has no active supplier with this name. Sync the supplier first.', $record->block_reasons);
     }
 
     #[Test]
