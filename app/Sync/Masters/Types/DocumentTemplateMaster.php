@@ -11,6 +11,7 @@ use App\Domain\Canonical\DocumentTemplateType;
 use App\Integrations\Contracts\DocumentTemplateSource;
 use App\Integrations\ESB\EsbConnectionScope;
 use App\Integrations\ESB\Exceptions\EsbException;
+use App\Sync\Masters\CopiesInactiveRecords;
 use App\Sync\Masters\SyncableMaster;
 use App\Sync\Masters\SyncFieldDifference;
 use App\Sync\Masters\SyncMasterListItem;
@@ -46,8 +47,12 @@ use App\Sync\UnresolvedReference;
  * everything only the target has -- branches, products, cost centers, and a
  * supplier, currency, destination or flag the source leaves unset -- and
  * never takes anything away (TODO-master-sync.md 0.2).
+ *
+ * A template inactive at the source is not blocked (CopiesInactiveRecords;
+ * owner, 2026-12-16): it is created inactive. It never deactivates a template
+ * the target already has: the target's own status is kept.
  */
-final class DocumentTemplateMaster implements SyncableMaster
+final class DocumentTemplateMaster implements CopiesInactiveRecords, SyncableMaster
 {
     private const PAGE_SIZE = DocumentTemplateQuery::MAX_LIMIT;
 
@@ -396,6 +401,11 @@ final class DocumentTemplateMaster implements SyncableMaster
      */
     private static function merged(array $draft, array $target): array
     {
+        // An inactive source template never deactivates the target's.
+        if (($draft['active'] ?? true) === false && array_key_exists('active', $target)) {
+            $draft['active'] = $target['active'];
+        }
+
         foreach (self::KEPT_WHEN_UNSET as $field) {
             $draft[$field] ??= $target[$field] ?? null;
         }

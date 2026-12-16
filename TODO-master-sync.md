@@ -211,6 +211,8 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
       currency lewat sign. `requestProcessID` (0–3) dan `mode` (+/−) disalin apa adanya
       (enum vendor, sama di semua company). Cost center → `blocked` (belum ada adapter,
       sama seperti PR sync). Dua baris yang jadi product detail db2 yang sama → `blocked`.
+      Template **nonaktif di sumber** (owner, 2026-12-16): tidak di-blocked; Create membuatnya
+      nonaktif di db2, Update tetap memakai status aktif template db2 (tidak pernah menonaktifkan).
       Create = `POST /document-template`; id dari result bila ada, selain itu list db2
       dibaca ulang (tepat satu = id, selain itu `unconfirmed`). Update =
       `PUT /document-template/{id}` (adapter baru, [ESB-016]) yang **mempertahankan**

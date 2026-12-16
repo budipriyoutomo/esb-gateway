@@ -8,6 +8,7 @@ use App\Integrations\ESB\Exceptions\EsbConfigurationException;
 use App\Integrations\ESB\Exceptions\EsbException;
 use App\Models\SyncMasterRecord;
 use App\Models\SyncMasterRun;
+use App\Sync\Masters\CopiesInactiveRecords;
 use App\Sync\Masters\SyncableMaster;
 use App\Sync\Masters\SyncFieldDifference;
 use App\Sync\Masters\SyncMasterComparison;
@@ -99,7 +100,7 @@ class CompareSyncMasters
             'block_reasons' => null,
         ];
 
-        if (($record->payload['active'] ?? true) === false) {
+        if (($record->payload['active'] ?? true) === false && ! $type instanceof CopiesInactiveRecords) {
             $result['block_reasons'] = [sprintf(
                 '%s is inactive in %s. The sync does not create or change inactive data.',
                 $record->source_label,

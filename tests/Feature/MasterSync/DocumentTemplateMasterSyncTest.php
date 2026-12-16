@@ -587,6 +587,46 @@ class DocumentTemplateMasterSyncTest extends TestCase
     }
 
     #[Test]
+    public function a_template_inactive_at_the_source_is_created_inactive(): void
+    {
+        // Owner, 2026-12-16: an exception to "the sync does not create or
+        // change inactive data", for document templates only.
+        $this->esb[self::SOURCE_HOST]['templates'][12] = $this->template(12, ['flagActive' => 0]);
+        $record = $this->compared();
+
+        $this->assertSame(SyncMasterComparison::New, $record->comparison, implode(' | ', $record->block_reasons ?? []));
+        $this->assertFalse($record->draft['active']);
+
+        $result = app(SendSyncMaster::class)->handle($record, SyncMasterAction::Create, (string) $record->compared_hash, null);
+
+        $this->assertSame(SyncMasterSendOutcome::Sent, $result->outcome, $result->message);
+        $this->assertSame('POST', $this->targetWrites[0]['method']);
+        $this->assertSame(0, $this->targetWrites[0]['body']['flagActive']);
+    }
+
+    #[Test]
+    public function a_template_inactive_at_the_source_never_deactivates_db2_s(): void
+    {
+        $this->esb[self::SOURCE_HOST]['templates'][12] = $this->template(12, ['flagActive' => 0]);
+        $this->esb[self::TARGET_HOST]['templates'][40] = $this->targetTemplate(40);
+        $record = $this->compared();
+
+        $this->assertSame(SyncMasterComparison::Same, $record->comparison, json_encode($record->differences, JSON_THROW_ON_ERROR).implode(' | ', $record->block_reasons ?? []));
+
+        $target = $this->targetTemplate(40);
+        $target['requestTemplateDetails'][0]['requestTemplateDetailName'] = 'Beras lama';
+        $this->esb[self::TARGET_HOST]['templates'][40] = $target;
+        $record = $this->compared();
+
+        $this->assertSame(['lines'], array_column($record->differences, 'field'));
+
+        $result = app(SendSyncMaster::class)->handle($record, SyncMasterAction::Update, (string) $record->compared_hash, null);
+
+        $this->assertSame(SyncMasterSendOutcome::Sent, $result->outcome, $result->message);
+        $this->assertSame(1, $this->targetWrites[0]['body']['flagActive']);
+    }
+
+    #[Test]
     public function update_puts_the_source_s_template_keeping_what_only_db2_has(): void
     {
         $target = $this->targetTemplate(40, [

@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-16 (see "Update 2026-12-16 (7)" at the end)
+2026-12-16 (see "Update 2026-12-16 (8)" at the end)
 
 ## Current Phase
 
@@ -4367,3 +4367,19 @@ in db_prod through a template."**
   dilaporkan), lalu GREEN.
 - `--filter='MasterSync|Pricelist'` — 208 lulus, 10 skipped. Pint, PHPStan — pass. Belum
   di-commit.
+
+## Update 2026-12-16 (8) — Document template nonaktif di sumber boleh di-sync
+
+**Selesai**
+- Pemicu: `Transfer MISC ST is inactive in default. The sync does not create or change
+  inactive data.` Keputusan owner: template nonaktif dibuat di db tujuan dalam keadaan
+  nonaktif.
+- Marker interface baru `App\Sync\Masters\CopiesInactiveRecords`. `CompareSyncMasters`
+  tidak lagi mem-block record nonaktif untuk type yang memakainya; hanya
+  `DocumentTemplateMaster` yang memakainya. Create mengirim `flagActive` 0 (dari draft).
+  Update memakai status aktif template db2 sendiri (`merged()`), jadi sync tetap tidak
+  pernah menonaktifkan data di target. Dicatat di ADR-036 "Decided since".
+
+**Checks dijalankan**
+- `DocumentTemplateMasterSyncTest` (+2, total 18): RED dulu (pesan yang dilaporkan), lalu
+  GREEN. `tests/Feature/MasterSync` 129 lulus.

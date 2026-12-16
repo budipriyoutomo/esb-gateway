@@ -2088,6 +2088,11 @@ edited / nothing is changed on the target" rule for master data only
 - A record that is **inactive at the source** is `blocked`: the sync never creates or
   changes inactive data. A target record that is inactive is shown with a note; the
   sync does not restore it.
+  - Exception, **document templates** (owner, 2026-12-16): a template inactive at the
+    source is compared like any other and a Create makes it **inactive** in the target
+    (`flagActive` 0). An Update keeps the target template's own status, so an inactive
+    source never deactivates it. A type opts in with the `CopiesInactiveRecords` marker
+    interface; every other type is still blocked.
 - The send runs in the request, one record at a time, as its own `send` run under the
   same one-run-per-pair lock. Right before the write it compares the record again and
   refuses (`stale`) when the result differs from the `compared_hash` the operator was
