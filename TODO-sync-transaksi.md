@@ -261,10 +261,14 @@ ESB** (hanya read ke DB 1 dan DB 2). Usulan §6.3.
 - [x] **Dokumen tanpa template header** (2026-12-08, temuan staging): PR Central Kitchen
       tidak punya template header, tapi tiap baris menyebut `requestTemplateID`-nya
       sendiri. Baris kini dicocokkan lewat template barisnya (atau template header bila
-      baris tidak punya); baris dari beberapa template boleh. Hanya baris tanpa template
-      sama sekali yang `blocked` (`requestProcessId` DB 2 hanya bisa didapat dari
-      template). **Asumsi**: baris PR staging memang membawa `requestTemplateID` (sesuai
-      spec ESB dan fixture); belum dilihat langsung — cek di tarik berikutnya.
+      baris tidak punya); baris dari beberapa template boleh.
+- [x] **PR tanpa template sama sekali** (2026-12-16, owner memilih opsi b): baris tanpa
+      template dicocokkan lewat **kode produk + satuan** (`ReferenceResolver::productDetail`)
+      dan `requestProcessID` sumber **disalin apa adanya** (enum vendor 0–3, diasumsikan
+      sama di semua company). Baris tanpa template dan tanpa process → `blocked`. Draft
+      dikirim tanpa `requestTemplateID` (spec: wajib hanya bila `isTemplate`).
+      **Cek saat kirim pertama**: apakah db_prod menerima PR tanpa template (produk
+      harus "requestable" di cabang itu) dan apakah process id-nya benar.
 - [~] Dicoba ke staging 2026-12-08: tarik + validasi saja (tanpa kirim), 6 jenis. Hasil di
       `docs/project-state.md` "Update 2026-12-08 (3)".
 

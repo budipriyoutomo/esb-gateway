@@ -1828,7 +1828,10 @@ Facts from the code that constrain the setup:
   and request process name on the target template. The target template gives the
   target's own `productDetailId` and `requestProcessId`. The template is the line's own
   `requestTemplateID`, or else the header's: staging requests without a header template
-  still name one on each line (2026-12-08). Branch and template matches
+  still name one on each line (2026-12-08). A line with no template at all (a request
+  made by import or by hand) is matched by product code and unit only, and its
+  `requestProcessId` is copied as it is: the vendor documents process ids as a fixed
+  0-3 enum, assumed the same in every company (owner, 2026-12-16). Branch and template matches
   are remembered per connection pair in `sync_reference_map`. "Reload mapping" clears
   them. A reference without exactly one match blocks the document, with every reason
   listed. Nothing is sent with a guessed id.

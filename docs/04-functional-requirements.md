@@ -175,7 +175,7 @@ Per type:
 
 | Type | Pull narrowed by branch | Notes |
 |---|---|---|
-| Purchase request | yes | Each line is matched through its request template on the target: the line's own template, or else the header's. A request may have no header template, and its lines may come from several templates. A line without any template is blocked. |
+| Purchase request | yes | Each line is matched through its request template on the target: the line's own template, or else the header's. A request may have no header template, and its lines may come from several templates. A line without any template is matched by product code and unit, and its request process id is copied (owner, 2026-12-16). |
 | Memorial journal | no (the branch is on each line) | Currency by sign. Whether the lines balance is the ERP's to judge. |
 | Disbursement | yes | Supplier by code. Bank details are copied as text. Attachments and payments are not synced. |
 | Goods transfer request | yes | Origin location by name on the matched branch. A request raised from purchase requests needs those sent first, and then points at their target numbers. Asset requests are not synced. |

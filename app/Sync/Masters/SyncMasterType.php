@@ -8,7 +8,8 @@ namespace App\Sync\Masters;
  *
  * A case is added together with its SyncableMaster implementation in
  * SyncMasterTypes. Supplier category is the first (Phase M4), then customer
- * prices, customers, supplier prices and suppliers.
+ * prices, customers, supplier prices and suppliers, then document templates
+ * (owner, 2026-12-16).
  */
 enum SyncMasterType: string
 {
@@ -17,6 +18,7 @@ enum SyncMasterType: string
     case Customer = 'customer';
     case Pricelist = 'pricelist';
     case Supplier = 'supplier';
+    case DocumentTemplate = 'document-template';
 
     public function label(): string
     {
@@ -26,6 +28,7 @@ enum SyncMasterType: string
             self::Customer => 'Customer',
             self::Pricelist => 'Supplier price',
             self::Supplier => 'Supplier',
+            self::DocumentTemplate => 'Document template',
         };
     }
 
@@ -38,6 +41,7 @@ enum SyncMasterType: string
             self::Customer => 'customers',
             self::Pricelist => 'supplier prices',
             self::Supplier => 'suppliers',
+            self::DocumentTemplate => 'document templates',
         };
     }
 }

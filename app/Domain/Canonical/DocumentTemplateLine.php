@@ -8,8 +8,10 @@ use JsonSerializable;
  * One product of a document template, in a unit ([ESB-016]).
  *
  * The vendor's stockQty and availableQty are left out: the detail is read
- * without a branch, so they have no stated location. mode and
- * requestProcessID are undocumented beyond their names (TBD).
+ * without a branch, so they have no stated location. mode ("+"/"-") and
+ * requestProcessID (0-3, an enum every company shares) are carried for the
+ * master sync, which copies them; what each value means is undocumented
+ * (TBD). productId is carried so a line without a code can be looked up.
  */
 readonly class DocumentTemplateLine implements JsonSerializable
 {
@@ -24,6 +26,9 @@ readonly class DocumentTemplateLine implements JsonSerializable
         public ?int $purposeId = null,
         public ?float $lastCost = null,
         public ?bool $active = null,
+        public ?int $productId = null,
+        public ?int $requestProcessId = null,
+        public ?string $mode = null,
     ) {}
 
     /**

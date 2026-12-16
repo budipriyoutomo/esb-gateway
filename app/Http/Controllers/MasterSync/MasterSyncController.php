@@ -337,9 +337,11 @@ class MasterSyncController extends Controller
                     $changes,
                     $changes === 1 ? '' : 's',
                     $changes === 1 ? 's' : '',
-                ).($record->master_type === SyncMasterType::Supplier
-                    ? sprintf(' The payment method in %s is kept: it is never copied.', $target)
-                    : ''),
+                ).match ($record->master_type) {
+                    SyncMasterType::Supplier => sprintf(' The payment method in %s is kept: it is never copied.', $target),
+                    SyncMasterType::DocumentTemplate => sprintf(' Branches, products and cost centers only %s has stay on the template.', $target),
+                    default => '',
+                },
                 'warning' => null,
             ];
         }

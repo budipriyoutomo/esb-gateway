@@ -40,6 +40,10 @@ use Tests\TestCase;
  * with a guess. B3 was answered "every status": the source status is not
  * checked.
  *
+ * A line with no template at all (owner, 2026-12-16) is matched by product
+ * code and unit alone, and its request process id is copied: the vendor
+ * fixes those ids (0-3) for every company.
+ *
  * Validation only reads, from both connections.
  */
 class ValidateSyncDocumentsTest extends TestCase
@@ -95,6 +99,14 @@ class ValidateSyncDocumentsTest extends TestCase
             ],
             'templates' => [30 => [['requestTemplateID' => 70, 'requestTemplateName' => 'WEEKLY BAR']]],
             'lines' => ['30:70' => [$this->templateLine(9010, 11, 'Purchase', 'AIR_MINERAL', 'bottle')]],
+            'products' => [
+                ['productID' => 600, 'productCode' => 'AIR_MINERAL', 'productName' => 'Air mineral', 'flagActive' => 1, 'units' => [
+                    ['productDetailID' => 9010, 'uomName' => 'bottle', 'flagActive' => 1],
+                ]],
+                ['productID' => 601, 'productCode' => 'es_batu', 'productName' => 'Es batu', 'flagActive' => 1, 'units' => [
+                    ['productDetailID' => 9020, 'uomName' => 'BAG', 'flagActive' => 1],
+                ]],
+            ],
         ];
 
         $this->fakeEsb();
@@ -140,6 +152,28 @@ class ValidateSyncDocumentsTest extends TestCase
             }
 
             $side = $this->esb[$host];
+
+            if (str_ends_with($path, '/product/list')) {
+                $code = strtoupper((string) ($query['productCode'] ?? ''));
+                $rows = array_values(array_map(
+                    static fn (array $product): array => array_diff_key($product, ['units' => true]),
+                    array_filter($side['products'] ?? [], static fn (array $product): bool => str_contains(strtoupper($product['productCode']), $code)),
+                ));
+
+                return Http::response(['status' => 'ok', 'code' => 'EC03100000', 'message' => 'OK', 'result' => [
+                    'count' => count($rows), 'data' => $rows, 'limit' => 50, 'next' => '', 'page' => 1, 'prev' => '',
+                ], 'errors' => null]);
+            }
+
+            if (preg_match('#/product/(\d+)$#', $path, $match) === 1) {
+                foreach ($side['products'] ?? [] as $product) {
+                    if ($product['productID'] === (int) $match[1]) {
+                        return Http::response(['status' => 'ok', 'code' => 'EC03100000', 'message' => 'OK', 'result' => [
+                            ...array_diff_key($product, ['units' => true]), 'productDetails' => $product['units'],
+                        ], 'errors' => null]);
+                    }
+                }
+            }
 
             $result = match (true) {
                 str_ends_with($path, '/branch') => $side['branches'],
@@ -401,14 +435,47 @@ class ValidateSyncDocumentsTest extends TestCase
     }
 
     #[Test]
-    public function a_document_without_any_template_is_blocked(): void
+    public function a_document_without_any_template_is_matched_by_product_code_and_unit_with_its_process_copied(): void
     {
-        $document = $this->stored(['requestTemplateID' => 0, 'purchaseRequestDetails' => [$this->sourceLine(901, 1, 'Air_mineral')]]);
+        $document = $this->stored(['requestTemplateID' => 0, 'purchaseRequestDetails' => [$this->sourceLine(901, 2, 'Air_mineral')]]);
+
+        $this->validate();
+        $document->refresh();
+
+        $this->assertSame(SyncDocumentStatus::Ready, $document->status, implode(' / ', $document->block_reasons ?? []));
+        $this->assertIsArray($document->resolved_payload);
+        $this->assertNull($document->resolved_payload['templateId']);
+        $this->assertSame(
+            [['productDetailId' => 9010, 'requestProcessId' => 2, 'qty' => 24, 'notes' => null]],
+            $document->resolved_payload['lines'] ?? null,
+        );
+    }
+
+    #[Test]
+    public function a_line_without_a_template_whose_product_or_unit_db2_lacks_is_blocked(): void
+    {
+        $document = $this->stored(['requestTemplateID' => 0, 'purchaseRequestDetails' => [
+            $this->sourceLine(901, 2, 'Air_mineral', 'Dus'),
+            $this->sourceLine(905, 2, 'Lemon', 'Kg'),
+        ]]);
+
+        $this->validate();
+
+        $this->assertSame([
+            'Line 1, Air_mineral (Dus): product Air_mineral has no unit "Dus" in db2 (it has: bottle).',
+            'Line 2, Lemon (Kg): product Lemon is not in db2.',
+        ], $document->refresh()->block_reasons);
+    }
+
+    #[Test]
+    public function a_line_without_a_template_or_a_request_process_is_blocked(): void
+    {
+        $document = $this->stored(['requestTemplateID' => 0, 'purchaseRequestDetails' => [$this->sourceLine(901, 0, 'Air_mineral')]]);
 
         $this->validate();
 
         $this->assertSame(
-            ['The document has no request template. Lines can only be matched in db2 through a template.'],
+            ['Line 1, Air_mineral (Bottle): it has neither a request template nor a request process, so it cannot be matched in db2.'],
             $document->refresh()->block_reasons,
         );
     }
@@ -492,22 +559,38 @@ class ValidateSyncDocumentsTest extends TestCase
     }
 
     #[Test]
-    public function a_line_without_a_template_on_a_document_without_one_is_blocked_on_its_own(): void
+    public function a_line_without_a_template_beside_templated_lines_is_matched_by_code_and_unit(): void
     {
-        $this->esb[self::SOURCE_HOST]['lines']['3:7'][] = $this->templateLine(902, 1, 'Purchase', 'Es_batu', 'Bag');
-
         $document = $this->stored([
             'requestTemplateID' => 0,
             'purchaseRequestDetails' => [
                 $this->sourceLine(901, 1, 'Air_mineral', templateId: 7),
-                $this->sourceLine(902, 1, 'Es_batu', 'Bag'),
+                $this->sourceLine(902, 3, 'Es_batu', 'Bag', 5),
             ],
         ]);
 
         $this->validate();
+        $document->refresh();
+
+        $this->assertSame(SyncDocumentStatus::Ready, $document->status, implode(' / ', $document->block_reasons ?? []));
+        $this->assertSame([
+            ['productDetailId' => 9010, 'requestProcessId' => 11, 'qty' => 24, 'notes' => null],
+            ['productDetailId' => 9020, 'requestProcessId' => 3, 'qty' => 5, 'notes' => null],
+        ], $document->resolved_payload['lines'] ?? null);
+    }
+
+    #[Test]
+    public function two_lines_without_a_template_for_the_same_db2_product_and_process_are_blocked(): void
+    {
+        $document = $this->stored(['requestTemplateID' => 0, 'purchaseRequestDetails' => [
+            $this->sourceLine(901, 2, 'Air_mineral'),
+            $this->sourceLine(903, 2, 'AIR_MINERAL', 'bottle'),
+        ]]);
+
+        $this->validate();
 
         $this->assertSame(
-            ['Line 2, Es_batu (Bag): it has no request template, so its request process cannot be matched in db2.'],
+            ['Line 2, AIR_MINERAL (bottle): matches the same product in db2 as line 1.'],
             $document->refresh()->block_reasons,
         );
     }

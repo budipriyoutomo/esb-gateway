@@ -1061,10 +1061,11 @@ Decisions and open points:
 ```
 Purpose:         List document templates (product sets that pre-fill a purchase
                  request, usage, or item journal), show one with its products, and
-                 create one.
+                 create one; the master sync also updates one (2026-12-16).
 Method / Path:   GET  {{base_url}}/document-template
                  GET  {{base_url}}/document-template/{requestTemplateID}
                  POST {{base_url}}/document-template
+                 PUT  {{base_url}}/document-template/{requestTemplateID} (master sync only)
                  GET  {{base_url}}/product/list, GET {{base_url}}/product/{productID}
                       (product lookup for the create picker and the import)
 Family:          Core (group "Master Document Template")
@@ -1098,9 +1099,14 @@ Laravel Adapter: App\Integrations\ESB\Clients\DocumentTemplateClient (contract
 Body (create):   requestTemplateName (no emoji), requestTemplateTypeID (1-3),
                  flagActive (1/0), branchIDs[] (min 1), requestTemplateDetails[] (min 1;
                  productDetailID unique, requestTemplateDetailName (no emoji), purposeID
-                 optional). Not sent: costCenterIDs, supplierID, currencyID,
-                 destinationBranchID, flagAutoTransfer, allowZeroPricelist, line mode and
-                 requestProcessID.
+                 optional). The create screen sends nothing else. The master sync also
+                 sends, when set: flagAutoTransfer, allowZeroPricelist, supplierID,
+                 currencyID, destinationBranchID, costCenterIDs, and per line
+                 requestProcessID (0-3), mode ("+"/"-") and flagActive.
+Body (update):   the create's, plus requestTemplateID (as the vendor example repeats it).
+                 The vendor documents line `ID` as response-only, so lines are replaced
+                 by productDetailID; the master sync sends back every branch, line and
+                 cost center only the target has.
 Response (create): 201; result is a map of integers, example {}. The new id is read
                  from result.requestTemplateID if present (TBD); otherwise the user lands
                  on the list.
@@ -1111,6 +1117,7 @@ Product lookup:  GET /product/list (picker: page=1, limit=10, productName, flagA
 Retry (create):  none -- one attempt; a timeout/5xx is "may have been applied", audited
                  as document-template.write-unconfirmed, user sent to the list
 Operations:      document-template.list, document-template.view, document-template.create,
+                 document-template.update,
                  product.list, product.view (integration log)
 Routes:          GET /document-templates, GET /document-templates/{templateId},
                  GET /document-templates/create, POST /document-templates
@@ -1139,8 +1146,10 @@ Decisions and open points:
   names needs `/{id}/template-branch` and `/{id}/cost-center` (not built). Supplier,
   currency, and destination-branch ids are not carried at all yet.
 - **Left out of lines:** `stockQty` and `availableQty` (the detail is read without a
-  branch, so the location is unstated), `mode` and `requestProcessID` (meanings
-  undocumented, TBD), `categoryTypeID`, `productID`.
+  branch, so the location is unstated), `categoryTypeID`. Since 2026-12-16 `mode`,
+  `requestProcessID` (0 is a documented value, so it is kept) and `productID` are carried
+  for the master sync, which copies them; their meanings remain undocumented (TBD). The
+  detail also carries `supplierID`, `currencyID` and `destinationBranchID` now.
 - **A successful response without a `requestTemplateID` is a 404**, as for BOMs.
 - **Template ids in URLs** are held to `[1-9][0-9]{0,9}`.
 - **Create has its own permission** (`document-templates.manage`, 2026-10-15). A

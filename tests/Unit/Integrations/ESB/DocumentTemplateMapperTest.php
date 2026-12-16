@@ -162,6 +162,70 @@ class DocumentTemplateMapperTest extends TestCase
     }
 
     #[Test]
+    public function the_detail_carries_supplier_currency_destination_and_each_line_s_process_and_mode(): void
+    {
+        $template = $this->mapper()->fromDetail(CoreDocumentTemplate::detail([
+            'supplierID' => 14,
+            'currencyID' => '1',
+            'destinationBranchID' => 0,
+            'requestTemplateDetails' => [
+                CoreDocumentTemplate::detailLine(['requestProcessID' => 2, 'mode' => '+', 'productID' => 900]),
+                CoreDocumentTemplate::detailLine(['ID' => 302, 'productDetailID' => 5002, 'requestProcessID' => 0, 'mode' => '', 'productID' => 0]),
+            ],
+        ]));
+
+        $this->assertNotNull($template);
+        $this->assertSame(14, $template->supplierId);
+        $this->assertSame(1, $template->currencyId);
+        $this->assertNull($template->destinationBranchId);
+        $this->assertSame(2, $template->lines[0]->requestProcessId);
+        $this->assertSame('+', $template->lines[0]->mode);
+        $this->assertSame(900, $template->lines[0]->productId);
+        // 0 is a documented process id ("0, 1, 2, or 3"), so it is kept.
+        $this->assertSame(0, $template->lines[1]->requestProcessId);
+        $this->assertNull($template->lines[1]->mode);
+        $this->assertNull($template->lines[1]->productId);
+    }
+
+    #[Test]
+    public function the_body_carries_every_optional_field_the_draft_sets(): void
+    {
+        $body = $this->mapper()->toRequestBody(new DocumentTemplateDraft(
+            name: 'Weekly Kitchen Order',
+            type: DocumentTemplateType::PurchaseRequest,
+            active: true,
+            branchIds: [30],
+            lines: [
+                new DocumentTemplateDraftLine(productDetailId: 5001, name: 'Beras', purposeId: 7, requestProcessId: 2, mode: '+', active: false),
+                new DocumentTemplateDraftLine(productDetailId: 5002, name: 'Minyak', requestProcessId: 0),
+            ],
+            autoTransfer: true,
+            allowZeroPricelist: false,
+            supplierId: 140,
+            currencyId: 7,
+            destinationBranchId: 31,
+            costCenterIds: [5],
+        ));
+
+        $this->assertSame([
+            'requestTemplateName' => 'Weekly Kitchen Order',
+            'requestTemplateTypeID' => 1,
+            'flagActive' => 1,
+            'branchIDs' => [30],
+            'requestTemplateDetails' => [
+                ['productDetailID' => 5001, 'requestTemplateDetailName' => 'Beras', 'purposeID' => 7, 'requestProcessID' => 2, 'mode' => '+', 'flagActive' => 0],
+                ['productDetailID' => 5002, 'requestTemplateDetailName' => 'Minyak', 'requestProcessID' => 0],
+            ],
+            'flagAutoTransfer' => 1,
+            'allowZeroPricelist' => 0,
+            'supplierID' => 140,
+            'currencyID' => 7,
+            'destinationBranchID' => 31,
+            'costCenterIDs' => [5],
+        ], $body);
+    }
+
+    #[Test]
     public function the_created_id_is_read_only_when_it_is_a_positive_integer(): void
     {
         $this->assertSame(55, $this->mapper()->createdIdFrom(['requestTemplateID' => 55]));

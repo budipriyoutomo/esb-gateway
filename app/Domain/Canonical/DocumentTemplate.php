@@ -10,7 +10,8 @@ use JsonSerializable;
  *
  * Branches and cost centers come as ids only; their names need further
  * reads (/template-branch, /cost-center) that are not built. Supplier,
- * currency, and destination branch ids are not carried for the same reason.
+ * currency and destination branch come as ids too: the master sync matches
+ * them on another company; the detail screen does not show them.
  */
 readonly class DocumentTemplate implements JsonSerializable
 {
@@ -35,6 +36,9 @@ readonly class DocumentTemplate implements JsonSerializable
         public ?string $editedBy = null,
         public ?string $editedAt = null,
         public ?string $syncedAt = null,
+        public ?int $supplierId = null,
+        public ?int $currencyId = null,
+        public ?int $destinationBranchId = null,
     ) {}
 
     /**

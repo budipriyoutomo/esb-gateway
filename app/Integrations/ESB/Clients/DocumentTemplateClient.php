@@ -14,8 +14,9 @@ use App\Integrations\ESB\Exceptions\EsbNotFoundException;
 use App\Integrations\ESB\Mappers\DocumentTemplateMapper;
 
 /**
- * Adapter for ESB Core Master Document Template: list, detail, and create
- * ([ESB-016]), plus the product-detail lookup the create screen needs.
+ * Adapter for ESB Core Master Document Template: list, detail, create and
+ * update ([ESB-016]), plus the product-detail lookup the create screen needs.
+ * Only the master sync updates.
  *
  * The reads have no Service around them. The create is wrapped by
  * App\Actions\DocumentTemplates\CreateDocumentTemplate, which adds the
@@ -113,6 +114,23 @@ class DocumentTemplateClient implements DocumentTemplateSource
         );
 
         return $this->mapper->createdIdFrom($envelope->resultArray());
+    }
+
+    /**
+     * EsbClient makes a single attempt for any write.
+     *
+     * @throws EsbException
+     *
+     * @see https://developers.esb.co.id/esb-core/#/paths/document-template-requestTemplateID/put
+     */
+    public function updateDocumentTemplate(int $id, DocumentTemplateDraft $draft): void
+    {
+        $this->client->put(
+            self::FAMILY,
+            self::PATH.'/'.$id,
+            $this->mapper->toUpdateBody($id, $draft),
+            operation: 'document-template.update',
+        );
     }
 
     /**

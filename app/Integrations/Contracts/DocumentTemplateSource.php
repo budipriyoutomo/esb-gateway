@@ -12,7 +12,7 @@ use App\Integrations\ESB\Exceptions\EsbException;
 
 /**
  * A provider that can be asked for document templates, and asked to create
- * one. Update, delete, and push/pull are not built ([ESB-016]).
+ * or update one. Delete and push/pull are not built ([ESB-016]).
  *
  * App\Integrations\ESB\Clients\DocumentTemplateClient is the reference
  * implementation; callers depend on this contract (ADR-016, ADR-019).
@@ -41,6 +41,15 @@ interface DocumentTemplateSource extends OutboundAdapter
      * @throws EsbException
      */
     public function createDocumentTemplate(DocumentTemplateDraft $draft): ?int;
+
+    /**
+     * Replace a template with the draft (the master sync's update). Made once:
+     * a failure where EsbException::mayHaveBeenApplied() is true leaves the
+     * outcome unknown.
+     *
+     * @throws EsbException
+     */
+    public function updateDocumentTemplate(int $id, DocumentTemplateDraft $draft): void;
 
     /**
      * Products in a unit whose name matches, for picking template lines.

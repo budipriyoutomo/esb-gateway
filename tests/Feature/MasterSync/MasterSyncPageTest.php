@@ -311,6 +311,30 @@ class MasterSyncPageTest extends TestCase
     }
 
     #[Test]
+    public function a_document_template_update_says_what_only_db2_has_is_kept(): void
+    {
+        $record = $this->storedRecord([
+            'master_type' => SyncMasterType::DocumentTemplate,
+            'source_key' => 'name:weekly kitchen order',
+            'source_id' => 12,
+            'source_label' => 'Weekly Kitchen Order',
+            'payload' => ['id' => 12, 'name' => 'Weekly Kitchen Order'],
+            'comparison' => SyncMasterComparison::Different,
+            'status' => SyncMasterStatus::Compared,
+            'draft' => ['name' => 'Weekly Kitchen Order', 'typeId' => 1],
+            'target_id' => 40,
+            'target_snapshot' => ['id' => 40, 'name' => 'Weekly Kitchen Order'],
+            'differences' => [['field' => 'lines', 'label' => 'Products', 'target' => 'a', 'source' => 'b']],
+            'compared_hash' => str_repeat('d', 64),
+        ]);
+
+        $this->actingAs($this->admin())->get(route('master-sync.show', $record))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('actions.0.action', 'update')
+                ->where('actions.0.description', 'Overwrites document template "Weekly Kitchen Order" (id 40) in db2 with the data from default. 1 field below changes; every other field stays as it is. Branches, products and cost centers only db2 has stay on the template.'));
+    }
+
+    #[Test]
     public function sending_writes_the_record_with_the_chosen_action(): void
     {
         $writes = [];

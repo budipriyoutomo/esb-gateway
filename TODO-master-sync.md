@@ -70,7 +70,7 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
 - [x] DB 1/DB 2 parent–child saat ini, tetapi nantinya hanya `db_prod` → push/pull ESB
       tidak dipakai (owner, 2026-12-08).
 - [x] ADR-036 ditulis.
-- [ ] Modul master berikutnya — **owner akan menentukan**.
+- [x] Modul master berikutnya: **Document Template** (owner, 2026-12-16).
 - [x] Update pricelist: edit pricelist aktif (`PUT /pricelist/{id}`) (owner, 2026-12-09).
 - [x] Supplier `greetingID` dan `PATCH` tanpa `supplierBank[]` (open-questions 2.8):
       owner, 2026-12-09 — greeting disalin apa adanya, update mengirim semua rekening,
@@ -203,6 +203,22 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
       `MasterSyncPageTest`. Cek di staging: apakah ERP menerima dua baris customer +
       produk + currency dengan tanggal berbeda, dan apakah `currencyName` di list berisi
       nama atau sign.
+- [x] **Document Template** ✅ 2026-12-16 — kunci: nama (tanpa beda huruf besar/kecil dan
+      spasi ganda; ERP menolak nama ganda). Detail sumber dibaca per template. Referensi
+      db2: cabang & cabang tujuan lewat kode, produk lewat kode + satuan (kode dari baris,
+      atau dari `GET /product/{id}` sumber), purpose lewat nama, supplier lewat kode,
+      currency lewat sign. `requestProcessID` (0–3) dan `mode` (+/−) disalin apa adanya
+      (enum vendor, sama di semua company). Cost center → `blocked` (belum ada adapter,
+      sama seperti PR sync). Dua baris yang jadi product detail db2 yang sama → `blocked`.
+      Create = `POST /document-template`; id dari result bila ada, selain itu list db2
+      dibaca ulang (tepat satu = id, selain itu `unconfirmed`). Update =
+      `PUT /document-template/{id}` (adapter baru, [ESB-016]) yang **mempertahankan**
+      cabang, produk, cost center, dan supplier/currency/tujuan/flag yang hanya ada di db2
+      (PUT mengganti seluruh template; sync tidak pernah menghapus). Template sumber
+      nonaktif → `blocked` (aturan umum). Test: `DocumentTemplateMasterSyncTest` (14) + 1
+      di `MasterSyncPageTest`, `DocumentTemplateMapperTest` (+2). Cek di staging: key id
+      di result create, apakah PUT tanpa `supplierID` mengosongkannya, apakah ERP menerima
+      baris dengan `requestTemplateDetailName` kosong.
 - [ ] Modul berikutnya sesuai keputusan owner.
 
 ## Fase M5 — Uji staging dan dokumentasi

@@ -4,6 +4,7 @@ namespace App\Sync\Masters;
 
 use App\Sync\Masters\Types\CustomerMaster;
 use App\Sync\Masters\Types\CustomerPricelistMaster;
+use App\Sync\Masters\Types\DocumentTemplateMaster;
 use App\Sync\Masters\Types\PricelistMaster;
 use App\Sync\Masters\Types\SupplierCategoryMaster;
 use App\Sync\Masters\Types\SupplierMaster;
@@ -24,6 +25,7 @@ final class SyncMasterTypes
             SyncMasterType::Customer => CustomerMaster::class,
             SyncMasterType::Pricelist => PricelistMaster::class,
             SyncMasterType::Supplier => SupplierMaster::class,
+            SyncMasterType::DocumentTemplate => DocumentTemplateMaster::class,
         });
     }
 

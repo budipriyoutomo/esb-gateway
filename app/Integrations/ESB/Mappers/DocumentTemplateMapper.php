@@ -77,6 +77,9 @@ class DocumentTemplateMapper
             editedBy: $this->nullableString($result['editedBy'] ?? null),
             editedAt: $this->nullableString($result['editedDate'] ?? null),
             syncedAt: $this->nullableString($result['syncDate'] ?? null),
+            supplierId: $this->nullableId($result['supplierID'] ?? null),
+            currencyId: $this->nullableId($result['currencyID'] ?? null),
+            destinationBranchId: $this->nullableId($result['destinationBranchID'] ?? null),
         );
     }
 
@@ -88,7 +91,9 @@ class DocumentTemplateMapper
      */
     public function toRequestBody(DocumentTemplateDraft $draft): array
     {
-        return [
+        $flag = static fn (?bool $value): ?int => $value === null ? null : (int) $value;
+
+        return array_filter([
             'requestTemplateName' => $draft->name,
             'requestTemplateTypeID' => $draft->type->value,
             'flagActive' => $draft->active ? 1 : 0,
@@ -98,10 +103,30 @@ class DocumentTemplateMapper
                     'productDetailID' => $line->productDetailId,
                     'requestTemplateDetailName' => $line->name,
                     'purposeID' => $line->purposeId,
+                    'requestProcessID' => $line->requestProcessId,
+                    'mode' => $line->mode,
+                    'flagActive' => $flag($line->active),
                 ], static fn (mixed $value): bool => $value !== null),
                 $draft->lines,
             ),
-        ];
+            'flagAutoTransfer' => $flag($draft->autoTransfer),
+            'allowZeroPricelist' => $flag($draft->allowZeroPricelist),
+            'supplierID' => $draft->supplierId,
+            'currencyID' => $draft->currencyId,
+            'destinationBranchID' => $draft->destinationBranchId,
+            'costCenterIDs' => $draft->costCenterIds === [] ? null : $draft->costCenterIds,
+        ], static fn (mixed $value): bool => $value !== null);
+    }
+
+    /**
+     * The PUT /document-template/{requestTemplateID} body: the create's,
+     * with the id the vendor's example repeats in the body.
+     *
+     * @return array<string, mixed>
+     */
+    public function toUpdateBody(int $id, DocumentTemplateDraft $draft): array
+    {
+        return [...$this->toRequestBody($draft), 'requestTemplateID' => $id];
     }
 
     /**
@@ -229,6 +254,9 @@ class DocumentTemplateMapper
                 purposeId: $this->nullableId($row['purposeID'] ?? null),
                 lastCost: $this->nullableFloat($row['lastHpp'] ?? null),
                 active: $this->flag($row['flagActive'] ?? null),
+                productId: $this->nullableId($row['productID'] ?? null),
+                requestProcessId: $this->processId($row['requestProcessID'] ?? null),
+                mode: $this->nullableString($row['mode'] ?? null),
             );
         }
 
@@ -301,6 +329,21 @@ class DocumentTemplateMapper
         $id = (int) $value;
 
         return $id > 0 ? $id : null;
+    }
+
+    /**
+     * A line's request process: the vendor documents 0, 1, 2 or 3, and 0 is
+     * one of them, so it is kept. Anything else is unknown.
+     */
+    private function processId(mixed $value): ?int
+    {
+        if (! is_numeric($value)) {
+            return null;
+        }
+
+        $id = (int) $value;
+
+        return $id >= 0 && $id <= 3 && (float) $value === (float) $id ? $id : null;
     }
 
     private function nullableFloat(mixed $value): ?float

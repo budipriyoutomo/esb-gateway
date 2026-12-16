@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-15 (see "Update 2026-12-15 (4)" at the end)
+2026-12-16 (see "Update 2026-12-16 (2)" at the end)
 
 ## Current Phase
 
@@ -4178,3 +4178,85 @@ Ringkasan sesi; rinciannya di Update 2026-12-14 (3)–(7) di atas.
 **Checks dijalankan**
 - `php artisan test --filter=Pricelist` — pass (117 test, 107 lulus, 10 skipped).
 - Pint, PHPStan (`app/Integrations/ESB/Mappers`) — pass.
+
+## Update 2026-12-16 — Master sync: Document Template; analisis PR "no request template"
+
+**Selesai**
+- Modul master sync ke-6: **Document Template** (`SyncMasterType::DocumentTemplate`,
+  `App\Sync\Masters\Types\DocumentTemplateMaster`), dipilih owner 2026-12-16. Detail di
+  `TODO-master-sync.md` M4. Kunci = nama template; cabang/produk/purpose/supplier/currency
+  dicocokkan lewat `ReferenceResolver`; `requestProcessID` dan `mode` disalin; cost center
+  → blocked. Update mempertahankan apa pun yang hanya ada di db2.
+- Adapter [ESB-016] diperluas: `DocumentTemplateSource::updateDocumentTemplate()` (PUT),
+  detail kini membaca `supplierID`, `currencyID`, `destinationBranchID`, dan per baris
+  `productID`, `requestProcessID`, `mode`; draft membawa field opsional itu (layar create
+  tidak mengirimnya, body create layar tidak berubah).
+- Penjelasan aksi Update di `master-sync/show` menyebut bahwa cabang/produk/cost center
+  yang hanya ada di db2 tetap ada.
+
+**Analisis: PR blocked "The document has no request template. Lines can only be matched
+in db_prod through a template."**
+- Alasan ini muncul bila header PR tidak punya `requestTemplateID` **dan tidak satu baris
+  pun** membawa `requestTemplateID` (`PurchaseRequestSync::resolve()`).
+- Mapper sudah benar: spec vendor (`openapi.json`, diunduh 2026-12-16) memang menaruh
+  `requestTemplateID` (string) di `purchaseRequestDetails[]`, dan pull selalu membaca ulang
+  detail. Jadi PR itu di sumber **dibuat tanpa template** (header 0, baris "" / "0") —
+  kemungkinan lewat import atau tambah item manual di ESB.
+- Ini bukan karena template belum ada di db_prod (alasan itu berbunyi `Request template
+  "...": db_prod has no active template with this name...`). Master sync Document Template
+  menyelesaikan kasus yang itu, bukan kasus ini.
+- Belum diperbaiki di kode: butuh keputusan owner (lihat Next).
+
+**Next**
+- Owner memilih untuk PR tanpa template: (a) tetap blocked (perilaku sekarang); atau
+  (b) cocokkan baris tanpa template lewat product code + satuan + `requestProcessID`
+  langsung (enum 0–3 yang sama di semua company, seperti di master sync template) dan
+  kirim PR tanpa template ke db_prod. (b) perlu dicek dulu apakah ESB menerima PR tanpa
+  template dengan `requestProcessID` dari baris.
+- Cek satu PR yang blocked di sumber (GET `/purchase/purchase-request/{num}`) untuk
+  memastikan `requestTemplateID` baris memang "" / "0".
+- Staging master sync template: key id di result create, PUT tanpa `supplierID`,
+  baris dengan nama kosong.
+
+**Known issues**
+- `MasterSyncController::describeAction()` untuk Supplier masih menulis "payment method is
+  not copied / never copied", padahal sejak 2026-12-14 payment 1/2 disalin dan
+  dibandingkan. Teks dikunci oleh `MasterSyncPageTest`; tidak diubah di sesi ini.
+
+**Assumptions / TBD**
+- Nama template unik di ERP (dasar kunci; ADR-023 import juga mengandalkannya).
+- `requestTemplateDetailName` kosong dikirim sebagai "" (ERP sumber menyimpannya kosong).
+- PUT mengganti baris berdasarkan `productDetailID` (vendor: `ID` baris response-only).
+
+**Checks dijalankan**
+- `php artisan test` — passed (2562 test, 2521 lulus, 41 skipped).
+- `DocumentTemplateMasterSyncTest` (14), `DocumentTemplateMapperTest` (+2),
+  `MasterSyncPageTest` (+1): RED dulu, lalu GREEN.
+- Pint, PHPStan — pass. Frontend tidak berubah (daftar jenis dari
+  `SyncMasterTypes::options()`), jadi tsc/vite tidak dijalankan.
+
+## Update 2026-12-16 (2) — PR tanpa template: cocokkan lewat kode + satuan (opsi b)
+
+**Selesai**
+- Owner memilih opsi (b) dari Update 2026-12-16. `PurchaseRequestSync`: alasan "The
+  document has no request template..." dihapus. Baris tanpa template (header dan baris)
+  dicocokkan lewat kode produk + satuan di db_prod, `requestProcessID` sumber disalin apa
+  adanya. Baris dengan template tetap lewat template; keduanya boleh campur dalam satu PR
+  dan berbagi cek duplikat produk + process.
+- Baris tanpa template dan tanpa process → blocked ("it has neither a request template nor
+  a request process"); produk/satuan yang tidak ada → blocked dengan alasan resolver.
+- Docs: ADR-035 B1, `docs/04` §7 baris PR, `TODO-sync-transaksi.md` Fase 3.
+
+**Next**
+- Di production: "Reload mapping and validate" untuk PR yang tadinya blocked, lalu kirim
+  **satu** PR dulu. Cek: (1) db_prod menerima PR tanpa template (spec mensyaratkan produk
+  "requestable" di cabang), (2) process di db_prod sama dengan di sumber. Kalau ditolak,
+  kembalikan ke blocked (satu cabang di `resolveLines()`).
+
+**Assumptions / TBD**
+- `requestProcessID` PR (1 ALL, 2 Purchase, 3 Transfer, teramati) sama di semua company.
+  Spec vendor hanya menyebut enum 0–3 di skema baris template.
+
+**Checks dijalankan**
+- `ValidateSyncDocumentsTest`: 2 test lama diganti, 3 baru (RED dulu, lalu GREEN; 38 lulus).
+- `php artisan test --filter='Sync|PurchaseRequest'` — 455 lulus. Pint, PHPStan — pass.

@@ -151,10 +151,19 @@ final class PurchaseRequestSync implements SyncableDocument
      * Each line is matched through its own template, or else the header's: a
      * request with no header template still names one on each line, and the
      * lines may come from several templates (staging, 2026-12-08). The
-     * target's copy then has no header template either. A line with no
-     * template at all is blocked: lines can only be matched through one. Cost centers and projects have no adapter yet, so a
-     * document carrying either is blocked too (TBD). B3 "every status": the
-     * source status is not checked.
+     * target's copy then has no header template either.
+     *
+     * A line with no template at all -- a request made without one, by import
+     * or by hand -- is matched by product code and unit alone, and its request
+     * process id is copied as it is (owner, 2026-12-16): the vendor documents
+     * process ids as a fixed 0-3 enum, assumed the same in every company. A
+     * line with neither a template nor a process is blocked. Whether the ERP
+     * takes such a request without a template is to be checked with the first
+     * send (TBD).
+     *
+     * Cost centers and projects have no adapter yet, so a document carrying
+     * either is blocked too (TBD). B3 "every status": the source status is not
+     * checked.
      *
      * The notes carry "[SYNC <source>: <number>]" so a document on the target
      * can be traced back, and found again after an unsettled send.
@@ -229,12 +238,6 @@ final class PurchaseRequestSync implements SyncableDocument
 
         $lineTemplateIds = array_map(fn (array $line): ?int => $this->id($line, 'requestTemplateId') ?? $sourceTemplateId, $lines);
 
-        $hasTemplate = array_filter($lineTemplateIds) !== [];
-
-        if (! $hasTemplate) {
-            $reasons[] = sprintf('The document has no request template. Lines can only be matched in %s through a template.', $target);
-        }
-
         // Each source template is matched once, however many lines are on it;
         // one that does not match is one reason. Null: it did not match.
         /** @var array<int, ResolvedReference|null> $templates */
@@ -255,7 +258,7 @@ final class PurchaseRequestSync implements SyncableDocument
         $headerTemplate = null;
         $draftLines = [];
 
-        if ($branch !== null && $sourceBranchId !== null && $hasTemplate) {
+        if ($branch !== null && $sourceBranchId !== null) {
             $headerTemplate = $sourceTemplateId !== null ? $template($sourceTemplateId) : null;
 
             [$draftLines, $lineReasons] = $this->resolveLines($lines, $lineTemplateIds, $template, $sourceBranchId, $branch, $references, $source, $target);
@@ -317,10 +320,13 @@ final class PurchaseRequestSync implements SyncableDocument
             $sourceTemplateId = $templateIds[$index] ?? null;
 
             if ($sourceTemplateId === null) {
-                $reasons[] = sprintf(
-                    '%s: it has no request template, so its request process cannot be matched in %s.',
-                    $this->describe($number, $code, $uom), $target,
-                );
+                [$draftLine, $reason] = $this->resolveLineWithoutTemplate($line, $number, $code, $uom, $processId, $references, $target, $seen);
+
+                if ($reason !== null) {
+                    $reasons[] = $reason;
+                } elseif ($draftLine !== null) {
+                    $draftLines[] = $draftLine;
+                }
 
                 continue;
             }
@@ -392,6 +398,56 @@ final class PurchaseRequestSync implements SyncableDocument
         }
 
         return [$draftLines, $reasons];
+    }
+
+    /**
+     * A line with no template: the target product by code and unit, the
+     * source's request process id as it is.
+     *
+     * @param  array<string, mixed>  $line
+     * @param  array<string, int>  $seen  target product:process => the line that took it
+     * @return array{0: PurchaseRequestDraftLine|null, 1: string|null}
+     */
+    private function resolveLineWithoutTemplate(
+        array $line,
+        int $number,
+        string $code,
+        ?string $uom,
+        ?int $processId,
+        ReferenceResolver $references,
+        string $target,
+        array &$seen,
+    ): array {
+        $described = $this->describe($number, $code, $uom);
+
+        if ($processId === null) {
+            return [null, sprintf('%s: it has neither a request template nor a request process, so it cannot be matched in %s.', $described, $target)];
+        }
+
+        if ($code === '' || $uom === null) {
+            return [null, sprintf('%s: it has no product code or unit, so it cannot be matched in %s.', $described, $target)];
+        }
+
+        try {
+            $productDetailId = $references->productDetail($code, $uom)->targetId;
+        } catch (UnresolvedReference $unresolved) {
+            return [null, $described.': '.$unresolved->getMessage()];
+        }
+
+        $key = $productDetailId.':'.$processId;
+
+        if (isset($seen[$key])) {
+            return [null, sprintf('%s: matches the same product in %s as line %d.', $described, $target, $seen[$key])];
+        }
+
+        $seen[$key] = $number;
+
+        return [new PurchaseRequestDraftLine(
+            productDetailId: $productDetailId,
+            requestProcessId: $processId,
+            qty: is_numeric($line['qty'] ?? null) ? (float) $line['qty'] : 0.0,
+            notes: $this->text($line, 'notes'),
+        ), null];
     }
 
     private function describe(int $number, string $code, ?string $uom, ?string $process = null): string
