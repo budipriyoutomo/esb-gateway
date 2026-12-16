@@ -106,6 +106,12 @@ class ValidateSyncDocumentsTest extends TestCase
                 ['productID' => 601, 'productCode' => 'es_batu', 'productName' => 'Es batu', 'flagActive' => 1, 'units' => [
                     ['productDetailID' => 9020, 'uomName' => 'BAG', 'flagActive' => 1],
                 ]],
+                ['productID' => 602, 'productCode' => 'EC0024', 'productName' => 'Tisu', 'flagActive' => 1, 'units' => [
+                    ['productDetailID' => 9030, 'uomName' => 'PCS', 'flagActive' => 1],
+                    ['productDetailID' => 9031, 'uomName' => 'PACK @ 10 PC', 'flagActive' => 1],
+                    ['productDetailID' => 9032, 'uomName' => 'PACK @ 10 PCS', 'flagActive' => 0],
+                    ['productDetailID' => 9033, 'uomName' => 'BOX', 'flagActive' => 0],
+                ]],
             ],
         ];
 
@@ -465,6 +471,39 @@ class ValidateSyncDocumentsTest extends TestCase
             'Line 1, Air_mineral (Dus): product Air_mineral has no unit "Dus" in db2 (it has: bottle).',
             'Line 2, Lemon (Kg): product Lemon is not in db2.',
         ], $document->refresh()->block_reasons);
+    }
+
+    /**
+     * Production, 2026-12-16: a unit inactive in both companies is still on
+     * open requests and orders, so it is matched -- an active unit with the
+     * same name first, else the inactive one.
+     */
+    #[Test]
+    public function a_unit_inactive_in_db2_is_still_matched_by_its_name(): void
+    {
+        $document = $this->stored(['requestTemplateID' => 0, 'purchaseRequestDetails' => [
+            $this->sourceLine(904, 2, 'EC0024', 'PACK @ 10 PCS'),
+            $this->sourceLine(905, 2, 'EC0024', 'pcs'),
+        ]]);
+
+        $this->validate();
+        $document->refresh();
+
+        $this->assertSame(SyncDocumentStatus::Ready, $document->status, implode(' / ', $document->block_reasons ?? []));
+        $this->assertSame([9032, 9030], array_column($document->resolved_payload['lines'] ?? [], 'productDetailId'));
+    }
+
+    #[Test]
+    public function a_unit_db2_lacks_names_its_active_and_inactive_units(): void
+    {
+        $document = $this->stored(['requestTemplateID' => 0, 'purchaseRequestDetails' => [$this->sourceLine(904, 2, 'EC0024', 'PACK @ 12 PCS')]]);
+
+        $this->validate();
+
+        $this->assertSame(
+            ['Line 1, EC0024 (PACK @ 12 PCS): product EC0024 has no unit "PACK @ 12 PCS" in db2 (it has: PCS, PACK @ 10 PC; inactive: PACK @ 10 PCS, BOX).'],
+            $document->refresh()->block_reasons,
+        );
     }
 
     #[Test]

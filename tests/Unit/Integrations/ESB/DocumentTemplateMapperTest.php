@@ -278,4 +278,23 @@ class DocumentTemplateMapperTest extends TestCase
 
         $this->assertSame([], $this->mapper()->productDetailsFromProduct(['productDetails' => null]));
     }
+
+    #[Test]
+    public function a_products_inactive_units_are_read_apart_for_the_sync(): void
+    {
+        $options = $this->mapper()->inactiveProductDetailsFromProduct([
+            'productCode' => 'EC0024',
+            'productName' => 'Tisu',
+            'productDetails' => [
+                ['productDetailID' => 2040, 'uomName' => 'PCS', 'flagActive' => 1],
+                ['productDetailID' => 2041, 'uomName' => 'PACK @ 10 PCS', 'flagActive' => 0],
+                ['productDetailID' => 0, 'uomName' => 'DUS', 'flagActive' => 0],
+            ],
+        ]);
+
+        $this->assertCount(1, $options);
+        $this->assertSame(2041, $options[0]->productDetailId);
+        $this->assertSame('PACK @ 10 PCS', $options[0]->uomName);
+        $this->assertSame('EC0024', $options[0]->productCode);
+    }
 }

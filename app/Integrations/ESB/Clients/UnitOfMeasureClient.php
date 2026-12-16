@@ -96,6 +96,18 @@ class UnitOfMeasureClient implements UnitOfMeasureSource
     /**
      * @throws EsbException
      *
+     * @see https://developers.esb.co.id/esb-core/#/paths/common-reftax/get
+     */
+    public function listReferenceTaxes(): array
+    {
+        $envelope = $this->client->get(self::FAMILY, '/common/reftax', operation: 'reftax.list');
+
+        return $this->mapper->referenceTaxesFrom($envelope->resultArray());
+    }
+
+    /**
+     * @throws EsbException
+     *
      * @see https://developers.esb.co.id/esb-core/#/paths/units/post
      */
     public function createUnit(UnitOfMeasureDraft $draft): void

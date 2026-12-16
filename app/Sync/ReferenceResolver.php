@@ -9,6 +9,7 @@ use App\Domain\Canonical\LookupQuery;
 use App\Domain\Canonical\ProductDetailOption;
 use App\Domain\Canonical\ProductUnits;
 use App\Domain\Canonical\PurchaseRequestTemplateLine;
+use App\Domain\Canonical\ReferenceTaxCode;
 use App\Domain\Canonical\RequestTemplate;
 use App\Domain\Canonical\SupplierCategoryQuery;
 use App\Domain\Canonical\SupplierCategorySummary;
@@ -17,6 +18,7 @@ use App\Integrations\Contracts\DocumentTemplateSource;
 use App\Integrations\Contracts\LookupSource;
 use App\Integrations\Contracts\PurchaseRequestSource;
 use App\Integrations\Contracts\SupplierCategorySource;
+use App\Integrations\Contracts\UnitOfMeasureSource;
 use App\Integrations\ESB\EsbConnectionScope;
 use App\Integrations\ESB\Exceptions\EsbException;
 use App\Integrations\ESB\Exceptions\EsbNotFoundException;
@@ -130,6 +132,9 @@ final class ReferenceResolver
 
     /** @var list<SupplierCategorySummary>|null the target's supplier categories, read once */
     private ?array $supplierCategories = null;
+
+    /** @var list<ReferenceTaxCode>|null the target's reference tax codes, read once */
+    private ?array $referenceTaxes = null;
 
     /** @var array<int, string|null> source product codes by product detail id (null: not found) */
     private array $sourceDetailCodes = [];
@@ -446,6 +451,82 @@ final class ReferenceResolver
     }
 
     /**
+     * The target metric (weight, volume, quantity...) with the same name as
+     * the source metric. Metrics have no code. Not remembered: read whole once
+     * per run, and a name is no stable key.
+     *
+     * @param  string|null  $label  How the record names the metric.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function metric(int $sourceMetricId, ?string $label = null): ResolvedReference
+    {
+        $sourceMetric = $this->find(
+            $this->optionsOf('source', LookupKind::Metrics),
+            static fn (LookupOption $option): bool => $option->value === (string) $sourceMetricId,
+        );
+        $name = trim($sourceMetric->label ?? $label ?? '');
+
+        if ($name === '') {
+            throw new UnresolvedReference(sprintf(
+                'Metric #%d is not a metric at %s, so it cannot be matched in %s.',
+                $sourceMetricId, $this->sourceName(), $this->targetName(),
+            ));
+        }
+
+        $wanted = self::normalise($name);
+        $matches = array_values(array_filter(
+            $this->optionsOf('target', LookupKind::Metrics),
+            static fn (LookupOption $option): bool => self::normalise($option->label) === $wanted,
+        ));
+
+        if (count($matches) !== 1) {
+            throw new UnresolvedReference(sprintf(
+                'Metric "%s": %s has %s with this name.',
+                $name, $this->targetName(),
+                $matches === [] ? 'no metric' : count($matches).' metrics',
+            ));
+        }
+
+        return new ResolvedReference((int) $matches[0]->value, $name, $matches[0]->label);
+    }
+
+    /**
+     * The target's reference tax code (a unit's refTaxID) with this code,
+     * ignoring case. Not a tax rate: the tax authority's unit code.
+     *
+     * @param  string|null  $name  How the record names it, for the reason.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function referenceTaxCode(string $code, ?string $name = null): ResolvedReference
+    {
+        $this->referenceTaxes ??= $this->target->make(UnitOfMeasureSource::class)->listReferenceTaxes();
+
+        $wanted = self::normalise($code);
+        $matches = array_values(array_filter(
+            $this->referenceTaxes,
+            static fn (ReferenceTaxCode $candidate): bool => self::normalise($candidate->code) === $wanted,
+        ));
+
+        if (count($matches) !== 1) {
+            throw new UnresolvedReference(sprintf(
+                'Reference tax code "%s"%s: %s has %s reference tax code%s %s.',
+                trim($code),
+                $name === null || trim($name) === '' ? '' : ' ('.trim($name).')',
+                $this->targetName(),
+                $matches === [] ? 'no' : (string) count($matches),
+                count($matches) > 1 ? 's' : '',
+                $wanted,
+            ));
+        }
+
+        return new ResolvedReference($matches[0]->id, trim($code), $matches[0]->name);
+    }
+
+    /**
      * The source's product code for a product detail named only by its id
      * and product name (a supplier's product codes): the source's
      * product-detail browse, searched by that name.
@@ -661,6 +742,11 @@ final class ReferenceResolver
      * product code (exactly, ignoring case) and unit (ignoring case and
      * spacing). Nothing looser: a near miss is reported, not guessed.
      *
+     * An active unit is matched first; only when none has the name is an
+     * inactive one taken. A unit inactive in both companies is still on open
+     * requests and orders (production, 2026-12-16); the ERP decides whether it
+     * takes it on a new document.
+     *
      * @throws UnresolvedReference
      * @throws EsbException
      */
@@ -680,21 +766,33 @@ final class ReferenceResolver
         }
 
         $units = array_merge(...array_map(static fn (ProductUnits $product): array => $product->units, $active));
+        $inactiveUnits = array_merge(...array_map(static fn (ProductUnits $product): array => $product->inactiveUnits, $active));
         $sameUnit = static fn (?string $unit): string => mb_strtolower((string) preg_replace('/\s+/u', '', (string) $unit));
-
-        $matches = array_values(array_filter(
-            $units,
+        $named = static fn (array $options): array => array_values(array_filter(
+            $options,
             static fn (ProductDetailOption $option): bool => $sameUnit($option->uomName) === $sameUnit($unit),
         ));
 
+        $matches = $named($units);
+
+        if ($matches === []) {
+            $matches = $named($inactiveUnits);
+        }
+
         if (count($matches) !== 1) {
-            $names = array_values(array_unique(array_filter(array_map(
+            $names = static fn (array $options): array => array_values(array_unique(array_filter(array_map(
                 static fn (ProductDetailOption $option): ?string => $option->uomName,
-                $units,
+                $options,
             ))));
+            $inactiveNames = $names($inactiveUnits);
 
             throw new UnresolvedReference($matches === []
-                ? sprintf('product %s has no unit "%s" in %s (it has: %s).', $code, $unit, $this->targetName(), $names === [] ? 'none' : implode(', ', $names))
+                ? sprintf(
+                    'product %s has no unit "%s" in %s (it has: %s%s).',
+                    $code, $unit, $this->targetName(),
+                    $names($units) === [] ? 'none' : implode(', ', $names($units)),
+                    $inactiveNames === [] ? '' : '; inactive: '.implode(', ', $inactiveNames),
+                )
                 : sprintf('product %s has %d units "%s" in %s.', $code, count($matches), $unit, $this->targetName()));
         }
 
@@ -710,7 +808,7 @@ final class ReferenceResolver
     public function targetProductOf(string $code, int $targetProductDetailId): int
     {
         foreach ($this->products[mb_strtoupper(trim($code))] ?? [] as $product) {
-            foreach ($product->units as $unit) {
+            foreach ([...$product->units, ...$product->inactiveUnits] as $unit) {
                 if ($unit->productDetailId === $targetProductDetailId) {
                     return $product->productId;
                 }

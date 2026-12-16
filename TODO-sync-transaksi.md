@@ -269,6 +269,13 @@ ESB** (hanya read ke DB 1 dan DB 2). Usulan §6.3.
       dikirim tanpa `requestTemplateID` (spec: wajib hanya bila `isTemplate`).
       **Cek saat kirim pertama**: apakah db_prod menerima PR tanpa template (produk
       harus "requestable" di cabang itu) dan apakah process id-nya benar.
+- [x] **Unit inactive** (2026-12-16, temuan production: EC0024 "PACK @ 10 PCS" inactive
+      di kedua DB tapi masih dipakai PR/PO): `ReferenceResolver::productDetail()` kini
+      mencocokkan unit aktif dulu, lalu unit **inactive** dengan nama yang sama. Berlaku
+      untuk semua sync yang mencocokkan produk lewat kode + satuan. Pesan "has no unit"
+      kini juga menyebut unit inactive. Picker/import template tetap hanya unit aktif
+      (`ProductUnits::$inactiveUnits` terpisah). Apakah ERP menerima unit inactive pada
+      dokumen baru: diputuskan ERP saat kirim (ditolak → `failed`, bisa dicoba lagi).
 - [~] Dicoba ke staging 2026-12-08: tarik + validasi saja (tanpa kirim), 6 jenis. Hasil di
       `docs/project-state.md` "Update 2026-12-08 (3)".
 

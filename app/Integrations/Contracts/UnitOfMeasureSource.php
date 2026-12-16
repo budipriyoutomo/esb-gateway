@@ -2,6 +2,7 @@
 
 namespace App\Integrations\Contracts;
 
+use App\Domain\Canonical\ReferenceTaxCode;
 use App\Domain\Canonical\UnitOfMeasure;
 use App\Domain\Canonical\UnitOfMeasureDraft;
 use App\Domain\Canonical\UnitOfMeasurePage;
@@ -41,6 +42,16 @@ interface UnitOfMeasureSource extends OutboundAdapter
      * @throws EsbException
      */
     public function restoreUnit(int $id): void;
+
+    /**
+     * Every reference tax code a unit can point at (refTaxID): the tax
+     * authority's unit codes, not tax rates.
+     *
+     * @return list<ReferenceTaxCode>
+     *
+     * @throws EsbException
+     */
+    public function listReferenceTaxes(): array;
 
     /**
      * Create one. One attempt.

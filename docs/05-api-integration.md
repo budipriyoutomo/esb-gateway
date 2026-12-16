@@ -1448,10 +1448,14 @@ Decisions and open points for these operations:
 ### [ESB-020] Unit of Measure (list, detail)
 
 ```
-Purpose:         Read units of measure (PCS, KG, ...) from ESB Core.
+Purpose:         Read units of measure (PCS, KG, ...) from ESB Core, and the reference
+                 tax codes a unit points at (master sync, 2026-12-16).
 Family:          Core
 Method / Path:   GET {{base_url}}/units
                  GET {{base_url}}/units/{uomID}
+                 GET {{base_url}}/common/reftax (whole list: refTaxID, refTaxCode,
+                     refTaxName, refTaxCodeName; the tax authority's unit codes such as
+                     "KGM - Kilogram", not tax rates)
 Query (used):    page (default 1), limit (default 20, gateway max 100), indexSearch
                  ("free-text search on unit name or metric name"), flagActive (1/0)
 Query (unused):  uomName, metricID, notes, sort (vendor default uomName)
@@ -1467,7 +1471,7 @@ DTOs:            App\Domain\Canonical\UnitOfMeasureQuery, UnitOfMeasureSummary,
                  UnitOfMeasurePage, UnitOfMeasure
 Routes:          GET /units, /units/{uomId}
 Permissions:     esb.invoke
-Log operations:  unit.list, unit.view
+Log operations:  unit.list, unit.view, reftax.list
 Tests:           tests/Feature/Units/UnitOfMeasureTest.php,
                  tests/Unit/Integrations/ESB/UnitOfMeasureMapperTest.php,
                  fixture tests/Fixtures/CoreUnitOfMeasure.php

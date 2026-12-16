@@ -219,6 +219,16 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
       di `MasterSyncPageTest`, `DocumentTemplateMapperTest` (+2). Cek di staging: key id
       di result create, apakah PUT tanpa `supplierID` mengosongkannya, apakah ERP menerima
       baris dengan `requestTemplateDetailName` kosong.
+- [x] **Unit of Measure** ✅ 2026-12-16 (owner) — kunci: nama unit (tanpa beda huruf
+      besar/kecil dan spasi ganda; "PACK @ 10 PC" ≠ "PACK @ 10 PCS"). Payload dari baris
+      list sumber (tanpa baca detail). Referensi db2: metric lewat nama
+      (`ReferenceResolver::metric`), reference tax code lewat kode
+      (`ReferenceResolver::referenceTaxCode`, `GET /common/reftax` — kode satuan pajak,
+      **bukan** tarif pajak). Tanpa metric → blocked; tanpa reference tax code → boleh.
+      Create = `POST /units` (tanpa id) → list db2 dibaca ulang; Update = `PUT /units/{id}`
+      setelah detail db2 dibaca; reference tax db2 dipertahankan bila sumber kosong.
+      Unit nonaktif di sumber → blocked (aturan umum). Test:
+      `UnitOfMeasureMasterSyncTest` (12), `UnitOfMeasureMapperTest` (+1).
 - [ ] Modul berikutnya sesuai keputusan owner.
 
 ## Fase M5 — Uji staging dan dokumentasi

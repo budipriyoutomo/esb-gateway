@@ -188,6 +188,28 @@ class DocumentTemplateMapper
      */
     public function productDetailsFromProduct(array $product): array
     {
+        return $this->productDetails($product, active: true);
+    }
+
+    /**
+     * A product's units that are not active: kept apart from
+     * productDetailsFromProduct() for the sync, which must match a unit still
+     * on open documents though inactive in both companies.
+     *
+     * @param  array<mixed>  $product
+     * @return list<ProductDetailOption>
+     */
+    public function inactiveProductDetailsFromProduct(array $product): array
+    {
+        return $this->productDetails($product, active: false);
+    }
+
+    /**
+     * @param  array<mixed>  $product
+     * @return list<ProductDetailOption>
+     */
+    private function productDetails(array $product, bool $active): array
+    {
         $details = $product['productDetails'] ?? null;
 
         if (! is_array($details)) {
@@ -197,7 +219,7 @@ class DocumentTemplateMapper
         $options = [];
 
         foreach ($details as $detail) {
-            if (! is_array($detail) || $this->flag($detail['flagActive'] ?? null) !== true) {
+            if (! is_array($detail) || ($this->flag($detail['flagActive'] ?? null) === true) !== $active) {
                 continue;
             }
 

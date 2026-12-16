@@ -60,4 +60,21 @@ class UnitOfMeasureMapperTest extends TestCase
         $this->assertNull((new UnitOfMeasureMapper)->fromDetail(['uomID' => 0, 'uomName' => '']));
         $this->assertNull((new UnitOfMeasureMapper)->fromDetail([]));
     }
+
+    #[Test]
+    public function reference_tax_codes_are_read_from_the_whole_list(): void
+    {
+        $codes = (new UnitOfMeasureMapper)->referenceTaxesFrom([
+            ['refTaxID' => 9, 'refTaxCode' => 'KGM', 'refTaxName' => 'Kilogram', 'refTaxCodeName' => 'KGM - Kilogram'],
+            ['refTaxID' => 0, 'refTaxCode' => 'XXX', 'refTaxName' => 'None'],
+            ['refTaxID' => 10, 'refTaxCode' => '', 'refTaxName' => 'No code'],
+            'not-a-row',
+        ]);
+
+        $this->assertCount(2, $codes);
+        $this->assertSame(9, $codes[0]->id);
+        $this->assertSame('KGM', $codes[0]->code);
+        $this->assertSame('Kilogram', $codes[0]->name);
+        $this->assertNull($codes[1]->code);
+    }
 }

@@ -8,6 +8,7 @@ use App\Sync\Masters\Types\DocumentTemplateMaster;
 use App\Sync\Masters\Types\PricelistMaster;
 use App\Sync\Masters\Types\SupplierCategoryMaster;
 use App\Sync\Masters\Types\SupplierMaster;
+use App\Sync\Masters\Types\UnitOfMeasureMaster;
 use Illuminate\Contracts\Container\Container;
 
 /**
@@ -26,6 +27,7 @@ final class SyncMasterTypes
             SyncMasterType::Pricelist => PricelistMaster::class,
             SyncMasterType::Supplier => SupplierMaster::class,
             SyncMasterType::DocumentTemplate => DocumentTemplateMaster::class,
+            SyncMasterType::UnitOfMeasure => UnitOfMeasureMaster::class,
         });
     }
 

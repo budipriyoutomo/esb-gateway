@@ -2,6 +2,7 @@
 
 namespace App\Integrations\ESB\Mappers;
 
+use App\Domain\Canonical\ReferenceTaxCode;
 use App\Domain\Canonical\UnitOfMeasure;
 use App\Domain\Canonical\UnitOfMeasureDraft;
 use App\Domain\Canonical\UnitOfMeasureSummary;
@@ -86,5 +87,33 @@ class UnitOfMeasureMapper
             'notes' => $draft->notes ?? '',
             ...($draft->taxId === null ? [] : ['refTaxID' => $draft->taxId]),
         ];
+    }
+
+    /**
+     * GET /common/reftax rows (the whole list, not paged). A row without an id
+     * cannot be referenced, so it is skipped.
+     *
+     * @param  array<mixed>  $rows
+     * @return list<ReferenceTaxCode>
+     */
+    public function referenceTaxesFrom(array $rows): array
+    {
+        $codes = [];
+
+        foreach ($rows as $row) {
+            $id = is_array($row) ? $this->nullableId($row['refTaxID'] ?? null) : null;
+
+            if ($id === null) {
+                continue;
+            }
+
+            $codes[] = new ReferenceTaxCode(
+                id: $id,
+                code: $this->nullableString($row['refTaxCode'] ?? null),
+                name: $this->stringOr($row['refTaxName'] ?? null, ''),
+            );
+        }
+
+        return $codes;
     }
 }

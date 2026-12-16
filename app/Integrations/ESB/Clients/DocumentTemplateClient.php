@@ -219,6 +219,7 @@ class DocumentTemplateClient implements DocumentTemplateSource
             productName: is_string($product['productName'] ?? null) ? $product['productName'] : '',
             active: $this->mapper->productIsActive($product),
             units: $units,
+            inactiveUnits: $this->mapper->inactiveProductDetailsFromProduct($product),
         );
     }
 }

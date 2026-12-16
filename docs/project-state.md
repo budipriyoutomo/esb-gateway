@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-16 (see "Update 2026-12-16 (2)" at the end)
+2026-12-16 (see "Update 2026-12-16 (4)" at the end)
 
 ## Current Phase
 
@@ -4260,3 +4260,50 @@ in db_prod through a template."**
 **Checks dijalankan**
 - `ValidateSyncDocumentsTest`: 2 test lama diganti, 3 baru (RED dulu, lalu GREEN; 38 lulus).
 - `php artisan test --filter='Sync|PurchaseRequest'` — 455 lulus. Pint, PHPStan — pass.
+
+## Update 2026-12-16 (3) — Sync: unit inactive tetap dicocokkan
+
+**Selesai**
+- Temuan production: `Line 2, EC0024 (PACK @ 10 PCS): product EC0024 has no unit "PACK @ 10
+  PCS" in db_prod (it has: PCS, PACK @ 10 PC)`. Unit itu ada tapi **inactive** di kedua DB
+  dan masih dipakai PR/PO. Penyebab: `DocumentTemplateMapper::productDetailsFromProduct()`
+  membuang unit inactive (benar untuk picker/import), dan resolver sync memakainya.
+- `ProductUnits::$inactiveUnits` (baru, dari `inactiveProductDetailsFromProduct()`).
+  `ReferenceResolver::productDetail()`: unit aktif dulu, lalu unit inactive bernama sama;
+  pesan gagal menyebut `inactive: ...`. `targetProductOf()` ikut melihat unit inactive.
+- Test (RED dulu): `ValidateSyncDocumentsTest` (+2), `DocumentTemplateMapperTest` (+1).
+
+**Assumptions / TBD**
+- ERP mungkin menolak unit inactive pada dokumen baru; itu terlihat sebagai `failed` saat
+  kirim dengan pesan ESB, tanpa efek lain (write sekali, tanpa retry).
+
+**Checks dijalankan**
+- `php artisan test --filter='Sync|PurchaseRequest|DocumentTemplate|Product'` — 781 lulus,
+  5 skipped. Pint, PHPStan — pass.
+
+## Update 2026-12-16 (4) — Master sync: Unit of Measure
+
+**Selesai**
+- Modul master sync ke-7: **Unit of Measure** (`SyncMasterType::UnitOfMeasure`, value
+  `unit`; `App\Sync\Masters\Types\UnitOfMeasureMaster`). Detail di `TODO-master-sync.md`
+  M4. Tujuan: nama unit sama di kedua DB, karena setiap sync mencocokkan baris produk lewat
+  kode + nama unit.
+- Adapter: `UnitOfMeasureSource::listReferenceTaxes()` (`GET /common/reftax`), canonical
+  `ReferenceTaxCode`. `ReferenceResolver::metric()` (nama) dan `referenceTaxCode()` (kode).
+
+**Known issues**
+- Form Unit (`resources/js/pages/units/form.tsx`) memilih "Tax reference" dari lookup
+  `taxes` (`/tax/list`, tarif pajak) dan mengirim id-nya sebagai `refTaxID`. Menurut spec
+  vendor `refTaxID` adalah id dari `/common/reftax` (kode satuan pajak, mis. KGM). Kemungkinan
+  bug lama; tidak diubah di sesi ini.
+- Master sync Unit hanya menyelaraskan **daftar unit**. Unit yang dipasang di produk
+  (product detail) adalah bagian master Product, belum ada modul master sync-nya.
+
+**Assumptions / TBD**
+- Nama unit unik di ERP (vendor: `uomName` unique).
+- Kode reference tax sama artinya di semua company (kode otoritas pajak).
+
+**Checks dijalankan**
+- `UnitOfMeasureMasterSyncTest` (12), `UnitOfMeasureMapperTest` (+1): RED dulu, lalu GREEN.
+- `php artisan test --filter='MasterSync|Unit|Lookup|Sync'` — 791 lulus, 5 skipped.
+  Pint, PHPStan — pass.
