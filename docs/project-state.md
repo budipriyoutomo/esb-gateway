@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-16 (see "Update 2026-12-16 (4)" at the end)
+2026-12-16 (see "Update 2026-12-16 (5)" at the end)
 
 ## Current Phase
 
@@ -4307,3 +4307,26 @@ in db_prod through a template."**
 - `UnitOfMeasureMasterSyncTest` (12), `UnitOfMeasureMapperTest` (+1): RED dulu, lalu GREEN.
 - `php artisan test --filter='MasterSync|Unit|Lookup|Sync'` — 791 lulus, 5 skipped.
   Pint, PHPStan — pass.
+
+## Update 2026-12-16 (5) — Master sync: Branch (compare only)
+
+**Selesai**
+- Modul master sync ke-8: **Branch** (`SyncMasterType::Branch`, value `branch`;
+  `App\Sync\Masters\Types\BranchMaster`). Pemicu: sync PR blocked dengan
+  `Branch "Sushi Tei Paskal 23" (code STP23): db_prod has no active branch with this code.`
+- ESB tidak punya endpoint create/update branch (dicek di OpenAPI vendor: hanya GET), jadi
+  modul ini **hanya membandingkan**. Hasilnya `same` (branch aktif db2 dengan kode itu ada)
+  atau `blocked` dengan alasan: tidak ada di db2, nonaktif di db2, atau lebih dari satu
+  branch aktif dengan kode yang sama. Perbaikannya dilakukan manual di back office ESB db2,
+  lalu compare ulang.
+- `ReferenceResolver::targetBranchByCode()` — membaca semua branch target (aktif +
+  nonaktif) agar alasan bisa membedakan "tidak ada" vs "nonaktif".
+
+**Assumptions / TBD**
+- Status branch = ada/tidaknya di `GET /branch?flagActive=1` (list tanpa filter tidak
+  memuat flagActive).
+
+**Checks dijalankan**
+- `BranchMasterSyncTest` (11): RED dulu, lalu GREEN.
+- `php artisan test --filter='MasterSync|Branch|Sync'` — 429 lulus. Pint, PHPStan — pass.
+  Suite penuh belum dijalankan ulang. Belum dicoba ke ESB sungguhan. Belum di-commit.

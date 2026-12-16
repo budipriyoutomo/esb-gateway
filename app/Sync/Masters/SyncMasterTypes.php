@@ -2,6 +2,7 @@
 
 namespace App\Sync\Masters;
 
+use App\Sync\Masters\Types\BranchMaster;
 use App\Sync\Masters\Types\CustomerMaster;
 use App\Sync\Masters\Types\CustomerPricelistMaster;
 use App\Sync\Masters\Types\DocumentTemplateMaster;
@@ -28,6 +29,7 @@ final class SyncMasterTypes
             SyncMasterType::Supplier => SupplierMaster::class,
             SyncMasterType::DocumentTemplate => DocumentTemplateMaster::class,
             SyncMasterType::UnitOfMeasure => UnitOfMeasureMaster::class,
+            SyncMasterType::Branch => BranchMaster::class,
         });
     }
 

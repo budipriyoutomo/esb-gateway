@@ -229,6 +229,15 @@ pulled ──bandingkan──► compared ──operator pilih aksi──► sen
       setelah detail db2 dibaca; reference tax db2 dipertahankan bila sumber kosong.
       Unit nonaktif di sumber → blocked (aturan umum). Test:
       `UnitOfMeasureMasterSyncTest` (12), `UnitOfMeasureMapperTest` (+1).
+- [x] **Branch** ✅ 2026-12-16 (owner) — **hanya membandingkan**: ESB tidak punya API
+      create/update branch ([ESB-051]), jadi tidak ada aksi yang ditawarkan dan
+      `create()`/`update()` melempar `SyncMasterNotWritten`. Kunci: kode branch
+      (`ReferenceResolver::normalise`); branch tanpa kode → `no-code:{id}`, blocked.
+      Pencocokan sama dengan sync transaksi (`ReferenceResolver::targetBranchByCode`):
+      tepat satu branch **aktif** db2 dengan kode itu → `same` (nama lain = catatan);
+      tidak ada / hanya nonaktif / >1 aktif → `blocked` dengan alasan dan apa yang harus
+      dilakukan manual di db2. Status branch = ada/tidaknya di `GET /branch?flagActive=1`.
+      Test: `BranchMasterSyncTest` (11).
 - [ ] Modul berikutnya sesuai keputusan owner.
 
 ## Fase M5 — Uji staging dan dokumentasi

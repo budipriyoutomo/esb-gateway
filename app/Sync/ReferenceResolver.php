@@ -3,6 +3,8 @@
 namespace App\Sync;
 
 use App\Domain\Canonical\Branch;
+use App\Domain\Canonical\BranchQuery;
+use App\Domain\Canonical\BranchSummary;
 use App\Domain\Canonical\LookupKind;
 use App\Domain\Canonical\LookupOption;
 use App\Domain\Canonical\LookupQuery;
@@ -13,6 +15,7 @@ use App\Domain\Canonical\ReferenceTaxCode;
 use App\Domain\Canonical\RequestTemplate;
 use App\Domain\Canonical\SupplierCategoryQuery;
 use App\Domain\Canonical\SupplierCategorySummary;
+use App\Integrations\Contracts\BranchSource;
 use App\Integrations\Contracts\CoaAccountSource;
 use App\Integrations\Contracts\DocumentTemplateSource;
 use App\Integrations\Contracts\LookupSource;
@@ -136,6 +139,9 @@ final class ReferenceResolver
     /** @var list<ReferenceTaxCode>|null the target's reference tax codes, read once */
     private ?array $referenceTaxes = null;
 
+    /** @var list<BranchSummary>|null every target branch, active or not, read once */
+    private ?array $allTargetBranches = null;
+
     /** @var array<int, string|null> source product codes by product detail id (null: not found) */
     private array $sourceDetailCodes = [];
 
@@ -233,6 +239,66 @@ final class ReferenceResolver
         }
 
         return $this->remember(self::BRANCH, $key, new ResolvedReference($matches[0]->id, $code, $matches[0]->name));
+    }
+
+    /**
+     * The target branch a transaction sync would match for this code, with
+     * why it would not: the branch master sync's check, which, unlike
+     * branch(), says whether the target lacks the code or holds it inactive.
+     * Transaction syncs read active branches only, so exactly one active
+     * target branch must have the code; inactive ones beside it do not matter.
+     *
+     * @param  string  $name  How the source names the branch, for the reason.
+     *
+     * @throws UnresolvedReference
+     * @throws EsbException
+     */
+    public function targetBranchByCode(string $code, string $name): ResolvedReference
+    {
+        $wanted = self::normalise($code);
+        $activeIds = array_map(static fn (Branch $branch): int => $branch->id, $this->branchesOf('target'));
+        $this->allTargetBranches ??= $this->target->make(BranchSource::class)
+            ->listBranches(new BranchQuery(limit: self::WHOLE_LIST_LIMIT))
+            ->branches;
+
+        $matches = array_values(array_filter(
+            $this->allTargetBranches,
+            static fn (BranchSummary $branch): bool => self::normalise($branch->code) === $wanted,
+        ));
+        $active = array_values(array_filter(
+            $matches,
+            static fn (BranchSummary $branch): bool => in_array($branch->id, $activeIds, true),
+        ));
+
+        if (count($active) === 1) {
+            return new ResolvedReference($active[0]->id, $wanted, $active[0]->name);
+        }
+
+        if ($matches === []) {
+            throw new UnresolvedReference(sprintf(
+                'Branch "%s" (code %s): %s has no branch with this code. The ESB has no API to create a branch: create it in %s with code %s, then compare again.',
+                $name, $wanted, $this->targetName(), $this->targetName(), $wanted,
+            ));
+        }
+
+        if (count($matches) === 1) {
+            throw new UnresolvedReference(sprintf(
+                'Branch "%s" (code %s) is inactive in %s (id %d, "%s"). Transaction syncs only match active branches. The ESB has no API to change a branch: activate it in %s, then compare again.',
+                $name, $wanted, $this->targetName(), $matches[0]->id, $matches[0]->name, $this->targetName(),
+            ));
+        }
+
+        throw new UnresolvedReference(sprintf(
+            'Branch "%s" (code %s): %s has %d branches with this code: %s. Transaction syncs need exactly one active branch per code.',
+            $name, $wanted, $this->targetName(), count($matches),
+            implode(', ', array_map(
+                static fn (BranchSummary $branch): string => sprintf(
+                    '%s (id %d%s)',
+                    $branch->name, $branch->id, in_array($branch->id, $activeIds, true) ? '' : ', inactive',
+                ),
+                $matches,
+            )),
+        ));
     }
 
     /**
