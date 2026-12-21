@@ -108,7 +108,8 @@ class LookupClient implements LookupSource
                 'bomName' => $this->searchOrNull($query->search),
                 'flagActive' => 1,
             ], $query),
-            // ADR-032: the ERP menu that receives a closing item's sales.
+            // ESB Core menus. The closing item mappings pick PosMenus instead
+            // (fnb_backend): their menuID goes to the FnB sales push.
             LookupKind::Menus => $this->paged($kind, '/menu/browse', [
                 'menuName' => $this->searchOrNull($query->search),
                 'flagActive' => 1,

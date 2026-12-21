@@ -293,7 +293,7 @@ function ItemDialog({ row, onClose }: { row: ItemRow; onClose: () => void }) {
                             <LookupCombobox
                                 id="item-menu"
                                 label="ERP menu"
-                                kind="menus"
+                                kind="pos-menus"
                                 value={
                                     form.data.esbMenuId === null
                                         ? null

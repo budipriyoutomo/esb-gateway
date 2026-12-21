@@ -8,6 +8,7 @@ import ClosingPaymentMappings from '@/pages/closing-mappings/payments';
 import ClosingPurposeMappings from '@/pages/closing-mappings/purposes';
 import ClosingRecapsIndex from '@/pages/closing-recaps/index';
 import type { ClosingJournal } from '@/components/closing-item-journals';
+import * as lookups from '@/lib/lookups';
 import ClosingRecapShow from '@/pages/closing-recaps/show';
 
 // ADR-032: closing recaps held in the gateway, and their ERP mappings.
@@ -289,6 +290,46 @@ describe('Closing mappings', () => {
                 name: 'Bill of material',
             }),
         ).not.toBeInTheDocument();
+    });
+
+    it('picks the ERP menu from the FnB backend master menu', async () => {
+        const user = userEvent.setup();
+        const fetchLookup = vi
+            .spyOn(lookups, 'fetchLookup')
+            .mockResolvedValue({ options: [], hasMore: false });
+        render(
+            <ClosingItemMappings
+                canManage
+                filters={{}}
+                items={paginator([
+                    {
+                        source: 'pos_only',
+                        key: 'DRK-OCHA-01',
+                        code: 'DRK-OCHA-01',
+                        name: 'Ocha Dingin',
+                        recaps: 1,
+                        needsBom: false,
+                        mapping: null,
+                    },
+                ])}
+            />,
+        );
+
+        await user.click(
+            screen.getByRole('button', { name: 'Map Ocha Dingin' }),
+        );
+        await user.click(
+            within(screen.getByRole('dialog')).getByRole('combobox', {
+                name: 'ERP menu',
+            }),
+        );
+
+        await vi.waitFor(() => {
+            expect(fetchLookup).toHaveBeenCalled();
+        });
+        const kinds = fetchLookup.mock.calls.map(([kind]) => kind);
+        expect(kinds).toContain('pos-menus');
+        expect(kinds).not.toContain('menus');
     });
 
     it('lists the three closing quantities with their direction', () => {
@@ -798,6 +839,57 @@ describe('Closing payment mappings', () => {
             '/closing-mappings/payments/QRIS',
             expect.anything(),
         );
+    });
+
+    it('encodes a payment method whose name holds URL characters', async () => {
+        const put = vi.spyOn(router, 'put').mockImplementation(() => {});
+        const destroy = vi.spyOn(router, 'delete').mockImplementation(() => {});
+        vi.spyOn(window, 'confirm').mockReturnValue(true);
+        const user = userEvent.setup();
+        const name = 'EDC BCA/Debit #1?';
+        render(
+            <ClosingPaymentMappings
+                canManage
+                payments={[
+                    {
+                        paymentMethod: name,
+                        recaps: 1,
+                        mapping: {
+                            paymentMethod: name,
+                            coaNo: '1 1 02 01',
+                            coaName: 'Bank BCA',
+                            merchantDiscountRate: '0',
+                        },
+                    },
+                ]}
+            />,
+        );
+        const url = '/closing-mappings/payments/EDC%20BCA%2FDebit%20%231%3F';
+
+        await user.click(screen.getByRole('button', { name: `Edit ${name}` }));
+        await user.click(
+            within(screen.getByRole('dialog')).getByRole('button', {
+                name: 'Save',
+            }),
+        );
+        expect(put).toHaveBeenCalledWith(
+            url,
+            expect.anything(),
+            expect.anything(),
+        );
+        // The mocked put never succeeds, so the dialog is closed by hand.
+        await user.click(
+            within(screen.getByRole('dialog')).getByRole('button', {
+                name: 'Cancel',
+            }),
+        );
+
+        await user.click(
+            screen.getByRole('button', {
+                name: `Remove the mapping of ${name}`,
+            }),
+        );
+        expect(destroy).toHaveBeenCalledWith(url, expect.anything());
     });
 });
 

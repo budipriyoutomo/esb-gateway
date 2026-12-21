@@ -30,7 +30,10 @@ enum LookupKind: string
     case Purposes = 'purposes';
     case BillsOfMaterial = 'bills-of-material';
 
-    /** ESB Core menus ([ESB-012]), for the closing item mappings (ADR-032). */
+    /**
+     * ESB Core menus ([ESB-012]). Not used by the closing item mappings: their
+     * menuID goes to the FnB backend sales push, so they pick PosMenus.
+     */
     case Menus = 'menus';
 
     /** For simple sales ([ESB-060]). Customer branches belong to one customer. */
@@ -41,7 +44,10 @@ enum LookupKind: string
     /** For the customer form ([ESB-074]). */
     case CustomerCategories = 'customer-categories';
 
-    /** ESB OMS, for promotions ([ESB-050]): paged by the ESB, searched per page. */
+    /**
+     * ESB OMS (fnb_backend), for promotions ([ESB-050]) and, PosMenus, for
+     * the closing item mappings (ADR-032): paged by the ESB, searched per page.
+     */
     case MenuCategories = 'menu-categories';
     case MenuCategoryDetails = 'menu-category-details';
     case PosMenus = 'pos-menus';

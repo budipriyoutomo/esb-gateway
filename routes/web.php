@@ -1153,13 +1153,15 @@ Route::middleware('auth')->group(function () {
                 ->whereIn('kind', array_keys(ClosingPurposeMapping::KINDS))
                 ->name('purposes.update');
 
-            // Payment methods as the POS names them (spaces and all).
+            // Payment methods as the POS names them (spaces, slashes and
+            // all): the client percent-encodes the name, and Laravel matches
+            // the decoded path, so a slash in the name must be allowed.
             Route::get('payments', 'payments')->name('payments');
             Route::put('payments/{paymentMethod}', 'updatePayment')
-                ->where('paymentMethod', '[^/]{1,100}')
+                ->where('paymentMethod', '.{1,100}')
                 ->name('payments.update');
             Route::delete('payments/{paymentMethod}', 'destroyPayment')
-                ->where('paymentMethod', '[^/]{1,100}')
+                ->where('paymentMethod', '.{1,100}')
                 ->name('payments.destroy');
         });
 

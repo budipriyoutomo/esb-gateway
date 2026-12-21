@@ -413,6 +413,31 @@ class ClosingMappingTest extends TestCase
             ->assertSessionHasErrors(['coaNo', 'merchantDiscountRate']);
     }
 
+    /**
+     * The POS names a payment method freely: a slash, #, ? or % in it is part
+     * of the name, sent percent-encoded in one path segment.
+     */
+    #[Test]
+    public function a_payment_method_with_url_characters_in_its_name_can_be_mapped_and_removed(): void
+    {
+        $operator = $this->userWithRole(Role::IntegrationOperator);
+
+        foreach (['EDC BCA/Debit', 'Voucher #1', 'Gift? Card', 'Promo 50%'] as $method) {
+            $url = '/closing-mappings/payments/'.rawurlencode($method);
+
+            $this->actingAs($operator)
+                ->put($url, ['coaNo' => '1 1 02 01', 'coaName' => 'Bank', 'merchantDiscountRate' => 0])
+                ->assertSessionHasNoErrors()
+                ->assertRedirect();
+
+            $this->assertNotNull(ClosingPaymentMapping::findFor($method), $method);
+
+            $this->actingAs($operator)->delete($url)->assertRedirect();
+
+            $this->assertNull(ClosingPaymentMapping::findFor($method), $method);
+        }
+    }
+
     #[Test]
     public function a_payment_mapping_can_be_removed(): void
     {

@@ -34,6 +34,14 @@ type Props = {
     payments: PaymentRow[];
 };
 
+/**
+ * The POS names a payment method freely (slashes, #, ? and all), and
+ * Wayfinder puts route parameters in the path as they are: the name is
+ * encoded here so it stays one path segment.
+ */
+const methodParam = (paymentMethod: string) =>
+    encodeURIComponent(paymentMethod);
+
 const accountLabel = (mapping: ClosingPaymentMapping) =>
     mapping.coaName ? `${mapping.coaNo} · ${mapping.coaName}` : mapping.coaNo;
 
@@ -107,7 +115,8 @@ export default function ClosingPaymentMappings({ canManage, payments }: Props) {
                                     )
                                 ) {
                                     router.delete(
-                                        destroy(row.paymentMethod).url,
+                                        destroy(methodParam(row.paymentMethod))
+                                            .url,
                                         { preserveScroll: true },
                                     );
                                 }
@@ -173,7 +182,7 @@ function PaymentDialog({
 
     function submit(event: FormEvent) {
         event.preventDefault();
-        form.put(update(row.paymentMethod).url, {
+        form.put(update(methodParam(row.paymentMethod)).url, {
             preserveScroll: true,
             onSuccess: onClose,
         });
