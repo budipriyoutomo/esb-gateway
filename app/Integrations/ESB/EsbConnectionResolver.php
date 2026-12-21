@@ -2,6 +2,7 @@
 
 namespace App\Integrations\ESB;
 
+use App\Integrations\ESB\Auth\EsbAuthMechanism;
 use App\Integrations\ESB\Exceptions\EsbConfigurationException;
 use App\Models\EsbConnection;
 use Illuminate\Contracts\Config\Repository as Config;
@@ -202,48 +203,87 @@ class EsbConnectionResolver
     }
 
     /**
-     * The effective ESB credential set.
+     * The effective ESB credential for a host family (ADR-039).
      *
-     * The vendor authenticates against one family for the whole installation
-     * (config esb.auth.family), so credentials come from that family's row
-     * when it has them. For the default connection, configuration fills in
-     * what the row lacks, each field independently: a row that only repoints a
-     * base URL must not blank out a credential that configuration still
-     * supplies. A named connection has no configuration to fall back to, so
-     * its credential is its row's or nothing.
+     * The vendor documents a credential per host family, so each family's row
+     * carries its own. The auth family (config esb.auth.family, "core") is
+     * where /auth/login lives and resolves exactly as before ADR-039. Any
+     * other family with no mechanism of its own, or with "inherit", gets the
+     * auth family's credential, which is what every family got before; the
+     * returned "family" then names the auth family, so a caller can tell an
+     * inherited credential (and its shared login session) from a family's own.
      *
-     * @return array{mechanism: string, static_token: string|null, username: string|null, password: string|null}
+     * For the default connection, configuration fills in what a row lacks,
+     * each field independently: a row that only repoints a base URL must not
+     * blank out a credential that configuration still supplies. A named
+     * connection has no configuration to fall back to (ADR-035), so its
+     * credential is its own rows' or nothing.
+     *
+     * Omitting the family means the auth family.
+     *
+     * @return array{mechanism: string, static_token: string|null, username: string|null, password: string|null, family: string}
      */
-    public function auth(): array
+    public function auth(?EsbFamily $family = null): array
     {
-        $connection = $this->authConnection();
+        $authFamily = $this->authFamily();
+        $family ??= $authFamily;
 
-        if (! $this->isDefault()) {
-            return [
-                'mechanism' => $this->firstFilled($connection?->auth_mechanism) ?? 'static_token',
-                'static_token' => $connection?->staticToken(),
-                'username' => $connection?->username(),
-                'password' => $connection?->password(),
-            ];
+        if ($family === $authFamily) {
+            $credential = $this->credentialOf($family, 'esb.auth', EsbAuthMechanism::StaticToken);
+
+            if ($credential['mechanism'] === EsbAuthMechanism::Inherit->value) {
+                throw new EsbConfigurationException(sprintf(
+                    'The %s ESB credential of the "%s" connection is set to "inherit", but %s is the family '
+                    .'every other family inherits from. Set it to "login" or "static_token".',
+                    $family->value,
+                    $this->connection,
+                    $family->value,
+                ));
+            }
+
+            return $credential;
         }
 
+        $credential = $this->credentialOf($family, "esb.auth.families.{$family->value}", EsbAuthMechanism::Inherit);
+
+        if ($credential['mechanism'] === EsbAuthMechanism::Inherit->value) {
+            return $this->auth($authFamily);
+        }
+
+        if ($credential['mechanism'] === EsbAuthMechanism::Login->value) {
+            throw new EsbConfigurationException(sprintf(
+                'The %s ESB credential of the "%s" connection is set to "login", but only %s may log in: '
+                .'the ESB allows one session per credential, so a second login would log the %s session out '
+                .'(ADR-009). Use "inherit", "static_token" or "basic".',
+                $family->value,
+                $this->connection,
+                $authFamily->value,
+                $authFamily->value,
+            ));
+        }
+
+        return $credential;
+    }
+
+    /**
+     * One family's own credential: its active row, then (default connection
+     * only) configuration under $configKey, field by field.
+     *
+     * @return array{mechanism: string, static_token: string|null, username: string|null, password: string|null, family: string}
+     */
+    private function credentialOf(EsbFamily $family, string $configKey, EsbAuthMechanism $fallback): array
+    {
+        $row = $this->connectionFor($family);
+        $configured = fn (string $field): mixed => $this->isDefault()
+            ? $this->config->get("{$configKey}.{$field}")
+            : null;
+
         return [
-            'mechanism' => $this->firstFilled(
-                $connection?->auth_mechanism,
-                $this->config->get('esb.auth.mechanism'),
-            ) ?? 'static_token',
-            'static_token' => $this->firstFilled(
-                $connection?->staticToken(),
-                $this->config->get('esb.auth.static_token'),
-            ),
-            'username' => $this->firstFilled(
-                $connection?->username(),
-                $this->config->get('esb.auth.username'),
-            ),
-            'password' => $this->firstFilled(
-                $connection?->password(),
-                $this->config->get('esb.auth.password'),
-            ),
+            'mechanism' => $this->firstFilled($row?->auth_mechanism, $configured('mechanism')) ?? $fallback->value,
+            'static_token' => $this->firstFilled($row?->staticToken(), $configured('static_token')),
+            'username' => $this->firstFilled($row?->username(), $configured('username')),
+            'password' => $this->firstFilled($row?->password(), $configured('password')),
+            'family' => $family->value,
         ];
     }
 
@@ -281,11 +321,15 @@ class EsbConnectionResolver
         return rtrim($connection->base_url, '/');
     }
 
-    private function authConnection(): ?EsbConnection
+    /**
+     * Where /auth/login lives, and the family every other family inherits
+     * its credential from.
+     */
+    public function authFamily(): EsbFamily
     {
-        $family = EsbFamily::tryFrom((string) $this->config->get('esb.auth.family'));
+        $family = $this->config->get('esb.auth.family');
 
-        return $family === null ? null : $this->connectionFor($family);
+        return (is_string($family) ? EsbFamily::tryFrom($family) : null) ?? EsbFamily::Core;
     }
 
     private function firstFilled(mixed ...$values): ?string

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Integrations\ESB;
 
+use App\Integrations\ESB\Auth\TokenManager;
 use App\Integrations\ESB\Clients\EsbClient;
 use App\Integrations\ESB\EsbFamily;
 use App\Integrations\ESB\Exceptions\EsbAuthenticationException;
@@ -468,7 +469,14 @@ class EsbClientTest extends TestCase
     #[Test]
     public function a_persistent_authentication_failure_gives_up(): void
     {
-        Http::fake(['*' => Http::response($this->failure('EC03100001', 'Unauthorized'))]);
+        config()->set('esb.auth.mechanism', 'login');
+        config()->set('esb.auth.username', 'gateway-integration');
+        config()->set('esb.auth.password', 'not-a-real-password');
+
+        Http::fake([
+            '*/auth/login' => Http::response($this->success(['accessToken' => 'token', 'refreshToken' => 'refresh'])),
+            '*' => Http::response($this->failure('EC03100001', 'Unauthorized')),
+        ]);
 
         $this->expectException(EsbAuthenticationException::class);
 
@@ -476,7 +484,201 @@ class EsbClientTest extends TestCase
             $this->client()->get(EsbFamily::Core, '/product/list', operation: 'product.list');
         } finally {
             // One initial attempt plus a single re-authenticated retry.
-            Http::assertSentCount(2);
+            $this->assertCount(2, Http::recorded(fn (Request $request): bool => str_contains($request->url(), '/product/list')));
+        }
+    }
+
+    #[Test]
+    public function a_rejected_static_token_is_not_retried(): void
+    {
+        // ADR-039: a static token cannot be renewed by the gateway, so sending
+        // the same one again only doubles the refusal.
+        Http::fake(['*' => Http::response($this->failure('EC03100001', 'Unauthorized'))]);
+
+        $this->expectException(EsbAuthenticationException::class);
+
+        try {
+            $this->client()->get(EsbFamily::Core, '/product/list', operation: 'product.list');
+        } finally {
+            Http::assertSentCount(1);
+        }
+    }
+
+    #[Test]
+    public function an_ec03100001_server_error_on_a_static_token_read_is_retried_as_a_read(): void
+    {
+        // The vendor also uses EC03100001 for "Internal Server Error"
+        // (docs/05-api-integration.md). With a 5xx it is a server failure, not
+        // a refused token, so a read gets its normal retry even though the
+        // static token cannot be renewed.
+        Http::fake(['*' => Http::sequence()
+            ->push($this->failure('EC03100001', 'Internal Server Error'), 503)
+            ->push($this->success())]);
+
+        $this->assertTrue($this->client()->get(EsbFamily::Core, '/product/list')->isSuccessful());
+
+        Http::assertSentCount(2);
+    }
+
+    #[Test]
+    public function an_ec03100001_server_error_on_a_static_token_write_is_not_retried(): void
+    {
+        Http::fake(['*' => Http::response($this->failure('EC03100001', 'Internal Server Error'), 503)]);
+
+        try {
+            $this->client()->post(EsbFamily::Core, '/purchase/purchase-request', ['x' => 1]);
+            $this->fail('Expected an EsbAuthenticationException.');
+        } catch (EsbAuthenticationException) {
+            // expected
+        }
+
+        Http::assertSentCount(1);
+    }
+
+    // ------------------------------------------------- per family (ADR-039)
+
+    private function useCoreLogin(): void
+    {
+        config()->set('esb.auth.mechanism', 'login');
+        config()->set('esb.auth.username', 'gateway-integration');
+        config()->set('esb.auth.password', 'not-a-real-password');
+        config()->set('esb.auth.families', []);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function loginSuccess(string $access = 'core-access'): array
+    {
+        return $this->success(['accessToken' => $access, 'refreshToken' => 'core-refresh']);
+    }
+
+    private function authorizationOf(string $pathFragment): ?string
+    {
+        $sent = Http::recorded(fn (Request $request): bool => str_contains($request->url(), $pathFragment))->last();
+
+        return $sent === null ? null : ($sent[0]->header('Authorization')[0] ?? null);
+    }
+
+    private function loginCount(): int
+    {
+        return Http::recorded(fn (Request $request): bool => str_ends_with($request->url(), '/auth/login'))->count();
+    }
+
+    #[Test]
+    public function core_is_sent_the_login_access_token(): void
+    {
+        $this->useCoreLogin();
+        Http::fake(['*/auth/login' => Http::response($this->loginSuccess()), '*' => Http::response($this->success())]);
+
+        $this->client()->get(EsbFamily::Core, '/product/list');
+
+        $this->assertSame('Bearer core-access', $this->authorizationOf('/product/list'));
+    }
+
+    #[Test]
+    public function a_family_that_inherits_is_sent_the_core_token(): void
+    {
+        // Regression for MasterMenu, MenuCategory, Promotion, SalesData and
+        // the OMS lookups: before ADR-039 they were all sent the Core token.
+        $this->useCoreLogin();
+        Http::fake(['*/auth/login' => Http::response($this->loginSuccess()), '*' => Http::response($this->success())]);
+
+        $this->client()->get(EsbFamily::Core, '/product/list');
+        $this->client()->get(EsbFamily::FnbBackend, '/corev1/master/get-menu-category');
+
+        $this->assertSame('Bearer core-access', $this->authorizationOf('/corev1/master/get-menu-category'));
+        $this->assertSame(1, $this->loginCount());
+    }
+
+    #[Test]
+    public function a_family_with_its_own_static_token_is_sent_it_while_core_keeps_logging_in(): void
+    {
+        $this->useCoreLogin();
+        config()->set('esb.auth.families.fnb_backend', ['mechanism' => 'static_token', 'static_token' => 'fnb-static']);
+        Http::fake(['*/auth/login' => Http::response($this->loginSuccess()), '*' => Http::response($this->success())]);
+
+        $this->client()->get(EsbFamily::FnbBackend, '/corev1/master/get-menu-category');
+        $this->client()->get(EsbFamily::Core, '/product/list');
+
+        $this->assertSame('Bearer fnb-static', $this->authorizationOf('/corev1/master/get-menu-category'));
+        $this->assertSame('Bearer core-access', $this->authorizationOf('/product/list'));
+    }
+
+    #[Test]
+    public function the_pos_family_is_sent_basic_auth(): void
+    {
+        $this->useCoreLogin();
+        config()->set('esb.auth.families.pos', ['mechanism' => 'basic', 'username' => 'backend', 'password' => 's3cret']);
+        config()->set('esb.overrides.pos', 'https://esb.example.test/pos');
+        Http::fake(['*' => Http::response($this->success())]);
+
+        $this->client()->postRead(EsbFamily::Pos, '/external/general/get-branch', ['companyCode' => 'X']);
+
+        $this->assertSame('Basic '.base64_encode('backend:s3cret'), $this->authorizationOf('/external/general/get-branch'));
+        $this->assertSame(0, $this->loginCount());
+    }
+
+    #[Test]
+    public function a_rejected_family_static_token_neither_retries_nor_logs_in_nor_drops_the_core_session(): void
+    {
+        $this->useCoreLogin();
+        config()->set('esb.auth.families.fnb_backend', ['mechanism' => 'static_token', 'static_token' => 'fnb-static']);
+        app(TokenManager::class)->storeTokens('core-access', 'core-refresh', 3600);
+        Http::fake(['*' => Http::response($this->failure('EC03100001', 'Unauthorized'))]);
+
+        try {
+            $this->client()->get(EsbFamily::FnbBackend, '/corev1/master/get-menu-category');
+            $this->fail('Expected an EsbAuthenticationException.');
+        } catch (EsbAuthenticationException) {
+            // expected
+        }
+
+        Http::assertSentCount(1);
+        $this->assertSame(0, $this->loginCount());
+        $this->assertSame('core-access', Cache::get('esb:token:staging_int')['access'] ?? null);
+    }
+
+    #[Test]
+    public function a_rejected_inherited_token_drops_the_core_session_and_retries_once(): void
+    {
+        // Regression: the ADR-009 recovery path still works through a family
+        // that inherits the Core session.
+        $this->useCoreLogin();
+        Http::fake([
+            '*/auth/login' => Http::sequence()
+                ->push($this->loginSuccess('token-1'))
+                ->push($this->loginSuccess('token-2')),
+            '*/corev1/master/get-menu-category' => Http::sequence()
+                ->push($this->failure('EC03100001', 'Invalid Token'))
+                ->push($this->success()),
+        ]);
+
+        $envelope = $this->client()->get(EsbFamily::FnbBackend, '/corev1/master/get-menu-category');
+
+        $this->assertTrue($envelope->isSuccessful());
+        $this->assertSame('Bearer token-2', $this->authorizationOf('/corev1/master/get-menu-category'));
+    }
+
+    #[Test]
+    public function a_basic_credential_never_reaches_the_integration_log(): void
+    {
+        config()->set('esb.auth.families.pos', ['mechanism' => 'basic', 'username' => 'backend-user-secret', 'password' => 'backend-pass-secret']);
+        config()->set('esb.overrides.pos', 'https://esb.example.test/pos');
+        Http::fake(['*' => Http::response($this->failure('EC03100001', 'Unauthorized'))]);
+
+        try {
+            $this->client()->postRead(EsbFamily::Pos, '/external/general/get-branch', []);
+        } catch (EsbAuthenticationException) {
+            // expected
+        }
+
+        $logged = json_encode(IntegrationLog::query()->get()->map->getAttributes()->all());
+
+        $this->assertIsString($logged);
+        $this->assertNotSame('[]', $logged);
+        foreach (['backend-user-secret', 'backend-pass-secret', base64_encode('backend-user-secret:backend-pass-secret')] as $secret) {
+            $this->assertStringNotContainsString($secret, $logged);
         }
     }
 

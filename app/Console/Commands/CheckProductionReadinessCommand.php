@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Integrations\ESB\Auth\EsbAuthMechanism;
 use App\Integrations\ESB\EsbConnectionResolver;
 use App\Integrations\ESB\EsbFamily;
 use App\Integrations\ESB\Exceptions\EsbConfigurationException;
@@ -45,6 +46,7 @@ class CheckProductionReadinessCommand extends Command
 
         $this->checkApplicationKey();
         $this->checkEsbCredentials($isProduction);
+        $this->checkFamilyCredentials($isProduction);
         $this->checkEsbEnvironmentMatchesApp($isProduction);
         $this->checkEffectiveConnections($isProduction);
 
@@ -141,9 +143,8 @@ class CheckProductionReadinessCommand extends Command
                 $report('ESB_AUTH_MECHANISM is "login" but ESB_PASSWORD is empty.');
             }
 
-            // Not a failure, but worth saying: a static key sidesteps the
-            // single-session constraint entirely (ADR-009).
-            $this->warnings[] = 'Using the login mechanism. A static API key avoids the ESB\'s one-active-session-per-credential constraint; ask the ESB team whether one is available.';
+            // No "prefer a static key" advice any more: the vendor documents
+            // that every Core endpoint takes a Login API token (ADR-039).
 
             return;
         }
@@ -154,6 +155,109 @@ class CheckProductionReadinessCommand extends Command
             'ESB_AUTH_MECHANISM is "%s". Expected "static_token" or "login".',
             is_scalar($mechanism) ? (string) $mechanism : gettype($mechanism),
         );
+    }
+
+    /**
+     * Each family's own credential, on every connection (ADR-039).
+     *
+     * checkEsbCredentials() reads the default connection's core settings from
+     * the environment. This one reads what each family is actually sent: a
+     * row on the connections screen, configuration, or core's credential for
+     * a family that inherits it. Only families with a base URL in the
+     * configured environment are checked: nothing is sent to the others.
+     *
+     * A setting no call can use is a problem everywhere. A credential that is
+     * merely missing follows checkEsbCredentials(): a problem in production,
+     * a warning elsewhere.
+     */
+    private function checkFamilyCredentials(bool $isProduction): void
+    {
+        $default = app(EsbConnectionResolver::class);
+
+        foreach ($default->connectionNames() as $name) {
+            $resolver = $default->forConnection($name);
+
+            foreach (EsbFamily::cases() as $family) {
+                // The default connection's core credential from the
+                // environment is checkEsbCredentials()'s job; only the
+                // vendor's login-only note is added here.
+                $fromEnvironment = $resolver->isDefault() && $family === $resolver->authFamily()
+                    && $resolver->connectionFor($family) === null;
+
+                $this->checkFamilyCredential($resolver, $family, $isProduction, reportMissing: ! $fromEnvironment);
+            }
+        }
+    }
+
+    private function checkFamilyCredential(EsbConnectionResolver $resolver, EsbFamily $family, bool $isProduction, bool $reportMissing = true): void
+    {
+        try {
+            $resolver->resolve($family);
+        } catch (EsbConfigurationException) {
+            return;
+        }
+
+        $where = $resolver->isDefault()
+            ? sprintf('The %s ESB credential', $family->value)
+            : sprintf('The %s ESB credential of the "%s" connection', $family->value, $resolver->connection());
+
+        try {
+            $auth = $resolver->auth($family);
+        } catch (EsbConfigurationException $exception) {
+            $this->problems[] = $exception->getMessage();
+
+            return;
+        }
+
+        // An inherited credential is the auth family's, checked on its own.
+        if ($auth['family'] !== $family->value) {
+            return;
+        }
+
+        $missing = match ($auth['mechanism']) {
+            EsbAuthMechanism::StaticToken->value => $this->filled($auth['static_token'])
+                ? null
+                : $this->credentialName($resolver, $family, ['STATIC_TOKEN']),
+            EsbAuthMechanism::Login->value, EsbAuthMechanism::Basic->value => $this->filled($auth['username']) && $this->filled($auth['password'])
+                ? null
+                : $this->credentialName($resolver, $family, ['USERNAME', 'PASSWORD']),
+            default => null,
+        };
+
+        if ($missing !== null && $reportMissing) {
+            $message = sprintf('%s is "%s" but %s is not set.', $where, $auth['mechanism'], $missing);
+
+            if ($isProduction) {
+                $this->problems[] = $message;
+            } else {
+                $this->warnings[] = $message;
+            }
+        }
+
+        if ($family === $resolver->authFamily() && $auth['mechanism'] === EsbAuthMechanism::StaticToken->value) {
+            $this->warnings[] = sprintf(
+                '%s is a static token, but the vendor documents that every Core endpoint takes an access token '
+                .'from the Login API, and a static token was refused on staging (ADR-039). Confirm it works, or switch to login.',
+                $where,
+            );
+        }
+    }
+
+    /**
+     * Where an operator sets a missing credential.
+     *
+     * @param  list<string>  $fields
+     */
+    private function credentialName(EsbConnectionResolver $resolver, EsbFamily $family, array $fields): string
+    {
+        if (! $resolver->isDefault()) {
+            return 'its credential on the ESB connections screen';
+        }
+
+        $prefix = $family === $resolver->authFamily() ? 'ESB_' : 'ESB_AUTH_'.strtoupper($family->value).'_';
+
+        return implode(' or ', array_map(static fn (string $field): string => $prefix.$field, $fields))
+            .' (or its row on the ESB connections screen)';
     }
 
     /**

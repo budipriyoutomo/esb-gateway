@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use App\Integrations\ESB\Auth\EsbAuthMechanism;
 use App\Integrations\ESB\EsbAdapters;
 use App\Integrations\ESB\EsbConnectionName;
+use App\Integrations\ESB\EsbConnectionResolver;
 use App\Integrations\ESB\EsbFamily;
 use App\Integrations\ESB\Exceptions\EsbConfigurationException;
 use App\Integrations\ESB\Exceptions\EsbException;
@@ -68,6 +70,8 @@ class EsbConnectionInspector
      *     probeAvailable: bool,
      *     source: string,
      *     authMechanism: string,
+     *     authMechanisms: list<string>,
+     *     effectiveAuth: array{mechanism: string|null, inherited: bool, error: string|null},
      *     hasCredential: bool,
      *     note: string|null
      * }>
@@ -90,7 +94,9 @@ class EsbConnectionInspector
                     'active' => false,
                     'probeAvailable' => false,
                     'source' => 'disabled',
-                    'authMechanism' => $row->auth_mechanism ?? 'static_token',
+                    'authMechanism' => $row->auth_mechanism ?? $this->defaultMechanism($resolver, $family),
+                    'authMechanisms' => $this->mechanismsFor($resolver, $family),
+                    'effectiveAuth' => $this->effectiveAuth($resolver, $family),
                     'hasCredential' => $row?->hasCredential() ?? false,
                     'note' => 'Disabled. The gateway refuses every call to this family until it is enabled again.',
                 ];
@@ -126,8 +132,13 @@ class EsbConnectionInspector
                 // the source.
                 'source' => $resolver->source($family),
                 // The edit form starts from this, so an unrelated edit does not
-                // flip a login connection to static_token.
-                'authMechanism' => $row->auth_mechanism ?? 'static_token',
+                // flip a login connection to static_token. A family with no
+                // row inherits the Core credential (ADR-039).
+                'authMechanism' => $row->auth_mechanism ?? $this->defaultMechanism($resolver, $family),
+                // What the edit form may offer: only the auth family logs in,
+                // only the others inherit (ADR-039, ADR-009).
+                'authMechanisms' => $this->mechanismsFor($resolver, $family),
+                'effectiveAuth' => $this->effectiveAuth($resolver, $family),
                 'hasCredential' => $row?->hasCredential() ?? false,
                 'note' => $note ?? ($probe === null
                     ? 'The vendor documents no health endpoint for this family, so connectivity cannot be probed.'
@@ -223,6 +234,44 @@ class EsbConnectionInspector
         return [
             'path' => $probe['path'],
             'query' => is_array($probe['query'] ?? null) ? $probe['query'] : [],
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function mechanismsFor(EsbConnectionResolver $resolver, EsbFamily $family): array
+    {
+        return EsbAuthMechanism::valuesFor(authFamily: $family === $resolver->authFamily());
+    }
+
+    private function defaultMechanism(EsbConnectionResolver $resolver, EsbFamily $family): string
+    {
+        return $family === $resolver->authFamily()
+            ? EsbAuthMechanism::StaticToken->value
+            : EsbAuthMechanism::Inherit->value;
+    }
+
+    /**
+     * The credential a family is actually sent (ADR-039): its own, or the
+     * auth family's when it inherits. Never the credential itself -- only the
+     * mechanism. A family whose stored setting cannot be used says why, so an
+     * operator does not learn it from a failed call.
+     *
+     * @return array{mechanism: string|null, inherited: bool, error: string|null}
+     */
+    private function effectiveAuth(EsbConnectionResolver $resolver, EsbFamily $family): array
+    {
+        try {
+            $auth = $resolver->auth($family);
+        } catch (EsbConfigurationException $exception) {
+            return ['mechanism' => null, 'inherited' => false, 'error' => $exception->getMessage()];
+        }
+
+        return [
+            'mechanism' => $auth['mechanism'],
+            'inherited' => $auth['family'] !== $family->value,
+            'error' => null,
         ];
     }
 }

@@ -138,18 +138,42 @@ placeholder for the family/environment base URL, not a literal.
 ESB authentication is entirely separate from application user authentication. See
 `docs/06-authentication-authorization.md`.
 
-The vendor supports three mechanisms:
+The credential depends on the **family of the host** being called (vendor sources read
+2026-12-21, ADR-039):
 
-1. **Username and password** — HTTP basic auth. Access is scoped to the permissions
-   granted to that ESB Core user.
-2. **API key / static token** — sent as `Authorization: Bearer {static token}`. Issued
-   and managed in ESB Core (https://erp.esb.co.id) or obtained from the project's PIC.
-   Privileges are configurable per key.
-3. **Access token** — obtained from the login endpoint, sent as
-   `Authorization: Bearer {access token}`.
+| Family (host) | Operations | Credential |
+| --- | --- | --- |
+| `core` (`services.esb.co.id/core`) | every operation except `/auth/login`, `/auth/session` | `Authorization: Bearer {accessToken}` from `POST /auth/login` |
+| `fnb_backend` (`core-api.esb.co.id`) | `/corev1/master/*`, `/corev1/promotion/`, `/extv1/promotion`, `/extv1/member`, `/extv1/push/sales-data`, `/corev1/shift-data/push`, `/corev1/sales/*`, `/extv1/sales/sales-menu-summary` | `Authorization: Bearer {Static token}` from the project PIC |
+| `fnb_backend` (exceptions) | `/extv1/master/branch`, `/extv1/master/voucher` | `Bearer {accessToken}` from the Login API |
+| `pos` (`esbcore.co.id`, `int-erp.esb.co.id`) | `/external/general/*`, `/external/push/sales-data`, `/external/push/shift-data` | `Authorization: Basic base64(backend_username:backend_password)` |
 
-An access token and a static token are **not interchangeable** despite sharing the
-`Bearer` scheme. Configuration must record which mechanism a connection uses.
+- The Core OpenAPI intro says: "Every endpoint except the Login API needs an access
+  token. The token is not issued separately; it always comes from the Login API." It
+  defines a `BasicAuth` scheme, but no Core operation uses it. The username and password
+  are not sent as Basic auth to Core; they are only exchanged at `/auth/login`.
+- An access token and a static token are **not interchangeable** despite sharing the
+  `Bearer` scheme. On staging, a static token was rejected by Core (`EC03100001`,
+  2026-09-29).
+- **Gateway behavior (ADR-039, since 2026-12-21).** Each request is sent the credential
+  of the family it calls: `EsbClient` uses `TokenManager::authorize($request, $family)`.
+  The mechanisms come from `EsbAuthMechanism`:
+  - `core` uses `login` or `static_token`.
+  - The other families use `inherit`, `static_token` or `basic`.
+  - A family with no mechanism of its own is `inherit`, which means it gets the Core
+    credential and shares the one Core login session. This is the default, and it is
+    what every family got before.
+  - For the `default` connection only, configuration (`ESB_AUTH_{FAMILY}_*`) fills in
+    what a row lacks.
+- **On `EC03100001`/HTTP 401**, the request is retried once with a new session only when
+  the family's effective mechanism is `login`. A rejected static token or Basic
+  credential is not retried, never triggers a login, and leaves the Core session
+  cached. This also applies to Core on `static_token`, which used to be retried once.
+  Exception: the vendor also uses `EC03100001` for "Internal Server Error". With HTTP 5xx
+  it is treated as a server failure, so a **read** keeps its normal retry budget. Writes
+  are never retried.
+- `POST /auth/session` (new in the Core document) checks an account's status with a
+  username and password and issues no token. The gateway does not use it.
 
 ### Login
 
@@ -203,8 +227,15 @@ Since 2026-09-30 the Core OpenAPI document also lists `POST /auth/refresh-token`
 JSON body `{ "token": "<refresh token>" }`, alongside this `GET`. It describes the `GET`
 as refreshing "using the authenticated user's current session", which is ambiguous about
 which token is the bearer. Nothing was changed: `TokenManager` still calls the `GET` with
-the refresh token, and falls back to a fresh login when refresh fails. `TBD` — ask the
-ESB team which refresh operation a server-to-server client should use.
+the refresh token, and falls back to a fresh login when refresh fails.
+
+Update 2026-12-21: the Core document now settles the bearer question. `GET /auth/refresh`
+takes `Authorization: Bearer {refreshToken}`. It returns the current access token
+unchanged, with a new refresh token, while that access token is still valid. Otherwise
+it issues a new access token. That is what `TokenManager` sends. `POST /auth/refresh-token`
+also takes the refresh token as the bearer, plus the current access token in the body
+field `token`, and always issues a new access token. Which of the two a server-to-server
+client should prefer remains `TBD`; no change is needed.
 
 ### Token lifetime
 
@@ -234,8 +265,10 @@ This is a hard constraint on the gateway's design:
   result rather than logging in themselves.
 - A human logging into the ESB Core web UI with the same credentials will invalidate the
   gateway's token. Use dedicated integration credentials, not a person's account.
-- Prefer a static API key over the login flow if the ESB team confirms one is available
-  for this project — it sidesteps the single-session problem entirely. This is `TBD`.
+- ~~Prefer a static API key over the login flow.~~ Superseded 2026-12-21 (ADR-039). The
+  vendor documents that every Core endpoint takes a Login API token, and a static token
+  was refused by Core on staging. Core uses login. A static token is for the families
+  documented with one (`fnb_backend`).
 
 ### Token storage
 

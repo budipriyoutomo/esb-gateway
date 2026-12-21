@@ -300,16 +300,30 @@ class EsbClient
 
             // A rejected token may simply mean another process logged in with
             // the same credentials and invalidated our session (ADR-009).
-            // Discard it and try once more with a freshly obtained token.
+            // Discard it and try once more with a freshly obtained token. Only
+            // a login session can be renewed: a static token or a Basic
+            // credential would be sent again unchanged, and its rejection says
+            // nothing about the Core session (ADR-039).
             if ($exception->shouldInvalidateToken() && ! $reauthenticated) {
-                $this->tokenManager->forget();
-                $reauthenticated = true;
-                $maxAttempts = max($maxAttempts, $attempt + 1);
+                $renewable = $this->tokenManager->forget($family);
 
-                continue;
+                if ($renewable) {
+                    $reauthenticated = true;
+                    $maxAttempts = max($maxAttempts, $attempt + 1);
+
+                    continue;
+                }
             }
 
-            if ($exception->isRetryable() && $isRead && $attempt < $maxAttempts) {
+            // The vendor also answers EC03100001 for "Internal Server Error"
+            // (docs/05-api-integration.md). With a 5xx it is a server failure,
+            // not a refused token, so a read keeps its normal retry even when
+            // the credential cannot be renewed. This decides only whether to
+            // retry; the failure is still classified on its code.
+            $serverFailure = $response->status() >= 500;
+
+            if (($exception->isRetryable() || ($exception->shouldInvalidateToken() && $serverFailure))
+                && $isRead && $attempt < $maxAttempts) {
                 $this->backoff($attempt);
 
                 continue;
@@ -337,8 +351,8 @@ class EsbClient
     {
         $url = $this->connectionResolver->resolve($family).'/'.ltrim($path, '/');
 
-        $request = Http::withToken($this->tokenManager->token())
-            ->acceptJson()
+        // Each host family is sent its own credential (ADR-039).
+        $request = $this->tokenManager->authorize(Http::acceptJson(), $family)
             ->connectTimeout((int) $this->config->get('esb.timeouts.connect', 5))
             ->timeout((int) $this->config->get('esb.timeouts.request', 30));
 

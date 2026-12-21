@@ -71,15 +71,27 @@ class SaveEsbConnection
                     'environment' => $environment,
                     'created' => $existing === null,
                     'changed' => $changed,
+                    // A mechanism is a name, not a secret, and "who switched
+                    // FnB to its own static token" is worth answering.
+                    'auth_mechanism' => [
+                        'from' => $existing?->auth_mechanism,
+                        'to' => $attributes['auth_mechanism'],
+                    ],
                 ],
             );
 
-            if (in_array('credentials', $changed, true)) {
+            $scope = $this->adapters->for($connectionName);
+
+            if ($family === $scope->resolver()->authFamily()
+                && array_intersect(['credentials', 'auth_mechanism'], $changed) !== []) {
                 // A token minted with the previous credential keeps working
                 // until it expires, so without this the change would look like
                 // it did nothing for up to an hour (ADR-009). Only this
                 // connection's token: the others' credentials did not change.
-                $this->adapters->for($connectionName)->tokenManager()->forget();
+                // Only the auth family's login session is cached (ADR-039):
+                // dropping it for another family's change would force a
+                // needless login, which logs out other sessions of the account.
+                $scope->tokenManager()->forget();
             }
 
             return $connection;
@@ -111,9 +123,12 @@ class SaveEsbConnection
         // Keep only the fields the chosen mechanism actually uses, so
         // switching from login to a static key does not leave a stale password
         // encrypted in the row forever.
-        $keep = $attributes['auth_mechanism'] === 'login'
-            ? ['username', 'password']
-            : ['static_token'];
+        // "inherit" keeps nothing: the family uses the Core credential.
+        $keep = match ($attributes['auth_mechanism']) {
+            'login', 'basic' => ['username', 'password'],
+            'static_token' => ['static_token'],
+            default => [],
+        };
 
         return array_filter(
             $credentials,

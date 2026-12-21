@@ -46,9 +46,51 @@ type Connection = {
     probeAvailable: boolean;
     source: ConnectionSource;
     authMechanism: string;
+    /** What this family may use (ADR-039): only core logs in, only the others inherit. */
+    authMechanisms: string[];
+    /** The credential the family is actually sent; never the credential itself. */
+    effectiveAuth: {
+        mechanism: string | null;
+        inherited: boolean;
+        error: string | null;
+    };
     hasCredential: boolean;
     note: string | null;
 };
+
+/** Labels for EsbAuthMechanism on the server. */
+const AUTH_MECHANISM_LABELS: Record<string, string> = {
+    login: 'Username and password (login)',
+    static_token: 'Static token',
+    basic: 'Basic auth (backend username and password)',
+    inherit: 'Same credential as core',
+};
+
+/** What the vendor documents for each host family (ADR-039). */
+const FAMILY_AUTH_HINT: Record<string, string> = {
+    core: 'ESB Core takes the access token of its Login API: use a dedicated integration account, never a person’s.',
+    fnb_backend:
+        'The vendor documents a static token from the ESB project PIC. Until one is issued, use the core credential.',
+    pos: 'The vendor documents Basic auth with a backend username and password from the ESB team.',
+    voucher:
+        'No operations are documented on this host any more; the core credential is the safe default.',
+};
+
+function effectiveAuthLabel(connection: Connection): string {
+    const { mechanism, inherited } = connection.effectiveAuth;
+    const label =
+        mechanism === null
+            ? 'Unusable'
+            : (AUTH_MECHANISM_LABELS[mechanism] ?? mechanism);
+
+    if (inherited) {
+        return `Same as core: ${label}`;
+    }
+
+    const stored = connection.hasCredential ? 'stored' : 'from environment';
+
+    return `${label}, ${stored}`;
+}
 
 type ProbeResult = {
     family: string;
@@ -307,13 +349,29 @@ export default function EsbConnectionsIndex({
                                         </span>
                                     </TableCell>
                                     <TableCell>
-                                        <span className="text-muted-foreground text-xs">
-                                            {connection.hasCredential
-                                                ? 'Stored'
-                                                : isDefault
-                                                  ? 'From environment'
-                                                  : 'Not stored'}
-                                        </span>
+                                        {connection.effectiveAuth.error ===
+                                        null ? (
+                                            <span className="text-muted-foreground text-xs">
+                                                {connection.hasCredential ||
+                                                isDefault ||
+                                                connection.effectiveAuth
+                                                    .inherited
+                                                    ? effectiveAuthLabel(
+                                                          connection,
+                                                      )
+                                                    : 'Not stored'}
+                                            </span>
+                                        ) : (
+                                            <span
+                                                className="text-destructive text-xs"
+                                                title={
+                                                    connection.effectiveAuth
+                                                        .error
+                                                }
+                                            >
+                                                Unusable credential setting
+                                            </span>
+                                        )}
                                     </TableCell>
                                     <TableCell>
                                         <Badge
@@ -600,17 +658,39 @@ function EditConnectionDialog({
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="static_token">
-                                        Static token
-                                    </SelectItem>
-                                    <SelectItem value="login">
-                                        Username and password
-                                    </SelectItem>
+                                    {connection.authMechanisms.map(
+                                        (mechanism) => (
+                                            <SelectItem
+                                                key={mechanism}
+                                                value={mechanism}
+                                            >
+                                                {AUTH_MECHANISM_LABELS[
+                                                    mechanism
+                                                ] ?? mechanism}
+                                            </SelectItem>
+                                        ),
+                                    )}
                                 </SelectContent>
                             </Select>
+                            {FAMILY_AUTH_HINT[connection.family] && (
+                                <p className="text-muted-foreground text-xs">
+                                    {FAMILY_AUTH_HINT[connection.family]}
+                                </p>
+                            )}
+                            {form.errors.auth_mechanism && (
+                                <p className="text-destructive text-xs">
+                                    {form.errors.auth_mechanism}
+                                </p>
+                            )}
                         </div>
 
-                        {form.data.auth_mechanism === 'static_token' ? (
+                        {form.data.auth_mechanism === 'inherit' ? (
+                            <p className="text-muted-foreground text-xs">
+                                Calls to {connection.family} are sent the core
+                                credential of this connection. Nothing is stored
+                                on this row.
+                            </p>
+                        ) : form.data.auth_mechanism === 'static_token' ? (
                             <div className="grid gap-2">
                                 <Label htmlFor="static_token">
                                     Static token
@@ -641,7 +721,11 @@ function EditConnectionDialog({
                         ) : (
                             <>
                                 <div className="grid gap-2">
-                                    <Label htmlFor="username">Username</Label>
+                                    <Label htmlFor="username">
+                                        {form.data.auth_mechanism === 'basic'
+                                            ? 'Backend username'
+                                            : 'Username'}
+                                    </Label>
                                     <Input
                                         id="username"
                                         autoComplete="off"
@@ -660,7 +744,11 @@ function EditConnectionDialog({
                                     )}
                                 </div>
                                 <div className="grid gap-2">
-                                    <Label htmlFor="password">Password</Label>
+                                    <Label htmlFor="password">
+                                        {form.data.auth_mechanism === 'basic'
+                                            ? 'Backend password'
+                                            : 'Password'}
+                                    </Label>
                                     <Input
                                         id="password"
                                         type="password"

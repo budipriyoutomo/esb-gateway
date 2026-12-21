@@ -3,8 +3,11 @@
 namespace Tests\Feature\Integrations\ESB;
 
 use App\Integrations\ESB\Auth\TokenManager;
+use App\Integrations\ESB\EsbAdapters;
+use App\Integrations\ESB\EsbFamily;
 use App\Integrations\ESB\Exceptions\EsbAuthenticationException;
 use App\Integrations\ESB\Exceptions\EsbConfigurationException;
+use App\Models\EsbConnection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -36,6 +39,7 @@ class TokenManagerTest extends TestCase
 
         Cache::flush();
         config()->set('esb.environment', 'staging_int');
+        config()->set('esb.auth.families', []);
     }
 
     private function useLoginMechanism(): void
@@ -314,5 +318,185 @@ class TokenManagerTest extends TestCase
         $this->assertStringNotContainsString('super-secret-access', $written);
         $this->assertStringNotContainsString('super-secret-refresh', $written);
         $this->assertStringNotContainsString('not-a-real-password', $written);
+    }
+
+    // ------------------------------------------------- per family (ADR-039)
+
+    /**
+     * Send one request through authorize() and return the Authorization
+     * header the ESB would have seen.
+     */
+    private function authorizationSentFor(EsbFamily $family, ?TokenManager $manager = null): string
+    {
+        ($manager ?? $this->manager())
+            ->authorize(Http::acceptJson(), $family)
+            ->get("https://esb.example.test/{$family->value}/probe");
+
+        $sent = Http::recorded(fn (Request $request): bool => str_contains($request->url(), "/{$family->value}/probe"))->last();
+        $this->assertNotNull($sent, "No request was sent to {$family->value}.");
+
+        return $sent[0]->header('Authorization')[0] ?? '';
+    }
+
+    private function fakeEsb(): void
+    {
+        Http::fake([
+            '*/auth/login' => Http::response($this->loginResponse('core-access', 'core-refresh')),
+            '*' => Http::response(['code' => 'EC03100000', 'status' => 'ok', 'message' => 'OK', 'result' => []]),
+        ]);
+    }
+
+    private function assertNoLogin(): void
+    {
+        Http::assertNotSent(fn (Request $request): bool => str_ends_with($request->url(), '/auth/login'));
+    }
+
+    #[Test]
+    public function core_is_authorized_with_the_shared_login_session(): void
+    {
+        $this->useLoginMechanism();
+        $this->fakeEsb();
+
+        $this->assertSame('Bearer core-access', $this->authorizationSentFor(EsbFamily::Core));
+
+        // The cache key of ADR-009/ADR-035 is unchanged.
+        $this->assertSame('core-access', Cache::get('esb:token:staging_int')['access'] ?? null);
+    }
+
+    #[Test]
+    public function a_family_that_inherits_reuses_the_core_session_without_a_second_login(): void
+    {
+        // Regression: before ADR-039 every family was sent the Core token.
+        $this->useLoginMechanism();
+        $this->fakeEsb();
+
+        $manager = $this->manager();
+
+        $this->assertSame('Bearer core-access', $this->authorizationSentFor(EsbFamily::Core, $manager));
+        $this->assertSame('Bearer core-access', $this->authorizationSentFor(EsbFamily::FnbBackend, $manager));
+
+        Http::assertSentCount(3);
+        $this->assertCount(1, Http::recorded(fn (Request $request): bool => str_ends_with($request->url(), '/auth/login')));
+    }
+
+    #[Test]
+    public function a_family_with_its_own_static_token_is_sent_that_token_and_never_logs_in(): void
+    {
+        $this->useLoginMechanism();
+        config()->set('esb.auth.families.fnb_backend', ['mechanism' => 'static_token', 'static_token' => 'fnb-static']);
+        $this->fakeEsb();
+
+        $this->assertSame('Bearer fnb-static', $this->authorizationSentFor(EsbFamily::FnbBackend));
+        $this->assertNoLogin();
+    }
+
+    #[Test]
+    public function a_family_on_basic_auth_is_sent_its_backend_credential_and_never_logs_in(): void
+    {
+        $this->useLoginMechanism();
+        config()->set('esb.auth.families.pos', ['mechanism' => 'basic', 'username' => 'backend', 'password' => 's3cret']);
+        $this->fakeEsb();
+
+        $this->assertSame(
+            'Basic '.base64_encode('backend:s3cret'),
+            $this->authorizationSentFor(EsbFamily::Pos),
+        );
+        $this->assertNoLogin();
+    }
+
+    #[Test]
+    public function a_missing_family_static_token_names_the_family_and_where_to_set_it(): void
+    {
+        config()->set('esb.auth.families.fnb_backend', ['mechanism' => 'static_token']);
+        Http::fake();
+
+        try {
+            $this->manager()->authorize(Http::acceptJson(), EsbFamily::FnbBackend);
+            $this->fail('Expected an EsbConfigurationException.');
+        } catch (EsbConfigurationException $exception) {
+            $this->assertStringContainsString('fnb_backend', $exception->getMessage());
+            $this->assertStringContainsString('ESB_AUTH_FNB_BACKEND_STATIC_TOKEN', $exception->getMessage());
+        }
+
+        Http::assertNothingSent();
+    }
+
+    #[Test]
+    public function a_missing_static_token_on_a_named_connection_names_the_connection(): void
+    {
+        EsbConnection::query()->create([
+            'connection' => 'db2', 'family' => 'core', 'environment' => 'staging_int',
+            'base_url' => 'https://esb.example.test/db2-core', 'auth_mechanism' => 'static_token',
+            'credentials' => ['static_token' => 'db2-core'], 'is_active' => true,
+        ]);
+        EsbConnection::query()->create([
+            'connection' => 'db2', 'family' => 'fnb_backend', 'environment' => 'staging_int',
+            'base_url' => 'https://esb.example.test/db2-fnb', 'auth_mechanism' => 'static_token',
+            'credentials' => null, 'is_active' => true,
+        ]);
+
+        $this->expectException(EsbConfigurationException::class);
+        $this->expectExceptionMessageMatches('/fnb_backend.*"db2"/s');
+
+        app(EsbAdapters::class)->for('db2')->tokenManager()
+            ->authorize(Http::acceptJson(), EsbFamily::FnbBackend);
+    }
+
+    #[Test]
+    public function basic_auth_without_a_password_is_a_configuration_error_that_does_not_echo_the_username(): void
+    {
+        config()->set('esb.auth.families.pos', ['mechanism' => 'basic', 'username' => 'backend-user-secret']);
+        Http::fake();
+
+        try {
+            $this->manager()->authorize(Http::acceptJson(), EsbFamily::Pos);
+            $this->fail('Expected an EsbConfigurationException.');
+        } catch (EsbConfigurationException $exception) {
+            $this->assertStringContainsString('pos', $exception->getMessage());
+            $this->assertStringContainsString('ESB_AUTH_POS_USERNAME or ESB_AUTH_POS_PASSWORD', $exception->getMessage());
+            $this->assertStringNotContainsString('backend-user-secret', $exception->getMessage());
+        }
+
+        Http::assertNothingSent();
+    }
+
+    #[Test]
+    public function forgetting_an_inheriting_family_drops_the_core_session(): void
+    {
+        $this->useLoginMechanism();
+        $manager = $this->manager();
+        $manager->storeTokens('core-access', 'core-refresh', 3600);
+
+        $manager->forget(EsbFamily::FnbBackend);
+
+        $this->assertNull(Cache::get('esb:token:staging_int'));
+    }
+
+    #[Test]
+    public function forgetting_a_family_with_its_own_credential_leaves_the_core_session_alone(): void
+    {
+        // A rejected FnB static token says nothing about the Core session.
+        $this->useLoginMechanism();
+        config()->set('esb.auth.families.fnb_backend', ['mechanism' => 'static_token', 'static_token' => 'fnb-static']);
+        config()->set('esb.auth.families.pos', ['mechanism' => 'basic', 'username' => 'backend', 'password' => 's3cret']);
+        $manager = $this->manager();
+        $manager->storeTokens('core-access', 'core-refresh', 3600);
+
+        $manager->forget(EsbFamily::FnbBackend);
+        $manager->forget(EsbFamily::Pos);
+
+        $this->assertSame('core-access', Cache::get('esb:token:staging_int')['access'] ?? null);
+    }
+
+    #[Test]
+    public function forget_without_a_family_still_drops_the_core_session(): void
+    {
+        $this->useLoginMechanism();
+        $manager = $this->manager();
+        $manager->storeTokens('core-access', 'core-refresh', 3600);
+
+        $manager->forget();
+
+        $this->assertNull(Cache::get('esb:token:staging_int'));
     }
 }

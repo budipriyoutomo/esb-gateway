@@ -381,4 +381,27 @@ class NamedEsbConnectionTest extends TestCase
 
         app(EsbAdapters::class)->for('db2')->make(PurchaseRequestMapper::class);
     }
+
+    #[Test]
+    public function a_named_connection_sends_each_family_its_own_credential(): void
+    {
+        // ADR-039: token 1 and token 2 of ADR-035 can differ per family.
+        $this->db2Row();
+        $this->db2Row([
+            'family' => 'fnb_backend',
+            'base_url' => 'https://esb.example.test/db2-fnb',
+            'credentials' => ['static_token' => 'fnb-db2'],
+        ]);
+        config()->set('esb.auth.families.fnb_backend', ['mechanism' => 'static_token', 'static_token' => 'fnb-env']);
+        Http::fake(['*' => Http::response($this->okEnvelope())]);
+
+        $client = app(EsbAdapters::class)->for('db2')->client();
+        $client->get(EsbFamily::Core, '/product/list');
+        $client->get(EsbFamily::FnbBackend, '/corev1/master/get-menu-category');
+
+        Http::assertSent(fn (Request $request): bool => str_starts_with($request->url(), self::DB2_CORE)
+            && $request->hasHeader('Authorization', 'Bearer token-db2'));
+        Http::assertSent(fn (Request $request): bool => str_starts_with($request->url(), 'https://esb.example.test/db2-fnb')
+            && $request->hasHeader('Authorization', 'Bearer fnb-db2'));
+    }
 }

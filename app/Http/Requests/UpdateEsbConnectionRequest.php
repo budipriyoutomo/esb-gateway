@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Authorization\Permission;
+use App\Integrations\ESB\Auth\EsbAuthMechanism;
 use App\Integrations\ESB\EsbConnectionName;
 use App\Integrations\ESB\EsbConnectionResolver;
 use App\Integrations\ESB\EsbFamily;
@@ -28,7 +29,16 @@ class UpdateEsbConnectionRequest extends FormRequest
      */
     public function rules(): array
     {
-        $usingLogin = $this->input('auth_mechanism') === 'login';
+        // login and basic both carry a username and password.
+        $takesUsername = in_array($this->input('auth_mechanism'), ['login', 'basic'], true);
+
+        // Only the auth family may log in, and only the others may inherit
+        // its credential (ADR-039, ADR-009). An unknown family matches neither
+        // and is refused by the route.
+        $family = EsbFamily::tryFrom((string) $this->route('family'));
+        $mechanisms = EsbAuthMechanism::valuesFor(
+            authFamily: $family === null || $family === app(EsbConnectionResolver::class)->authFamily(),
+        );
 
         return [
             // Which named connection this row belongs to (ADR-035). Absent
@@ -41,7 +51,7 @@ class UpdateEsbConnectionRequest extends FormRequest
             // person can introduce it by hand.
             'base_url' => ['required', 'string', 'url', 'starts_with:https://', 'max:2048'],
 
-            'auth_mechanism' => ['required', Rule::in(['static_token', 'login'])],
+            'auth_mechanism' => ['required', Rule::in($mechanisms)],
 
             // Credentials are write-only, so the form cannot pre-fill them and
             // they come back empty on every later edit. Empty therefore means
@@ -50,8 +60,8 @@ class UpdateEsbConnectionRequest extends FormRequest
             // the login fields are only required when nothing is stored yet:
             // a later edit cannot resupply what it is never shown.
             'static_token' => ['nullable', 'string', 'max:4096'],
-            'username' => [$usingLogin && ! $this->hasStored('username') ? 'required' : 'nullable', 'string', 'max:255'],
-            'password' => [$usingLogin && ! $this->hasStored('password') ? 'required' : 'nullable', 'string', 'max:255'],
+            'username' => [$takesUsername && ! $this->hasStored('username') ? 'required' : 'nullable', 'string', 'max:255'],
+            'password' => [$takesUsername && ! $this->hasStored('password') ? 'required' : 'nullable', 'string', 'max:255'],
 
             'is_active' => ['required', 'boolean'],
         ];
@@ -63,9 +73,39 @@ class UpdateEsbConnectionRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'auth_mechanism.in' => $this->mechanismRefusal(),
             'base_url.starts_with' => 'The base URL must use HTTPS. Plain HTTP would send the ESB credential and ERP data in clear text.',
             'connection.regex' => 'A connection name is a lowercase slug: a letter, then letters, digits, "-" or "_", at most 32 characters.',
         ];
+    }
+
+    /**
+     * Why a mechanism was refused, for the two refusals an operator can
+     * plausibly make (ADR-039). Anything else is simply not a mechanism.
+     */
+    private function mechanismRefusal(): string
+    {
+        $family = EsbFamily::tryFrom((string) $this->route('family'));
+        $authFamily = app(EsbConnectionResolver::class)->authFamily();
+        $mechanism = $this->input('auth_mechanism');
+
+        if ($family !== null && $family !== $authFamily && $mechanism === EsbAuthMechanism::Login->value) {
+            return sprintf(
+                'Only the %1$s family can log in: the ESB allows one session per account, so a second login '
+                .'would log the %1$s session out. Use "Same credential as %1$s", a static token or Basic auth.',
+                $authFamily->value,
+            );
+        }
+
+        if ($family === $authFamily && $mechanism === EsbAuthMechanism::Inherit->value) {
+            return sprintf(
+                'The %1$s family is the credential the other families inherit, so it cannot inherit. '
+                .'Use a username and password (login) or a static token.',
+                $authFamily->value,
+            );
+        }
+
+        return 'The selected auth mechanism is invalid.';
     }
 
     public function existingConnection(): ?EsbConnection

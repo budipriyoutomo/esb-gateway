@@ -199,4 +199,125 @@ class ProductionReadinessTest extends TestCase
         // local, or nobody will run it before deploying.
         $this->artisan('app:check-production-readiness')->assertSuccessful();
     }
+
+    // ------------------------------------------ credentials per family (ADR-039)
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function row(string $family, array $attributes, string $connection = 'default', string $environment = 'production'): void
+    {
+        EsbConnection::query()->create(array_merge([
+            'connection' => $connection,
+            'family' => $family,
+            'environment' => $environment,
+            'base_url' => "https://esb.example.test/{$connection}/{$family}",
+            'auth_mechanism' => 'inherit',
+            'credentials' => null,
+            'is_active' => true,
+        ], $attributes));
+    }
+
+    #[Test]
+    public function core_on_a_static_token_is_a_warning_because_the_vendor_documents_login_only(): void
+    {
+        $this->configureSafeProduction();
+
+        $this->artisan('app:check-production-readiness')
+            ->expectsOutputToContain('Login API')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function families_that_inherit_a_complete_core_credential_pass(): void
+    {
+        // Regression: every install today has its non-core families on
+        // "inherit" after the ADR-039 migration.
+        $this->configureSafeProduction();
+        $this->row('fnb_backend', ['auth_mechanism' => 'inherit']);
+        $this->row('pos', ['auth_mechanism' => 'inherit']);
+
+        $this->artisan('app:check-production-readiness')
+            ->doesntExpectOutputToContain('fnb_backend')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function a_family_static_token_that_is_missing_fails_in_production(): void
+    {
+        $this->configureSafeProduction();
+        config()->set('esb.auth.families.fnb_backend', ['mechanism' => 'static_token']);
+
+        $this->artisan('app:check-production-readiness')
+            // One expectation per line: a line satisfies only one of them.
+            ->expectsOutputToContain('The fnb_backend ESB credential is "static_token" but ESB_AUTH_FNB_BACKEND_STATIC_TOKEN')
+            ->assertFailed();
+    }
+
+    #[Test]
+    public function a_missing_family_credential_is_only_a_warning_outside_production(): void
+    {
+        config()->set('app.env', 'local');
+        config()->set('esb.environment', 'staging_int');
+        config()->set('esb.auth.families.fnb_backend', ['mechanism' => 'static_token']);
+
+        $this->artisan('app:check-production-readiness')
+            ->expectsOutputToContain('fnb_backend')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function basic_auth_without_a_password_on_a_named_connection_fails_and_names_it(): void
+    {
+        $this->configureSafeProduction();
+        $this->row('core', ['auth_mechanism' => 'static_token', 'credentials' => ['static_token' => 'db2-token']], 'db2');
+        $this->row('pos', ['auth_mechanism' => 'basic', 'credentials' => ['username' => 'backend']], 'db2');
+
+        $this->artisan('app:check-production-readiness')
+            ->expectsOutputToContain('The pos ESB credential of the "db2" connection is "basic"')
+            ->assertFailed();
+    }
+
+    #[Test]
+    public function a_named_connection_logging_in_without_a_password_fails(): void
+    {
+        $this->configureSafeProduction();
+        $this->row('core', ['auth_mechanism' => 'login', 'credentials' => ['username' => 'db2-user']], 'db2');
+
+        $this->artisan('app:check-production-readiness')
+            ->expectsOutputToContain('"db2"')
+            ->assertFailed();
+    }
+
+    #[Test]
+    public function a_family_left_on_login_fails_even_outside_production(): void
+    {
+        // A setting nothing can use is broken everywhere, not just in
+        // production (one session per account, ADR-009).
+        config()->set('app.env', 'local');
+        config()->set('esb.environment', 'staging_int');
+        $this->row('fnb_backend', [
+            'auth_mechanism' => 'login',
+            'credentials' => ['username' => 'u', 'password' => 'p'],
+        ], environment: 'staging_int');
+
+        $this->artisan('app:check-production-readiness')
+            ->expectsOutputToContain('only core may log in')
+            ->assertFailed();
+    }
+
+    #[Test]
+    public function core_on_login_is_not_told_to_prefer_a_static_key(): void
+    {
+        // ADR-039: the vendor documents that Core takes only Login API tokens,
+        // so the old "ask for a static key" advice points the wrong way.
+        $this->configureSafeProduction();
+        config()->set('esb.auth.mechanism', 'login');
+        config()->set('esb.auth.username', 'gateway-integration');
+        config()->set('esb.auth.password', 'not-a-real-password');
+
+        $this->artisan('app:check-production-readiness')
+            ->doesntExpectOutputToContain('static API key')
+            ->assertSuccessful();
+    }
 }

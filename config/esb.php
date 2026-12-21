@@ -34,10 +34,11 @@ return [
     | "static_token" sends a long-lived API key as a bearer token. "login"
     | exchanges a username and password for an access token.
     |
-    | static_token is preferred where the ESB team can issue a key: the ESB
-    | permits only one active session per credential, so the login flow needs a
-    | shared, locked token cache to stop concurrent logins invalidating each
-    | other (ADR-009).
+    | The ESB permits only one active session per credential, so the login flow
+    | needs a shared, locked token cache to stop concurrent logins invalidating
+    | each other (ADR-009). The vendor documents that every Core endpoint takes
+    | a Login API token, and a static token was refused on staging, so "login"
+    | is the expected choice here (ADR-039).
     |
     */
 
@@ -49,7 +50,36 @@ return [
 
         // Where the login flow authenticates. The vendor documents the auth
         // endpoints under the Core base URLs for both ESB Core and ESB OMS.
+        // The settings above are this family's credential.
         'family' => 'core',
+
+        // Every other family's own credential (ADR-039), for the default
+        // connection only; a row on the ESB connections screen outranks it,
+        // field by field. An empty mechanism means "inherit": the family is
+        // sent the credential above, as before ADR-039. The vendor documents a
+        // static token from the project PIC for fnb_backend and Basic auth
+        // (backend username and password) for pos. "login" is refused here:
+        // one session per credential (ADR-009).
+        'families' => [
+            'fnb_backend' => [
+                'mechanism' => env('ESB_AUTH_FNB_BACKEND_MECHANISM'),
+                'static_token' => env('ESB_AUTH_FNB_BACKEND_STATIC_TOKEN'),
+                'username' => env('ESB_AUTH_FNB_BACKEND_USERNAME'),
+                'password' => env('ESB_AUTH_FNB_BACKEND_PASSWORD'),
+            ],
+            'pos' => [
+                'mechanism' => env('ESB_AUTH_POS_MECHANISM'),
+                'static_token' => env('ESB_AUTH_POS_STATIC_TOKEN'),
+                'username' => env('ESB_AUTH_POS_USERNAME'),
+                'password' => env('ESB_AUTH_POS_PASSWORD'),
+            ],
+            'voucher' => [
+                'mechanism' => env('ESB_AUTH_VOUCHER_MECHANISM'),
+                'static_token' => env('ESB_AUTH_VOUCHER_STATIC_TOKEN'),
+                'username' => env('ESB_AUTH_VOUCHER_USERNAME'),
+                'password' => env('ESB_AUTH_VOUCHER_PASSWORD'),
+            ],
+        ],
     ],
 
     /*

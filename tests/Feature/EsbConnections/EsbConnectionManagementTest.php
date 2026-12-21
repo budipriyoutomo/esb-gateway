@@ -166,6 +166,99 @@ class EsbConnectionManagementTest extends TestCase
     }
 
     #[Test]
+    public function a_non_core_family_can_be_saved_as_inherit_with_no_credential(): void
+    {
+        // ADR-039: the data migration sets every non-core row to "inherit", so
+        // the form must accept it back, or those rows could not be edited.
+        $this->actingAs($this->userWithRole(Role::ItAdmin))
+            ->put(
+                route('esb-connections.update', ['family' => 'fnb_backend']),
+                $this->payload([
+                    'base_url' => 'https://esb.example.test/fnb',
+                    'auth_mechanism' => 'inherit',
+                    'static_token' => 'ignored',
+                ]),
+            )
+            ->assertSessionHasNoErrors();
+
+        $row = EsbConnection::query()->sole();
+
+        $this->assertSame('inherit', $row->auth_mechanism);
+        $this->assertFalse($row->hasCredential());
+    }
+
+    #[Test]
+    public function switching_a_family_to_inherit_drops_its_stored_credential(): void
+    {
+        $admin = $this->userWithRole(Role::ItAdmin);
+        $url = route('esb-connections.update', ['family' => 'fnb_backend']);
+
+        $this->actingAs($admin)->put($url, $this->payload(['base_url' => 'https://esb.example.test/fnb']));
+        $this->assertTrue(EsbConnection::query()->sole()->hasCredential());
+
+        $this->actingAs($admin)->put($url, $this->payload([
+            'base_url' => 'https://esb.example.test/fnb',
+            'auth_mechanism' => 'inherit',
+            'static_token' => '',
+        ]));
+
+        $this->assertFalse(EsbConnection::query()->sole()->hasCredential());
+    }
+
+    #[Test]
+    public function a_non_core_family_cannot_log_in(): void
+    {
+        // One session per credential (ADR-009): only the auth family logs in.
+        $this->actingAs($this->userWithRole(Role::ItAdmin))
+            ->put(
+                route('esb-connections.update', ['family' => 'fnb_backend']),
+                $this->payload(['auth_mechanism' => 'login', 'username' => 'u', 'password' => 'p']),
+            )
+            ->assertSessionHasErrors([
+                // Say why, not just "invalid": an operator will otherwise try
+                // the same account again and log the Core session out.
+                'auth_mechanism' => 'Only the core family can log in: the ESB allows one session per account, '
+                    .'so a second login would log the core session out. Use "Same credential as core", a static token or Basic auth.',
+            ]);
+    }
+
+    #[Test]
+    public function the_basic_mechanism_requires_and_keeps_a_username_and_password(): void
+    {
+        $admin = $this->userWithRole(Role::ItAdmin);
+        $url = route('esb-connections.update', ['family' => 'pos']);
+        $base = ['base_url' => 'https://esb.example.test/pos', 'auth_mechanism' => 'basic', 'is_active' => true];
+
+        $this->actingAs($admin)->put($url, $base)->assertSessionHasErrors(['username', 'password']);
+
+        $this->actingAs($admin)
+            ->put($url, $base + ['username' => 'backend', 'password' => 's3cret'])
+            ->assertSessionHasNoErrors();
+
+        $row = EsbConnection::query()->sole();
+        $this->assertSame('basic', $row->auth_mechanism);
+        $this->assertSame('backend', $row->username());
+        $this->assertSame('s3cret', $row->password());
+
+        // Write-only: a later edit sends the fields empty and keeps them.
+        $this->actingAs($admin)
+            ->put($url, $base + ['username' => '', 'password' => ''])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('s3cret', $row->refresh()->password());
+    }
+
+    #[Test]
+    public function the_core_family_cannot_inherit(): void
+    {
+        $this->actingAs($this->userWithRole(Role::ItAdmin))
+            ->put(
+                route('esb-connections.update', ['family' => 'core']),
+                $this->payload(['auth_mechanism' => 'inherit']),
+            )
+            ->assertSessionHasErrors('auth_mechanism');
+    }
+
+    #[Test]
     public function the_login_mechanism_requires_a_username_and_password(): void
     {
         $this->actingAs($this->userWithRole(Role::ItAdmin))
@@ -362,7 +455,26 @@ class EsbConnectionManagementTest extends TestCase
             ->get(route('esb-connections.index'))
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->where('connections.0.authMechanism', 'login')
-                ->where('connections.1.authMechanism', 'static_token'),
+                // A family with no row inherits the Core credential (ADR-039).
+                // Starting its form on static_token would save a family that
+                // needs a token nobody typed.
+                ->where('connections.1.family', 'voucher')
+                ->where('connections.1.authMechanism', 'inherit')
+                ->where('connections.2.family', 'fnb_backend')
+                ->where('connections.2.authMechanism', 'inherit'),
+            );
+    }
+
+    #[Test]
+    public function the_screen_says_which_mechanisms_each_family_offers(): void
+    {
+        $this->actingAs($this->userWithRole(Role::ItAdmin))
+            ->get(route('esb-connections.index'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('connections.0.family', 'core')
+                ->where('connections.0.authMechanisms', ['login', 'static_token'])
+                ->where('connections.3.family', 'pos')
+                ->where('connections.3.authMechanisms', ['inherit', 'static_token', 'basic']),
             );
     }
 
@@ -589,5 +701,128 @@ class EsbConnectionManagementTest extends TestCase
             'https://esb.example.test/core-again',
             EsbConnection::query()->sole()->base_url,
         );
+    }
+
+    // -------------------------------------------------- per family (ADR-039)
+
+    #[Test]
+    public function switching_basic_to_a_static_token_drops_the_stored_username_and_password(): void
+    {
+        $admin = $this->userWithRole(Role::ItAdmin);
+        $url = route('esb-connections.update', ['family' => 'pos']);
+
+        $this->actingAs($admin)->put($url, [
+            'base_url' => 'https://esb.example.test/pos', 'auth_mechanism' => 'basic',
+            'username' => 'backend', 'password' => 's3cret', 'is_active' => true,
+        ]);
+        $this->actingAs($admin)->put($url, [
+            'base_url' => 'https://esb.example.test/pos', 'auth_mechanism' => 'static_token',
+            'static_token' => 'pos-token', 'is_active' => true,
+        ])->assertSessionHasNoErrors();
+
+        $row = EsbConnection::query()->sole();
+        $this->assertSame('pos-token', $row->staticToken());
+        $this->assertNull($row->username());
+        $this->assertNull($row->password());
+    }
+
+    #[Test]
+    public function a_stored_basic_credential_is_never_returned_to_the_browser(): void
+    {
+        $admin = $this->userWithRole(Role::ItAdmin);
+        $this->actingAs($admin)->put(route('esb-connections.update', ['family' => 'pos']), [
+            'base_url' => 'https://esb.example.test/pos', 'auth_mechanism' => 'basic',
+            'username' => 'backend-user-secret', 'password' => 'backend-pass-secret', 'is_active' => true,
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('esb-connections.index'));
+
+        $response->assertOk();
+        $response->assertDontSee('backend-user-secret');
+        $response->assertDontSee('backend-pass-secret');
+        $response->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('connections.3.family', 'pos')
+            ->where('connections.3.hasCredential', true),
+        );
+    }
+
+    #[Test]
+    public function the_audit_row_records_the_mechanism_change_but_never_the_credential(): void
+    {
+        $admin = $this->userWithRole(Role::ItAdmin);
+        $url = route('esb-connections.update', ['family' => 'fnb_backend']);
+
+        $this->actingAs($admin)->put($url, $this->payload([
+            'base_url' => 'https://esb.example.test/fnb', 'auth_mechanism' => 'inherit', 'static_token' => '',
+        ]));
+        $this->actingAs($admin)->put($url, $this->payload([
+            'base_url' => 'https://esb.example.test/fnb', 'static_token' => 'fnb-secret-token',
+        ]));
+
+        $audit = AuditLog::query()->latest('id')->firstOrFail();
+
+        $this->assertSame(['from' => 'inherit', 'to' => 'static_token'], $audit->metadata['auth_mechanism']);
+        $this->assertSame('default', $audit->metadata['connection']);
+        $this->assertStringNotContainsString('fnb-secret-token', $audit->toJson());
+    }
+
+    #[Test]
+    public function changing_another_familys_credential_keeps_the_core_session(): void
+    {
+        // Only the core login session is cached. Dropping it for an FnB token
+        // change would force a needless login, which logs out any other
+        // session of the same account (ADR-009).
+        Cache::put('esb:token:staging_int', ['access' => 'core-access', 'refresh' => null, 'expires_at' => now()->addHour()->timestamp], 3600);
+        $admin = $this->userWithRole(Role::ItAdmin);
+
+        $this->actingAs($admin)->put(route('esb-connections.update', ['family' => 'fnb_backend']), $this->payload([
+            'base_url' => 'https://esb.example.test/fnb', 'static_token' => 'fnb-token',
+        ]));
+        $this->actingAs($admin)->put(route('esb-connections.update', ['family' => 'fnb_backend']), $this->payload([
+            'base_url' => 'https://esb.example.test/fnb', 'auth_mechanism' => 'inherit', 'static_token' => '',
+        ]));
+        $this->actingAs($admin)->delete(route('esb-connections.destroy', ['family' => 'fnb_backend']));
+
+        $this->assertSame('core-access', Cache::get('esb:token:staging_int')['access'] ?? null);
+    }
+
+    #[Test]
+    public function the_screen_shows_each_familys_effective_credential(): void
+    {
+        config()->set('esb.auth.mechanism', 'login');
+        config()->set('esb.auth.username', 'gw');
+        config()->set('esb.auth.password', 'pw');
+        $admin = $this->userWithRole(Role::ItAdmin);
+        $this->actingAs($admin)->put(route('esb-connections.update', ['family' => 'pos']), [
+            'base_url' => 'https://esb.example.test/pos', 'auth_mechanism' => 'basic',
+            'username' => 'backend', 'password' => 's3cret', 'is_active' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('esb-connections.index'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('connections.0.effectiveAuth', ['mechanism' => 'login', 'inherited' => false, 'error' => null])
+                ->where('connections.2.family', 'fnb_backend')
+                ->where('connections.2.effectiveAuth', ['mechanism' => 'login', 'inherited' => true, 'error' => null])
+                ->where('connections.3.effectiveAuth', ['mechanism' => 'basic', 'inherited' => false, 'error' => null]),
+            );
+    }
+
+    #[Test]
+    public function the_screen_reports_a_family_credential_that_cannot_be_used(): void
+    {
+        // A row left on "login" (e.g. written before the migration ran).
+        EsbConnection::query()->create([
+            'connection' => 'default', 'family' => 'fnb_backend', 'environment' => 'staging_int',
+            'base_url' => 'https://esb.example.test/fnb', 'auth_mechanism' => 'login',
+            'credentials' => ['username' => 'u', 'password' => 'p'], 'is_active' => true,
+        ]);
+
+        $this->actingAs($this->userWithRole(Role::ItAdmin))
+            ->get(route('esb-connections.index'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('connections.2.effectiveAuth.mechanism', null)
+                ->where('connections.2.effectiveAuth.error', fn (string $error): bool => str_contains($error, 'only core may log in')),
+            );
     }
 }

@@ -56,10 +56,13 @@ class RevertEsbConnection
 
             $connection->delete();
 
-            if ($hadCredential) {
+            $scope = $this->adapters->for($connectionName);
+
+            if ($hadCredential && $family === $scope->resolver()->authFamily()) {
                 // Configuration may supply a different credential than the row
                 // did, so a token minted from the row must not outlive it.
-                $this->adapters->for($connectionName)->tokenManager()->forget();
+                // Only the auth family's login session is cached (ADR-039).
+                $scope->tokenManager()->forget();
             }
 
             return true;

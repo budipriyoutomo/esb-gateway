@@ -135,7 +135,8 @@ development. Documentation must remain a property of the project, not of any sin
 
 ## ADR-009 — Single Shared ESB Token, Cached in Redis Behind a Lock
 
-**Status:** Accepted — one token per named connection since ADR-035
+**Status:** Accepted — one token per named connection since ADR-035; since ADR-039 this
+is the Core login session only, and other families may use their own credential
 
 **Context**
 The ESB documentation states: "A successful API login will log you out of any existing
@@ -160,15 +161,17 @@ The single-session constraint makes a shared, coordinated token the only workabl
 - Cached tokens are invalidated immediately on `EC03100001`.
 
 **Open**
-If the ESB team can issue a static API key for this project, that mechanism avoids the
-single-session problem entirely and should be preferred. Marked `TBD` in
-`docs/05-api-integration.md`.
+~~If the ESB team can issue a static API key for this project, that mechanism avoids the
+single-session problem entirely and should be preferred.~~ Closed by ADR-039
+(2026-12-21): the vendor documents that every Core endpoint takes a Login API token, and
+a static token was refused by Core on staging. Core uses login; static tokens are for
+the families documented with one.
 
 ---
 
 ## ADR-010 — ESB Base URLs Modeled as Named Families
 
-**Status:** Accepted
+**Status:** Accepted — amended by ADR-039 (each family also has its own credential)
 
 **Decision**
 ESB base URLs are configured as a map of named families (Core, Voucher, FnB backend,
@@ -1734,7 +1737,8 @@ Facts from the code that constrain the setup:
 
 ## ADR-035 — Named ESB Connections, for Syncing Transactions Between Two ESB Databases
 
-**Status:** Accepted — amends ADR-009 (one token per connection) and ADR-018 (unique key)
+**Status:** Accepted — amends ADR-009 (one token per connection) and ADR-018 (unique key);
+amended by ADR-039 (one credential per family of a connection)
 
 **Context**
 - The owner needs transactions sent from one ESB database (DB 1, API token 1) to
@@ -2277,3 +2281,135 @@ name carries no supplier code, so a create finds its new price the same way.
   code is matched only when exactly one active target supplier has the same name (case and
   spacing ignored), else the template is blocked with that reason. Transaction syncs stay
   on B1 (match by code).
+
+---
+
+## ADR-039 — ESB Credentials Chosen per Family, Not One per Connection
+
+**Status:** Accepted, 2026-12-21. Amends ADR-009 (the shared session is the Core login
+session only), ADR-010 (a family has its own credential as well as its own host) and
+ADR-035 (a connection holds one credential per family). Implemented through Fase 3 of
+`TODO-esb-auth-per-family.md` (resolver, `TokenManager`, `EsbClient`). The screen
+polish, the readiness check and staging verification are still open.
+
+**Context**
+The vendor documents a different credential for each host family. The sources are the
+ESB Core OpenAPI document (`https://developers.esb.co.id/esb-core/openapi.json`) and the
+ESB OMS apiDoc (`https://developers.esb.co.id/esb-oms/api_data.json`), both read on
+2026-12-21.
+
+| Family (host) | Operations | Credential the vendor documents |
+| --- | --- | --- |
+| `core` (`services.esb.co.id/core`) | all 1,245 operations except `/auth/login` and `/auth/session` | `Authorization: Bearer {accessToken}` from `POST /auth/login` |
+| `fnb_backend` (`core-api.esb.co.id`) | `/corev1/master/*`, `/corev1/promotion/`, `/extv1/promotion`, `/extv1/member`, `/extv1/push/sales-data`, `/corev1/shift-data/push`, `/corev1/sales/*`, `/extv1/sales/sales-menu-summary` | `Authorization: Bearer {Static token}`, "obtained by contacting the project PIC" |
+| `fnb_backend` (exceptions) | `/extv1/master/branch`, `/extv1/master/voucher` | `Bearer {Access token}` from the Login API |
+| `pos` (`esbcore.co.id`, `int-erp.esb.co.id`) | every `/external/general/*`, `/external/push/sales-data`, `/external/push/shift-data` | `Authorization: Basic base64(backend_username:backend_password)` |
+
+- The Core intro now says: "Every endpoint except the **Login API** needs an access
+  token. The token is not issued separately; it always comes from the Login API." It
+  defines a `BasicAuth` scheme, but no Core operation uses it.
+- The gateway sends one credential to every family. `EsbClient::dispatch()` always calls
+  `Http::withToken($this->tokenManager->token())`. `EsbConnectionResolver::auth()` reads
+  only the row of `esb.auth.family` (`core`). `auth_mechanism` and `credentials` of the
+  other family rows are stored but never read.
+- Five clients call `fnb_backend`: `MasterMenuClient`, `MenuCategoryClient`,
+  `PromotionClient`, `SalesDataClient`, and the OMS lookups in `LookupClient`. With the
+  login mechanism, they send the Core access token where the vendor documents a static
+  token. Whether `fnb_backend` accepts the Core token is still unconfirmed
+  (`[ESB-011]`, ADR-022 Open).
+- On staging, `ESB_STATIC_TOKEN` is rejected by Core (`EC03100001`), and the login
+  credential works (2026-09-29, `docs/project-state.md`). This matches the new Core
+  intro.
+- The gateway has no Basic auth support, so it cannot call any `pos` operation.
+
+**Decision**
+- A credential is chosen by the **family of the host being called**. Each
+  `(connection, family, environment)` row of `esb_connections` already has its own
+  `auth_mechanism` and `credentials`, and now they are used.
+- `App\Integrations\ESB\Auth\EsbAuthMechanism` is an enum with four cases:
+  - `login`: a username and password are exchanged for an access token at
+    `/auth/login`. The token is cached, refreshed, and locked as in ADR-009. It is
+    allowed **only on the `esb.auth.family` row** (`core`).
+  - `static_token`: sent as `Authorization: Bearer {token}`.
+  - `basic`: sent as `Authorization: Basic base64(username:password)`.
+  - `inherit`: uses the credential of the same connection's `esb.auth.family` row.
+    This is today's behavior for every non-Core family.
+- `EsbConnectionResolver::auth(EsbFamily $family)` returns the credential for that
+  family. A non-Core family with no row, or with no mechanism, resolves to `inherit`.
+  - The `default` connection can also take a family's credential from configuration
+    (`esb.auth.families.{family}`, environment
+    `ESB_AUTH_{FAMILY}_MECHANISM|_STATIC_TOKEN|_USERNAME|_PASSWORD`), after its row,
+    as in ADR-018.
+  - A named connection resolves only from its own rows (ADR-035). `inherit` means its
+    own `core` row, never the `default` one.
+- `TokenManager::authorize(PendingRequest $request, EsbFamily $family)` puts the
+  family's credential on the request. `forget(EsbFamily $family)` only drops a cached
+  login session; there is nothing cached to drop for `static_token` or `basic`. The
+  cache keys of ADR-035 do not change, because only the `core` login session is
+  cached.
+- `EsbClient` authorizes each request through the family it calls. On
+  `EC03100001`/HTTP 401 it forgets only the session that credential uses. A
+  `static_token` or `basic` credential that is rejected is an
+  `EsbAuthenticationException` and is not retried. It never triggers a login.
+  Exception (decided 2026-12-21, Fase 5): `EC03100001` with HTTP 5xx is a server
+  failure (the vendor also uses the code for "Internal Server Error"), so a read keeps
+  its normal retries. Writes are never retried.
+- A migration sets `auth_mechanism = 'inherit'` on every existing row whose family is
+  not `esb.auth.family`. Calls behave exactly as before the deploy until an operator
+  sets a family's own credential.
+- The connections form offers the mechanisms per family: `core` offers `login` or
+  `static_token`; every other family offers `inherit`, `static_token` or `basic`.
+  Credentials stay write-only, encrypted and audited (ADR-018). `mergeCredentials`
+  keeps `username`/`password` for `basic` as it does for `login`.
+- An operation documented with a credential other than its host family's names it
+  explicitly in its client: `EsbClient` takes an optional `credentialFamily`. No such
+  operation is used yet (`/extv1/master/branch`, `/extv1/master/voucher`), so the
+  parameter is added with the first one, together with its test.
+- `app:check-production-readiness` checks each family the configured environment uses.
+  It reports `core` on `static_token` (the vendor says Core takes only login tokens), a
+  family whose mechanism lacks its credential, and `login` on a non-auth family.
+
+**Reason**
+- This is the contract the vendor documents. One credential cannot satisfy Core (login
+  only) and the FnB backend (static token) at the same time.
+- `login` stays on one row because the ESB allows one session per credential (ADR-009).
+  A second family logging in with the same username would log the first out. `inherit`
+  covers "this family uses the Core session" without a second login.
+- Defaulting to `inherit`, and migrating existing rows to it, keeps every deployed
+  module byte-for-byte unchanged. That includes the cached Core session.
+- The schema already holds a credential per family row, so no table change is needed
+  beyond the data migration.
+
+**Consequences**
+- Turning on a static token for `fnb_backend` is an operator action on the connections
+  screen. Menus, menu categories, promotions, OMS lookups and sales push all move to it
+  together.
+- `pos` operations become possible, but they still need their base URLs confirmed
+  (`docs/05-api-integration.md`, Base URLs) and an adapter each.
+- A named connection that uses `fnb_backend` with a static token needs that token in its
+  own row. Token 1 and token 2 of ADR-035 can differ per family.
+- Integration logs and exceptions must never carry the `Authorization` header, a static
+  token, or a Basic credential. This is an existing rule (ADR-018), now with a new
+  secret type.
+
+**Rejected**
+- **Mechanism per operation, declared in every client.** The vendor groups credentials
+  by host. Per-operation declarations would repeat one fact about 40 times, and they
+  would drift. The two FnB exceptions use `credentialFamily`.
+- **`login` allowed on any family.** If two families logged in with the same
+  credential, they would invalidate each other (ADR-009). A different credential per
+  family would need several dedicated ESB accounts for no documented gain.
+- **Switching every family to its documented mechanism on deploy.** No static token or
+  backend credential has been issued yet. The FnB calls that work today would break.
+
+**Open**
+- A static token for `fnb_backend` from the project PIC, per environment: not issued
+  yet. Until it is, `fnb_backend` stays on `inherit`.
+- Whether `fnb_backend` accepts the Core login token (`[ESB-011]`, ADR-022 Open). If it
+  does, `inherit` can stay.
+- The backend username and password for `pos`, and whether they are per company or per
+  branch: TBD with the ESB team.
+- Which refresh operation a server-to-server client should use. The new Core document
+  describes `GET /auth/refresh` with `Bearer {refreshToken}`, which is what
+  `TokenManager` already sends. `POST /auth/refresh-token` also needs the current access
+  token in `token`. No change.

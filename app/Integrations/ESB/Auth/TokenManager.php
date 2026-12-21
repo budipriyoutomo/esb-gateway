@@ -12,6 +12,7 @@ use App\Integrations\ESB\Exceptions\EsbException;
 use App\Integrations\ESB\Exceptions\EsbMalformedResponseException;
 use App\Integrations\ESB\Responses\EsbEnvelope;
 use Illuminate\Contracts\Config\Repository as Config;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -29,8 +30,14 @@ use Throwable;
  * login and refresh serialized behind a lock (ADR-009). Logging in per request
  * would make concurrent operations invalidate each other's tokens.
  *
- * A static API key avoids all of this and is preferred where the ESB team can
- * issue one.
+ * A static token would avoid this, but the vendor documents that every Core
+ * endpoint takes a Login API token, and a static token was refused on staging
+ * (ADR-039). Static tokens are for the families documented with one.
+ *
+ * Each host family has its own credential (ADR-039): Core logs in, the FnB
+ * backend may take a static token, and the POS host Basic auth. authorize()
+ * puts the right one on a request. Only the auth family's login session is
+ * ever cached, so a family that inherits it shares that one session.
  */
 class TokenManager
 {
@@ -63,29 +70,69 @@ class TokenManager
     ) {}
 
     /**
-     * The bearer token to send on ESB requests.
+     * Put a host family's credential on a request (ADR-039).
+     *
+     * Throws EsbConfigurationException, before anything is sent, when the
+     * family's credential is missing or invalid.
      */
-    public function token(): string
+    public function authorize(PendingRequest $request, EsbFamily $family): PendingRequest
     {
-        return match ($this->mechanism()) {
-            'static_token' => $this->staticToken(),
-            'login' => $this->accessToken(),
-            default => throw new EsbConfigurationException(sprintf(
-                'Unknown ESB auth mechanism "%s". Expected "static_token" or "login".',
-                $this->mechanism(),
-            )),
+        $auth = $this->connectionResolver->auth($family);
+
+        return match ($auth['mechanism']) {
+            EsbAuthMechanism::Login->value => $request->withToken($this->accessToken()),
+            EsbAuthMechanism::StaticToken->value => $request->withToken($this->staticToken($auth)),
+            EsbAuthMechanism::Basic->value => $request->withBasicAuth(...$this->basicCredential($auth)),
+            default => throw $this->unknownMechanism($auth['mechanism']),
         };
     }
 
     /**
-     * Discard the cached token.
+     * The bearer token of the auth family (Core).
+     *
+     * Kept for callers that predate ADR-039; authorize() replaces it.
+     */
+    public function token(): string
+    {
+        $auth = $this->connectionResolver->auth();
+
+        return match ($auth['mechanism']) {
+            EsbAuthMechanism::StaticToken->value => $this->staticToken($auth),
+            EsbAuthMechanism::Login->value => $this->accessToken(),
+            default => throw $this->unknownMechanism($auth['mechanism']),
+        };
+    }
+
+    /**
+     * Discard the cached login session a family's credential uses.
      *
      * Called when the ESB answers EC03100001, which can mean our session was
-     * invalidated by a login elsewhere with the same credentials.
+     * invalidated by a login elsewhere with the same credentials. Only the
+     * auth family's session is cached, so a family with a credential of its
+     * own (a static token, Basic auth) has nothing to discard, and its
+     * rejection says nothing about the Core session. Omitting the family
+     * means the auth family.
+     *
+     * Returns whether the family's credential is a login session, i.e.
+     * whether asking again can yield a different token worth retrying with.
      */
-    public function forget(): void
+    public function forget(?EsbFamily $family = null): bool
     {
+        try {
+            $auth = $this->connectionResolver->auth($family);
+        } catch (EsbConfigurationException) {
+            // A family that cannot be authorized never sent anything, so it
+            // cannot have been refused with a session to discard.
+            return false;
+        }
+
+        if ($auth['family'] !== $this->authFamily()->value) {
+            return false;
+        }
+
         Cache::forget($this->cacheKey());
+
+        return $auth['mechanism'] === EsbAuthMechanism::Login->value;
     }
 
     /**
@@ -109,27 +156,76 @@ class TokenManager
         );
     }
 
-    private function mechanism(): string
-    {
-        return $this->connectionResolver->auth()['mechanism'];
-    }
-
-    private function staticToken(): string
+    /**
+     * @param  array{mechanism: string, static_token: string|null, username: string|null, password: string|null, family: string}  $auth
+     */
+    private function staticToken(array $auth): string
     {
         // Credentials come from the effective connection, which may be a
         // runtime row rather than the environment (ADR-018). Resolving them in
         // one place is what keeps the two from disagreeing.
-        $token = $this->connectionResolver->auth()['static_token'];
+        $token = $auth['static_token'];
 
         if (! is_string($token) || trim($token) === '') {
             throw new EsbConfigurationException(sprintf(
-                'The ESB auth mechanism is "static_token" but %s is not set. '
-                .'Obtain an API key from the ESB team, or switch to the login mechanism.',
-                $this->credentialHint('ESB_STATIC_TOKEN'),
+                'The %s ESB auth mechanism is "static_token" but %s is not set. %s',
+                $auth['family'],
+                $this->credentialHint($this->envName($auth['family'], 'STATIC_TOKEN')),
+                $auth['family'] === $this->authFamily()->value
+                    ? 'Obtain an API key from the ESB team, or switch to the login mechanism.'
+                    : 'Obtain the static token from the ESB project PIC, or switch the family to "inherit".',
             ));
         }
 
         return $token;
+    }
+
+    /**
+     * @param  array{mechanism: string, static_token: string|null, username: string|null, password: string|null, family: string}  $auth
+     * @return array{0: string, 1: string}
+     */
+    private function basicCredential(array $auth): array
+    {
+        $username = $auth['username'];
+        $password = $auth['password'];
+
+        if (! is_string($username) || trim($username) === '' || ! is_string($password) || $password === '') {
+            throw new EsbConfigurationException(sprintf(
+                'The %s ESB auth mechanism is "basic" but %s is not set. '
+                .'Obtain the backend username and password from the ESB team.',
+                $auth['family'],
+                $this->credentialHint(
+                    $this->envName($auth['family'], 'USERNAME').' or '.$this->envName($auth['family'], 'PASSWORD'),
+                ),
+            ));
+        }
+
+        return [$username, $password];
+    }
+
+    private function unknownMechanism(string $mechanism): EsbConfigurationException
+    {
+        return new EsbConfigurationException(sprintf(
+            'Unknown ESB auth mechanism "%s". Expected one of: %s.',
+            $mechanism,
+            implode(', ', array_map(static fn (EsbAuthMechanism $case): string => $case->value, EsbAuthMechanism::cases())),
+        ));
+    }
+
+    /**
+     * The environment variable that holds a field of a family's credential.
+     * The auth family keeps the names it always had.
+     */
+    private function envName(string $family, string $field): string
+    {
+        if ($family === $this->authFamily()->value) {
+            return match ($field) {
+                'STATIC_TOKEN' => 'ESB_STATIC_TOKEN',
+                default => 'ESB_'.$field,
+            };
+        }
+
+        return 'ESB_AUTH_'.strtoupper($family).'_'.$field;
     }
 
     private function accessToken(): string
@@ -329,9 +425,7 @@ class TokenManager
 
     private function authFamily(): EsbFamily
     {
-        $family = $this->config->get('esb.auth.family');
-
-        return (is_string($family) ? EsbFamily::tryFrom($family) : null) ?? EsbFamily::Core;
+        return $this->connectionResolver->authFamily();
     }
 
     private function assertCredentialsConfigured(): void

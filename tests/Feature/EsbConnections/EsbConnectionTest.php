@@ -367,4 +367,20 @@ class EsbConnectionTest extends TestCase
                 ->where('connections.3.probeAvailable', false),
             );
     }
+
+    #[Test]
+    public function probing_a_family_with_its_own_static_token_sends_that_token(): void
+    {
+        // ADR-039: the probe goes through the same per-family credential as
+        // every other call.
+        config()->set('esb.auth.families.fnb_backend', ['mechanism' => 'static_token', 'static_token' => 'fnb-probe-token']);
+        Http::fake(['*' => Http::response(['code' => 'EC03100000', 'message' => 'OK', 'status' => 'ok', 'result' => []])]);
+
+        $this->actingAs($this->userWithRole(Role::IntegrationOperator))
+            ->post(route('esb-connections.test', ['family' => 'fnb_backend']))
+            ->assertSessionHas('probe.reachable', true);
+
+        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/corev1/master/get-menu-category')
+            && $request->hasHeader('Authorization', 'Bearer fnb-probe-token'));
+    }
 }

@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-16 (see "Update 2026-12-16 (9)" at the end)
+2026-12-21 (see "Update 2026-12-21 (6)" at the end)
 
 ## Current Phase
 
@@ -4406,3 +4406,192 @@ in db_prod through a template."**
 
 **Belum diverifikasi ke ESB**
 - PR tanpa template dengan `requestProcessId` yang disalin, untuk template yang dulu nonaktif.
+
+## Update 2026-12-21 — ADR-039: kredensial ESB per family (keputusan + rencana, belum ada kode)
+
+**Selesai**
+- Membaca aturan autentikasi langsung dari sumber vendor (OpenAPI Core dan apiDoc OMS,
+  2026-12-21). Credential ditentukan oleh **host family**, tidak satu untuk semua:
+  `core` = access token login; `fnb_backend` = static token dari PIC (kecuali
+  `/extv1/master/branch` dan `/extv1/master/voucher` = access token); `pos` = Basic
+  `backend_username:backend_password`.
+- Temuan: `EsbClient::dispatch()` mengirim satu token (row `core`) ke semua family. Lima
+  client `fnb_backend` (MasterMenu, MenuCategory, Promotion, SalesData, LookupClient OMS)
+  menerima credential Core. Basic auth belum didukung.
+- **ADR-039** ditulis (`DECISIONS.md`). Status ADR-009/010/035 diberi catatan "amended by
+  ADR-039".
+- Rencana TDD per fase: `TODO-esb-auth-per-family.md` (Fase 0 konfirmasi, Fase 1 model
+  credential, Fase 2 TokenManager, Fase 3 EsbClient, Fase 4 layar koneksi, Fase 5
+  readiness, Fase 6 staging + dokumen).
+- `docs/05-api-integration.md` bagian Authentication: tabel credential per family,
+  koreksi "username/password = Basic ke Core" (salah), `POST /auth/session` baru, dan
+  semantik `GET /auth/refresh` yang kini jelas.
+
+**Checks dijalankan**
+- Tidak ada; hanya dokumen. Belum ada kode atau test yang berubah.
+
+**Next**
+- Mulai Fase 1 dari `TODO-esb-auth-per-family.md` (test merah dulu). Fase 1 sampai 5 tidak
+  menunggu ESB karena default-nya `inherit`, sama dengan perilaku hari ini.
+
+**Blocked / TBD**
+- Static token `fnb_backend` dari PIC, backend credential `pos`, dan base URL `pos`
+  staging INT. Masih belum diketahui apakah `fnb_backend` menerima token Core
+  (`[ESB-011]`).
+
+## Update 2026-12-21 (2) — ADR-039 Fase 1: model credential ESB per family
+
+**Selesai**
+- `App\Integrations\ESB\Auth\EsbAuthMechanism` (enum): `login`, `static_token`, `basic`,
+  `inherit`. `valuesFor(authFamily)` mengembalikan `login|static_token` untuk Core, dan
+  `inherit|static_token|basic` untuk family lain.
+- `EsbConnectionResolver::auth(?EsbFamily)`:
+  - Hasilnya punya key `family`, yaitu family pemilik credential.
+  - Tanpa argumen berarti Core, jadi perilaku `TokenManager` tidak berubah.
+  - Non-Core tanpa mekanisme sendiri atau `inherit` memakai credential Core (regresi).
+  - `login` di non-Core dan `inherit` di Core menghasilkan `EsbConfigurationException`.
+  - Koneksi bernama hanya memakai row-nya sendiri.
+  - `authFamily()` jadi publik.
+- `config/esb.php` `auth.families.{fnb_backend,pos,voucher}` dan env `ESB_AUTH_{FAMILY}_*`
+  (`.env.example`).
+- Migrasi `2026_12_21_090000_set_non_auth_family_esb_connections_to_inherit`: row
+  non-Core menjadi `inherit` dan credential-nya (yang memang tidak pernah dipakai)
+  dihapus. `down()` sengaja no-op.
+- Dipindah dari Fase 4 supaya row `inherit` tetap bisa diedit:
+  - validasi mekanisme per family di `UpdateEsbConnectionRequest`;
+  - `basic` di `SaveEsbConnection`;
+  - di inspector, default `inherit` dan prop `authMechanisms`;
+  - opsi select per family di `esb-connections/index.tsx`.
+- **Belum ada request ke ESB yang berubah**: `EsbClient` masih memakai credential Core
+  untuk semua family sampai Fase 3.
+
+**Checks dijalankan**
+- Test baru ditulis merah dulu: `EsbAuthMechanismTest` (3), `EsbCredentialResolutionTest`
+  (14), `InheritCredentialMigrationTest` (2), dan `EsbConnectionManagementTest` (+6, 1
+  diubah ke `inherit`).
+- `php artisan test`: 2627 test, 1 gagal karena `ViteException` (build berjalan
+  bersamaan). `UnitOfMeasureWriteTest` dijalankan ulang sendiri dan lulus.
+- `pint --test`, `phpstan`, `tsc --noEmit`, `vp check`, `npm run build`, dan vitest pages
+  (280) lulus.
+
+**Next**
+- Fase 2 `TODO-esb-auth-per-family.md`: `TokenManager::authorize($request, $family)` dan
+  `forget($family)`.
+
+**Catatan deploy**
+- Jalankan migrasi. Row non-Core yang dulu menyimpan credential (yang tidak terpakai)
+  akan kehilangan credential itu, dan itu disengaja.
+
+## Update 2026-12-21 (3) — ADR-039 Fase 2: `TokenManager` per family
+
+**Selesai**
+- `TokenManager::authorize(PendingRequest, EsbFamily)` memasang credential family:
+  - `login` memakai sesi Core bersama (cache/lock ADR-009, key tidak berubah);
+  - `static_token` dikirim sebagai `Bearer`;
+  - `basic` dikirim lewat `withBasicAuth`;
+  - `inherit` dipetakan oleh resolver ke credential Core, jadi tidak ada login kedua.
+- `forget(?EsbFamily)` hanya membuang sesi Core kalau credential family itu memang
+  credential Core (`auth($family)['family']`). Static token atau Basic yang ditolak tidak
+  menyentuh sesi Core. Tanpa argumen, perilakunya sama seperti dulu.
+- `token()` dipertahankan untuk `EsbClient` sampai Fase 3.
+- Pesan `EsbConfigurationException` menyebut family dan env `ESB_AUTH_{FAMILY}_*` (atau
+  nama koneksi bernama), tanpa pernah memuat token, username, atau password.
+- **Request ke ESB tetap belum berubah**: `EsbClient` masih memanggil `token()`.
+
+**Checks dijalankan**
+- `TokenManagerTest` +10 test, ditulis merah dulu, total 22 lulus. `pint --test` dan
+  `phpstan` lulus. Hasil `php artisan test` lengkap: lihat di bawah.
+
+**Next**
+- Fase 3: `EsbClient::dispatch()` memakai `authorize($request, $family)`, penanganan 401
+  memakai `forget($family)`, lalu hapus `token()`.
+
+## Update 2026-12-21 (4) — ADR-039 Fase 3: `EsbClient` mengirim credential per family
+
+**Selesai**
+- `EsbClient::dispatch()` sekarang memakai `TokenManager::authorize(Http::acceptJson(),
+  $family)`, sehingga request ke ESB **berubah**:
+  - `core` dengan `login` mendapat Bearer access token (sesi bersama, seperti dulu);
+  - family `inherit` (default) mendapat token Core yang sama, tanpa login kedua;
+  - family `static_token` mendapat Bearer dengan token-nya sendiri;
+  - family `basic` mendapat header `Basic`.
+- Penanganan `EC03100001`/401: `forget($family)` mengembalikan `bool`. Retry dengan sesi
+  baru hanya kalau mekanisme efektifnya `login`. Static token atau Basic yang ditolak
+  tidak di-retry, tidak login, dan tidak membuang sesi Core.
+- **Perubahan perilaku:** Core dengan `static_token` yang ditolak tidak lagi di-retry
+  sekali (dulu 2 request, sekarang 1).
+- `TokenManager::token()` dan `auth()` tanpa argumen **dipertahankan** sebagai akses
+  sesi/credential Core, menyimpang dari TODO. Tidak ada lagi kode app yang memanggil
+  `token()`.
+- ADR-039 status dan `docs/05-api-integration.md` (Authentication) diperbarui.
+- Tidak ada yang berubah untuk deployment yang belum mengisi credential per family:
+  semua family non-Core `inherit`, jadi tetap mendapat credential Core.
+
+**Checks dijalankan**
+- `EsbClientTest` +8 dan `NamedEsbConnectionTest` +1, ditulis merah dulu. Test ESB dan
+  koneksi lulus 501/501. `pint --test` dan `phpstan` lulus.
+
+**Next**
+- Fase 4 sisa (pesan validasi `login` di non-Core, teks bantuan UI, mekanisme efektif di
+  tabel), Fase 5 (readiness), Fase 6 (staging: static token FnB dari PIC).
+
+## Update 2026-12-21 (5) — ADR-039 Fase 4: layar koneksi ESB per family
+
+**Selesai**
+- Validasi:
+  - `login` di family non-Core ditolak dengan pesan yang menjelaskan alasannya (satu
+    sesi per akun);
+  - `inherit` di Core juga mendapat pesan sendiri (`mechanismRefusal()`).
+- Audit `esb-connection.updated` mencatat `auth_mechanism: {from, to}`, tanpa
+  credential.
+- **Perbaikan:** `SaveEsbConnection` dan `RevertEsbConnection` dulu membuang sesi Core
+  setiap kali credential row mana pun berubah. Sekarang hanya kalau row auth family
+  (Core) yang berubah, termasuk saat `auth_mechanism`-nya berganti. Mengganti token FnB
+  tidak lagi memaksa login Core.
+- Inspector punya prop `effectiveAuth {mechanism, inherited, error}`. Kolom Credential
+  menampilkan "Same as core: …" atau "Unusable credential setting" (alasan di tooltip).
+- Form menampilkan teks bantuan per family sesuai dokumentasi vendor, dan label "Backend
+  username/password" untuk `basic`.
+
+**Checks dijalankan**
+- +7 test, ditulis merah dulu (3 di antaranya sudah hijau sejak Fase 1/3 dan berfungsi
+  sebagai regresi). Test koneksi dan ESB lulus 198/198.
+- `pint --test`, `phpstan`, `tsc --noEmit`, `vp check`, `npm run build`, dan vitest pages
+  (280) lulus.
+- Suite lengkap Fase 2: 2637 test, 0 gagal. Suite lengkap Fase 3+4: sedang berjalan saat
+  catatan ini ditulis.
+
+**Next**
+- Fase 5: `app:check-production-readiness` per `(connection, family)`.
+
+## Update 2026-12-21 (6) — ADR-039 Fase 5: production readiness per family
+
+**Selesai**
+- `app:check-production-readiness`: `checkFamilyCredentials()` memeriksa setiap
+  `(connection, family)` yang punya base URL di environment yang dikonfigurasi.
+  - Setting yang tidak bisa dipakai (`login` di non-Core, `inherit` di Core) selalu FAIL,
+    juga di luar production.
+  - `static_token`/`basic`/`login` yang credential-nya kosong: FAIL di production, WARN di
+    luar production. Pesannya menyebut env `ESB_AUTH_{FAMILY}_*`, atau layar koneksi
+    untuk koneksi bernama.
+  - Core dengan `static_token`: WARN, karena vendor hanya mendokumentasikan token login.
+  - Family `inherit` dengan core lengkap lolos (regresi).
+- Peringatan lama "pakai login? minta static API key" dihapus, karena bertentangan dengan
+  vendor. Komentar di `TokenManager`, `config/esb.php`, `.env.example`, `docs/05`, dan
+  ADR-009 Open disesuaikan.
+- **Regresi Fase 3 diperbaiki.** Suite lengkap Fase 3+4 (2653 test) gagal 1:
+  `GeneralLedgerTest::a_failed_read_is_retried_as_a_read`. Penyebabnya, `EC03100001`
+  dengan HTTP 503 (vendor juga memakai kode ini untuk "Internal Server Error") tidak lagi
+  di-retry untuk static token. Sekarang read dengan `EC03100001` + 5xx tetap mendapat
+  retry normal, sementara write tidak. Dicatat di ADR-039 dan `docs/05`.
+
+**Checks dijalankan**
+- `ProductionReadinessTest` +8 dan `EsbClientTest` +2, ditulis merah dulu. Test
+  Hardening/ESB/koneksi lulus 245/245. `pint --test` dan `phpstan` lulus. Frontend tidak
+  berubah.
+- Suite lengkap Fase 5: `php artisan test` 2663 test, 0 gagal (2622 passed, sisanya
+  skipped/incomplete).
+
+**Next**
+- Fase 6 (butuh ESB): static token `fnb_backend` dari PIC, credential `pos`, dan
+  verifikasi di staging.
