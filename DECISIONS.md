@@ -2459,3 +2459,52 @@ and the ERP menu picker).
 - Whether the FnB `bomID` is the same ID that Core `/product/bom/{bomID}` reads, which
   `PrepareClosingItemJournals` uses for the recipe lines. Likely (one ESB database), not
   yet confirmed. Check one menu on staging.
+
+## ADR-041 — Auto-Map Closing Items to the FnB Master Menu by Code
+
+**Status:** Accepted, 2026-12-23. Adds to ADR-032 and ADR-040.
+
+**Context**
+- `/closing-mappings/items` maps one item at a time. A new outlet brings hundreds of
+  closing menus and POS products, each needing a dialog.
+- Every closing item carries a code: `menuCode` for a closing menu, `productCode` for a
+  POS product. Every FnB master menu row has a `menuCode` (`[ESB-013]`), and since
+  ADR-040 also the menu's BOM.
+- The FnB list (`GET /corev1/master/get-menu`) has a fixed page size and no search, so
+  matching needs the whole list.
+
+**Decision**
+- `GET /closing-mappings/items/auto-map` (JSON) reads **every page** of the FnB master
+  menu and matches each **unmapped** item by code, compared after `UPPER(TRIM())`:
+  - one ESB menu with that code → **matched**, with the ESB menu and, for a closing
+    menu, the BOM set on it (ADR-040). A POS product takes no BOM;
+  - more than one ESB menu with that code → **ambiguous**: never guessed, mapped by hand;
+  - no ESB menu with that code, or the item has no code → **unmatched**.
+- The operator reviews the matches in a dialog and unticks any to leave out.
+- `POST /closing-mappings/items/auto-map` takes only **which** items were kept
+  (`source`, `key`). The server reads the ESB again and maps each kept item that is still
+  unmapped and still a single match. The browser never names the menu. The toast says
+  how many were mapped and how many skipped.
+- Each mapping is saved through `SaveClosingMapping::item`, so each is audited like a
+  hand-made one.
+- An item already mapped is never changed by auto-map.
+- Both routes need `closing-mappings.manage` and `esb.invoke`, and use the `esb` rate
+  limiter.
+- A master menu longer than `AutoMapClosingItems::MAX_PAGES` (200) pages is refused, not
+  half read: a partial list cannot tell a unique code from a duplicate.
+
+**Consequences**
+- Apply reads the whole master menu a second time. That costs one request per page and
+  keeps the result correct if the ESB changed since the preview.
+- A closing menu whose ESB menu has no BOM is mapped without one. Its recap still lists
+  the BOM as missing until the operator picks it by hand.
+
+**Rejected**
+- Saving what the preview returned, sent back by the browser. It would trust the browser
+  with menu IDs, and act on a stale read.
+- CSV import. Kept for later, for codes that differ between sync-api and the ESB.
+- Overwriting existing mappings by code. A hand-made mapping is a deliberate choice.
+
+**Open**
+- Whether sync-api codes equal the ESB `menuCode` in practice. Check the preview against
+  staging data.

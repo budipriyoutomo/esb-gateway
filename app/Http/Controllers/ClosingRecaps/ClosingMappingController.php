@@ -2,25 +2,30 @@
 
 namespace App\Http\Controllers\ClosingRecaps;
 
+use App\Actions\ClosingRecaps\AutoMapClosingItems as AutoMap;
 use App\Actions\ClosingRecaps\SaveClosingMapping;
 use App\Authorization\Permission;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ClosingRecaps\AutoMapClosingItemsRequest;
 use App\Http\Requests\ClosingRecaps\SaveClosingItemMappingRequest;
 use App\Http\Requests\ClosingRecaps\SaveClosingOutletMappingRequest;
 use App\Http\Requests\ClosingRecaps\SaveClosingPaymentMappingRequest;
 use App\Http\Requests\ClosingRecaps\SaveClosingPurposeMappingRequest;
+use App\Integrations\ESB\Exceptions\EsbException;
 use App\Models\ClosingItemMapping;
 use App\Models\ClosingOutletMapping;
 use App\Models\ClosingPaymentMapping;
 use App\Models\ClosingPurposeMapping;
 use App\Models\ClosingRecap;
 use App\Models\ClosingRecapItem;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
+use RuntimeException;
 use stdClass;
 
 /**
@@ -171,6 +176,48 @@ class ClosingMappingController extends Controller
         );
 
         $this->toast('success', 'Item mapping removed.');
+
+        return back();
+    }
+
+    /**
+     * Unmapped items matched to the FnB master menu by code, for the operator
+     * to review (ADR-041). An ESB failure is rendered as JSON by
+     * EsbExceptionRenderer.
+     */
+    public function autoMapPreview(AutoMap $autoMap): JsonResponse
+    {
+        try {
+            return response()->json($autoMap->preview());
+        } catch (EsbException $e) {
+            throw $e;
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    public function autoMapApply(AutoMapClosingItemsRequest $request, AutoMap $autoMap): RedirectResponse
+    {
+        try {
+            $result = $autoMap->apply($request->items(), $request->user()?->id);
+        } catch (EsbException) {
+            $this->toast('error', 'The ESB master menu could not be read. Nothing was mapped.');
+
+            return back();
+        } catch (RuntimeException $e) {
+            $this->toast('error', $e->getMessage());
+
+            return back();
+        }
+
+        $this->toast('success', sprintf(
+            'Mapped %d %s.%s',
+            $result['mapped'],
+            $result['mapped'] === 1 ? 'item' : 'items',
+            $result['skipped'] > 0
+                ? sprintf(' %d skipped: mapped meanwhile or no longer a single match.', $result['skipped'])
+                : '',
+        ));
 
         return back();
     }

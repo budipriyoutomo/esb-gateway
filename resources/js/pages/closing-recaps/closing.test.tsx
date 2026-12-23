@@ -416,6 +416,148 @@ describe('Closing mappings', () => {
         );
     });
 
+    describe('auto-map by code', () => {
+        const preview = {
+            menusRead: 120,
+            matched: [
+                {
+                    source: 'closing',
+                    key: '0b6f2c1e-8a2d-4c3b-9e7f-1a2b3c4d5e6f',
+                    code: 'SU-001',
+                    name: 'Sushi Roll Salmon',
+                    menu: {
+                        id: 188,
+                        code: 'SU-001',
+                        name: 'Sushi Roll Salmon',
+                    },
+                    bom: { id: 77, name: 'BOM Sushi Salmon' },
+                },
+                {
+                    source: 'pos_only',
+                    key: 'DRK-OCHA-01',
+                    code: 'DRK-OCHA-01',
+                    name: 'Ocha Dingin',
+                    menu: { id: 190, code: 'DRK-OCHA-01', name: 'Ocha Dingin' },
+                    bom: null,
+                },
+            ],
+            ambiguous: [
+                {
+                    source: 'pos_only',
+                    key: 'DRK-TEA',
+                    code: 'DRK-TEA',
+                    name: 'Teh',
+                    menus: [
+                        { id: 1, code: 'DRK-TEA', name: 'Teh Panas' },
+                        { id: 2, code: 'drk-tea', name: 'Teh Dingin' },
+                    ],
+                },
+            ],
+            unmatched: [
+                {
+                    source: 'closing',
+                    key: '11111111-2222-3333-4444-555555555555',
+                    code: 'SU-999',
+                    name: 'Sushi Baru',
+                },
+            ],
+        };
+
+        function renderPage(canManage = true) {
+            render(
+                <ClosingItemMappings
+                    canManage={canManage}
+                    filters={{}}
+                    items={paginator([])}
+                />,
+            );
+        }
+
+        it('is offered only to those who manage mappings', () => {
+            renderPage(false);
+
+            expect(
+                screen.queryByRole('button', { name: 'Auto-map by code' }),
+            ).not.toBeInTheDocument();
+        });
+
+        it('previews the matches and maps the ones kept', async () => {
+            const fetchSpy = vi
+                .spyOn(window, 'fetch')
+                .mockResolvedValue(
+                    new Response(JSON.stringify(preview), { status: 200 }),
+                );
+            const post = vi.spyOn(router, 'post').mockImplementation(() => {});
+            const user = userEvent.setup();
+            renderPage();
+
+            await user.click(
+                screen.getByRole('button', { name: 'Auto-map by code' }),
+            );
+            const dialog = await screen.findByRole('dialog', {
+                name: 'Auto-map by code',
+            });
+
+            expect(fetchSpy).toHaveBeenCalledWith(
+                '/closing-mappings/items/auto-map',
+                expect.anything(),
+            );
+            expect(
+                await within(dialog).findByText(/120 ESB menus read/),
+            ).toBeVisible();
+            expect(within(dialog).getByText('BOM Sushi Salmon')).toBeVisible();
+            expect(
+                within(dialog).getByText(/1 code is on more than one ESB menu/),
+            ).toBeVisible();
+            expect(
+                within(dialog).getByText(
+                    /1 item has no ESB menu with its code/,
+                ),
+            ).toBeVisible();
+
+            await user.click(
+                within(dialog).getByRole('checkbox', {
+                    name: 'Map Ocha Dingin',
+                }),
+            );
+            await user.click(
+                within(dialog).getByRole('button', { name: 'Map 1 item' }),
+            );
+
+            expect(post).toHaveBeenCalledWith(
+                '/closing-mappings/items/auto-map',
+                {
+                    items: [
+                        {
+                            source: 'closing',
+                            key: '0b6f2c1e-8a2d-4c3b-9e7f-1a2b3c4d5e6f',
+                        },
+                    ],
+                },
+                expect.anything(),
+            );
+        });
+
+        it('shows why the preview could not be read', async () => {
+            vi.spyOn(window, 'fetch').mockResolvedValue(
+                new Response(
+                    JSON.stringify({ message: 'The ESB did not answer.' }),
+                    { status: 502 },
+                ),
+            );
+            const user = userEvent.setup();
+            renderPage();
+
+            await user.click(
+                screen.getByRole('button', { name: 'Auto-map by code' }),
+            );
+
+            expect(
+                await screen.findByText('The ESB did not answer.'),
+            ).toBeVisible();
+        });
+    });
+
     it('lists the three closing quantities with their direction', () => {
         render(
             <ClosingPurposeMappings

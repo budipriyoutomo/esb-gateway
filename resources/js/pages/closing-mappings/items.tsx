@@ -1,6 +1,7 @@
 import { Head, router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
+import { ClosingAutoMapDialog } from '@/components/closing-auto-map-dialog';
 import { ClosingMappingNav } from '@/components/closing-mapping-nav';
 import { DataTable } from '@/components/data-table';
 import type { DataTableColumn } from '@/components/data-table';
@@ -61,6 +62,7 @@ export default function ClosingItemMappings({
     items,
 }: Props) {
     const [editing, setEditing] = useState<ItemRow | null>(null);
+    const [autoMapping, setAutoMapping] = useState(false);
     const form = useFilterForm(itemsIndex().url, filters, [
         { key: 'search', chip: (value) => `“${value}”` },
         {
@@ -174,6 +176,18 @@ export default function ClosingItemMappings({
                         href: closingRecapsIndex(),
                         label: 'Closing recaps',
                     }}
+                    actions={
+                        canManage ? (
+                            <Button
+                                variant="outline"
+                                onClick={() => {
+                                    setAutoMapping(true);
+                                }}
+                            >
+                                Auto-map by code
+                            </Button>
+                        ) : undefined
+                    }
                 />
 
                 <ClosingMappingNav current="items" />
@@ -237,6 +251,14 @@ export default function ClosingItemMappings({
                     onPageChange={form.goToPage}
                 />
             </div>
+
+            {autoMapping && (
+                <ClosingAutoMapDialog
+                    onClose={() => {
+                        setAutoMapping(false);
+                    }}
+                />
+            )}
 
             {editing && (
                 <ItemDialog

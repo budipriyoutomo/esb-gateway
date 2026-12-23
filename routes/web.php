@@ -1139,6 +1139,16 @@ Route::middleware('auth')->group(function () {
                 ->name('outlets.destroy');
 
             Route::get('items', 'items')->name('items');
+            // ADR-041: reads the whole FnB master menu, so it shares the ESB
+            // budget and needs esb.invoke as well as the manage permission.
+            Route::middleware([
+                'throttle:esb',
+                'can:'.Permission::InvokeEsbOperations->value,
+                'can:'.Permission::ManageClosingMappings->value,
+            ])->group(function () {
+                Route::get('items/auto-map', 'autoMapPreview')->name('items.auto-map.preview');
+                Route::post('items/auto-map', 'autoMapApply')->name('items.auto-map.apply');
+            });
             Route::put('items/{source}/{key}', 'updateItem')
                 ->whereIn('source', ClosingRecapItem::SOURCES)
                 ->where('key', '[^/]{1,50}')
