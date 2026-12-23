@@ -278,40 +278,56 @@ class ClosingMappingController extends Controller
             }
         }
 
-        $mapped = ClosingPaymentMapping::query()->get()
-            ->keyBy(fn (ClosingPaymentMapping $m): string => ClosingPaymentMapping::keyOf($m->payment_method));
+        // ADR-042: per method, its default and its accounts at single outlets.
+        $mapped = ClosingPaymentMapping::query()->orderBy('outlet_code')->get()
+            ->groupBy(fn (ClosingPaymentMapping $m): string => ClosingPaymentMapping::keyOf($m->payment_method));
 
-        foreach ($mapped as $key => $mapping) {
-            $seen[$key] ??= ['paymentMethod' => $mapping->payment_method, 'recaps' => 0];
+        foreach ($mapped as $key => $mappings) {
+            $seen[$key] ??= ['paymentMethod' => $mappings->first()->payment_method, 'recaps' => 0];
         }
 
         ksort($seen);
 
         return Inertia::render('closing-mappings/payments', [
             'canManage' => $this->canManage($request),
-            'payments' => array_values(array_map(fn (array $row): array => [
-                ...$row,
-                'mapping' => $mapped->get(ClosingPaymentMapping::keyOf($row['paymentMethod']))?->toView(),
-            ], $seen)),
+            'payments' => array_values(array_map(function (array $row) use ($mapped): array {
+                $mappings = $mapped->get(ClosingPaymentMapping::keyOf($row['paymentMethod'])) ?? collect();
+
+                return [
+                    ...$row,
+                    'mapping' => $mappings->first(fn (ClosingPaymentMapping $m): bool => $m->isDefault())?->toView(),
+                    'outletMappings' => $mappings->reject(fn (ClosingPaymentMapping $m): bool => $m->isDefault())
+                        ->map(fn (ClosingPaymentMapping $m): array => $m->toView())
+                        ->values()
+                        ->all(),
+                ];
+            }, $seen)),
+            'outlets' => $this->knownOutlets(),
         ]);
     }
 
     public function updatePayment(SaveClosingPaymentMappingRequest $request, string $paymentMethod): RedirectResponse
     {
-        $this->save->payment(trim($paymentMethod), $request->values(), $request->user()?->id);
+        $this->save->payment(trim($paymentMethod), $request->outletCode(), $request->values(), $request->user()?->id);
 
         $this->toast('success', 'Payment mapping saved.');
 
         return back();
     }
 
+    /**
+     * Removes the method's default, or with ?outlet= its account at that
+     * outlet only (ADR-042).
+     */
     public function destroyPayment(Request $request, string $paymentMethod): RedirectResponse
     {
         $this->authorizeManage($request);
-        $mapping = ClosingPaymentMapping::findFor($paymentMethod);
+        $outlet = $request->query('outlet');
+        $outlet = is_string($outlet) ? $outlet : null;
+        $mapping = ClosingPaymentMapping::findFor($paymentMethod, $outlet);
         abort_if($mapping === null, 404);
 
-        $this->save->delete($mapping, 'payment', ClosingPaymentMapping::keyOf($paymentMethod));
+        $this->save->delete($mapping, 'payment', ClosingPaymentMapping::auditKey($paymentMethod, $outlet));
 
         $this->toast('success', 'Payment mapping removed.');
 
@@ -319,6 +335,26 @@ class ClosingMappingController extends Controller
     }
 
     // ============================================================ helpers
+
+    /**
+     * The outlets a payment account can be set for: those seen in recaps or
+     * mapped to a branch, with the branch name when mapped.
+     *
+     * @return list<array{code: string, name: string|null}>
+     */
+    private function knownOutlets(): array
+    {
+        $names = ClosingOutletMapping::query()->pluck('branch_name', 'outlet_code');
+
+        return ClosingRecap::query()->distinct()->pluck('outlet_code')
+            ->merge($names->keys())
+            ->map(fn (string $code): string => self::outletCode($code))
+            ->unique()
+            ->sort()
+            ->map(fn (string $code): array => ['code' => $code, 'name' => $names->get($code)])
+            ->values()
+            ->all();
+    }
 
     private function canManage(Request $request): bool
     {

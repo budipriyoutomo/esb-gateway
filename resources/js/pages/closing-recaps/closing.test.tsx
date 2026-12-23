@@ -962,22 +962,151 @@ describe('Closing payment mappings', () => {
             paymentMethod: 'Cash',
             recaps: 2,
             mapping: null,
+            outletMappings: [],
         },
         {
             paymentMethod: 'QRIS',
             recaps: 1,
             mapping: {
                 paymentMethod: 'QRIS',
+                outletCode: null,
                 coaNo: '1 1 02 05',
                 coaName: 'Bank QRIS',
                 merchantDiscountRate: '0.7',
             },
+            outletMappings: [],
+        },
+    ];
+    const outlets = [
+        { code: 'RXT', name: 'Roxy' },
+        { code: 'STTSM', name: null },
+    ];
+
+    // ADR-042: Cash books to each outlet's own cash account.
+    const cashPerOutlet = [
+        {
+            paymentMethod: 'Cash',
+            recaps: 2,
+            mapping: {
+                paymentMethod: 'Cash',
+                outletCode: null,
+                coaNo: '1 1 01 01',
+                coaName: 'Kas Pusat',
+                merchantDiscountRate: '0',
+            },
+            outletMappings: [
+                {
+                    paymentMethod: 'Cash',
+                    outletCode: 'STTSM',
+                    coaNo: '1 1 01 07',
+                    coaName: 'Kas STTSM',
+                    merchantDiscountRate: '0',
+                },
+            ],
         },
     ];
 
+    it('lists the default account and each outlet account of a method', () => {
+        render(
+            <ClosingPaymentMappings
+                canManage={false}
+                payments={cashPerOutlet}
+                outlets={outlets}
+            />,
+        );
+
+        const table = screen.getByRole('table', { name: 'Payment mappings' });
+        const [, all, sttsm] = within(table).getAllByRole('row');
+
+        expect(all).toHaveTextContent('All outlets');
+        expect(all).toHaveTextContent('1 1 01 01 · Kas Pusat');
+        expect(sttsm).toHaveTextContent('STTSM');
+        expect(sttsm).toHaveTextContent('1 1 01 07 · Kas STTSM');
+    });
+
+    it('adds an account for one outlet', async () => {
+        const put = vi.spyOn(router, 'put').mockImplementation(() => {});
+        const user = userEvent.setup();
+        render(
+            <ClosingPaymentMappings
+                canManage
+                payments={cashPerOutlet}
+                outlets={outlets}
+            />,
+        );
+
+        await user.click(
+            screen.getByRole('button', { name: 'Add outlet account for Cash' }),
+        );
+        const dialog = screen.getByRole('dialog', {
+            name: 'Add an outlet account for Cash',
+        });
+        const outlet = within(dialog).getByLabelText('Outlet');
+        // STTSM has its own account already.
+        expect(
+            within(outlet).queryByRole('option', { name: 'STTSM' }),
+        ).not.toBeInTheDocument();
+
+        await user.selectOptions(outlet, 'RXT');
+        await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+        expect(put).toHaveBeenCalledWith(
+            '/closing-mappings/payments/Cash',
+            expect.objectContaining({ outletCode: 'RXT' }),
+            expect.anything(),
+        );
+    });
+
+    it("edits and removes an outlet's account only", async () => {
+        const put = vi.spyOn(router, 'put').mockImplementation(() => {});
+        const destroy = vi.spyOn(router, 'delete').mockImplementation(() => {});
+        vi.spyOn(window, 'confirm').mockReturnValue(true);
+        const user = userEvent.setup();
+        render(
+            <ClosingPaymentMappings
+                canManage
+                payments={cashPerOutlet}
+                outlets={outlets}
+            />,
+        );
+
+        await user.click(
+            screen.getByRole('button', { name: 'Edit Cash at STTSM' }),
+        );
+        const dialog = screen.getByRole('dialog', {
+            name: 'Map payment method Cash at STTSM',
+        });
+        await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+        expect(put).toHaveBeenCalledWith(
+            '/closing-mappings/payments/Cash',
+            expect.objectContaining({
+                outletCode: 'STTSM',
+                coaNo: '1 1 01 07',
+            }),
+            expect.anything(),
+        );
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Cancel' }),
+        );
+
+        await user.click(
+            screen.getByRole('button', {
+                name: 'Remove the mapping of Cash at STTSM',
+            }),
+        );
+        expect(destroy).toHaveBeenCalledWith(
+            '/closing-mappings/payments/Cash?outlet=STTSM',
+            expect.anything(),
+        );
+    });
+
     it('lists each payment method with its ERP account and rate', () => {
         render(
-            <ClosingPaymentMappings canManage={false} payments={payments} />,
+            <ClosingPaymentMappings
+                canManage={false}
+                payments={payments}
+                outlets={outlets}
+            />,
         );
 
         const table = screen.getByRole('table', { name: 'Payment mappings' });
@@ -993,7 +1122,13 @@ describe('Closing payment mappings', () => {
 
     it('maps a payment method to an account and a merchant discount rate', async () => {
         const user = userEvent.setup();
-        render(<ClosingPaymentMappings canManage payments={payments} />);
+        render(
+            <ClosingPaymentMappings
+                canManage
+                payments={payments}
+                outlets={outlets}
+            />,
+        );
 
         await user.click(screen.getByRole('button', { name: 'Map Cash' }));
 
@@ -1018,7 +1153,13 @@ describe('Closing payment mappings', () => {
                 });
             });
         const user = userEvent.setup();
-        render(<ClosingPaymentMappings canManage payments={payments} />);
+        render(
+            <ClosingPaymentMappings
+                canManage
+                payments={payments}
+                outlets={outlets}
+            />,
+        );
 
         await user.click(screen.getByRole('button', { name: 'Map Cash' }));
         const dialog = screen.getByRole('dialog');
@@ -1045,7 +1186,13 @@ describe('Closing payment mappings', () => {
         const destroy = vi.spyOn(router, 'delete').mockImplementation(() => {});
         const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
         const user = userEvent.setup();
-        render(<ClosingPaymentMappings canManage payments={payments} />);
+        render(
+            <ClosingPaymentMappings
+                canManage
+                payments={payments}
+                outlets={outlets}
+            />,
+        );
 
         expect(
             screen.queryByRole('button', {
@@ -1082,12 +1229,15 @@ describe('Closing payment mappings', () => {
                         recaps: 1,
                         mapping: {
                             paymentMethod: name,
+                            outletCode: null,
                             coaNo: '1 1 02 01',
                             coaName: 'Bank BCA',
                             merchantDiscountRate: '0',
                         },
+                        outletMappings: [],
                     },
                 ]}
+                outlets={outlets}
             />,
         );
         const url = '/closing-mappings/payments/EDC%20BCA%2FDebit%20%231%3F';

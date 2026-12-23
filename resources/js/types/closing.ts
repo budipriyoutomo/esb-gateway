@@ -53,6 +53,8 @@ export type ClosingPurposeMapping = {
 
 export type ClosingPaymentMapping = {
     paymentMethod: string;
+    /** Null for the method's default; else that outlet's own account (ADR-042). */
+    outletCode: string | null;
     coaNo: string;
     coaName: string | null;
     merchantDiscountRate: string;

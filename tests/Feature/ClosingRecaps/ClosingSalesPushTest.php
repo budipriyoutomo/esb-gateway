@@ -160,10 +160,45 @@ class ClosingSalesPushTest extends TestCase
         ])]]));
 
         $this->prepare($recap)->assertSessionHasErrors([
-            'sales' => 'Payment method GoPay has no ERP account.',
+            'sales' => 'Payment method GoPay has no ERP account for outlet STTSM.',
         ]);
 
         $this->assertSame(0, ClosingSalesPush::query()->count());
+    }
+
+    /**
+     * ADR-042: Cash at STTSM is booked to STTSM's own cash account, not the
+     * default every other outlet uses.
+     */
+    #[Test]
+    public function an_outlet_account_comes_before_the_methods_default(): void
+    {
+        $this->mapSales();
+        ClosingPaymentMapping::query()->create([
+            'payment_method' => 'CASH', 'outlet_code' => 'STTSM', 'coa_no' => '1 1 01 07', 'coa_name' => 'Kas STTSM', 'merchant_discount_rate' => 0.5,
+        ]);
+        ClosingPaymentMapping::query()->create([
+            'payment_method' => 'Cash', 'outlet_code' => 'RXT', 'coa_no' => '1 1 01 08', 'coa_name' => 'Kas Roxy', 'merchant_discount_rate' => 0,
+        ]);
+        $recap = $this->holdRecap(ClosingTotals::revision3());
+
+        $this->prepare($recap)->assertSessionHasNoErrors();
+
+        $payment = ClosingSalesPush::query()->sole()->payload['salesHead']['payment'][0];
+        $this->assertSame('1 1 01 07', $payment['coaNo']);
+        $this->assertSame(0.5, $payment['merchantDiscountRate']);
+    }
+
+    #[Test]
+    public function an_account_for_another_outlet_does_not_map_this_one(): void
+    {
+        $this->mapSales();
+        ClosingPaymentMapping::query()->where('payment_method', 'Cash')->update(['outlet_code' => 'RXT']);
+        $recap = $this->holdRecap(ClosingTotals::revision3());
+
+        $this->prepare($recap)->assertSessionHasErrors([
+            'sales' => 'Payment method Cash has no ERP account for outlet STTSM.',
+        ]);
     }
 
     #[Test]

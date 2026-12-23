@@ -386,6 +386,70 @@ class ClosingMappingTest extends TestCase
                 ->where('payments.2.recaps', 0));
     }
 
+    /**
+     * ADR-042: one POS method (Cash) is a different ERP account per outlet.
+     * The row without an outlet is the default for every other outlet.
+     */
+    #[Test]
+    public function a_payment_method_takes_an_account_per_outlet_besides_its_default(): void
+    {
+        $operator = $this->userWithRole(Role::IntegrationOperator);
+        $put = fn (array $body) => $this->actingAs($operator)
+            ->put(route('closing-mappings.payments.update', 'Cash'), ['coaNo' => '1 1 01 01', 'coaName' => 'Kas Pusat', 'merchantDiscountRate' => 0, ...$body]);
+
+        $put([])->assertSessionHasNoErrors();
+        $put(['outletCode' => ' sttsm ', 'coaNo' => '1 1 01 07', 'coaName' => 'Kas STTSM'])->assertSessionHasNoErrors();
+        $put(['outletCode' => 'RXT', 'coaNo' => '1 1 01 08', 'coaName' => 'Kas Roxy', 'merchantDiscountRate' => 1])->assertSessionHasNoErrors();
+        // The same outlet again is an edit, whatever the case.
+        $put(['outletCode' => 'STTSM', 'coaNo' => '1 1 01 09', 'coaName' => 'Kas STTSM 2'])->assertSessionHasNoErrors();
+
+        $rows = ClosingPaymentMapping::query()->orderBy('outlet_code')->get();
+        $this->assertCount(3, $rows);
+        $this->assertSame(['', 'RXT', 'STTSM'], $rows->pluck('outlet_code')->all());
+        $this->assertSame(['1 1 01 01', '1 1 01 08', '1 1 01 09'], $rows->pluck('coa_no')->all());
+
+        $put(['outletCode' => 'not an outlet!'])->assertSessionHasErrors('outletCode');
+    }
+
+    #[Test]
+    public function an_outlet_account_is_removed_without_touching_the_default(): void
+    {
+        ClosingPaymentMapping::query()->create(['payment_method' => 'Cash', 'coa_no' => '1 1 01 01', 'merchant_discount_rate' => 0]);
+        ClosingPaymentMapping::query()->create(['payment_method' => 'Cash', 'outlet_code' => 'STTSM', 'coa_no' => '1 1 01 07', 'merchant_discount_rate' => 0]);
+
+        $this->actingAs($this->userWithRole(Role::IntegrationOperator))
+            ->delete(route('closing-mappings.payments.destroy', ['paymentMethod' => 'cash', 'outlet' => 'sttsm']))
+            ->assertRedirect();
+
+        $this->assertSame(['1 1 01 01'], ClosingPaymentMapping::query()->pluck('coa_no')->all());
+    }
+
+    #[Test]
+    public function the_payments_page_lists_each_methods_outlet_accounts_and_the_outlets_to_choose_from(): void
+    {
+        $this->holdRecap(ClosingTotals::revision3());
+        ClosingOutletMapping::query()->create([
+            'outlet_code' => 'RXT', 'branch_id' => 3, 'branch_code' => 'RXT', 'branch_name' => 'Roxy',
+            'location_id' => 9, 'location_name' => 'Dapur Roxy',
+        ]);
+        ClosingPaymentMapping::query()->create(['payment_method' => 'Cash', 'outlet_code' => 'STTSM', 'coa_no' => '1 1 01 07', 'coa_name' => 'Kas STTSM', 'merchant_discount_rate' => 0]);
+
+        $this->actingAs($this->userWithRole(Role::IntegrationOperator))
+            ->get(route('closing-mappings.payments'))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('payments.0.paymentMethod', 'Cash')
+                ->where('payments.0.mapping', null)
+                ->has('payments.0.outletMappings', 1)
+                ->where('payments.0.outletMappings.0.outletCode', 'STTSM')
+                ->where('payments.0.outletMappings.0.coaNo', '1 1 01 07')
+                // Outlets seen in recaps or mapped to a branch, with the branch name when known.
+                ->where('outlets', [
+                    ['code' => 'RXT', 'name' => 'Roxy'],
+                    ['code' => 'STTSM', 'name' => null],
+                ]));
+    }
+
     #[Test]
     public function a_payment_method_is_mapped_to_an_erp_account_and_rate(): void
     {

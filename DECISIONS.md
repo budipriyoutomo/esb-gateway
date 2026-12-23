@@ -2508,3 +2508,36 @@ and the ERP menu picker).
 **Open**
 - Whether sync-api codes equal the ESB `menuCode` in practice. Check the preview against
   staging data.
+
+## ADR-042 — A Payment Method's ERP Account per Outlet, with a Default
+
+**Status:** Accepted, 2026-12-23. Amends ADR-032 (P30: one account per payment method).
+
+**Context**
+- The POS has one `Cash` method for every outlet, but the ERP keeps a cash account per
+  outlet (Kas Outlet A, Kas Outlet B). One account per method books every outlet's cash
+  to the same account.
+- Other methods (QRIS, cards) usually book to one account for all outlets.
+
+**Decision**
+- `closing_payment_mappings` gains `outlet_code`. `''` is the method's **default**; a
+  code is that outlet's **own account**. The unique key is `(payment_method,
+  outlet_code)`. `''` rather than `NULL` keeps that key able to refuse a second default.
+  Existing rows become defaults.
+- Push Sales takes the recap outlet's own account, else the method's default
+  (`ClosingMappingSet::payment($method, $outlet)`). The merchant discount rate comes from
+  the same row, so it may differ per outlet too.
+- A recap's sales wait while its method has neither: "Payment method Cash has no ERP
+  account for outlet STTSM."
+- `/closing-mappings/payments` shows each method's default ("All outlets") and its outlet
+  accounts below it. "Add outlet" offers the outlets seen in recaps or mapped to a
+  branch, minus those that already have their own account.
+- `PUT /closing-mappings/payments/{method}` takes an optional `outletCode`; `DELETE`
+  takes `?outlet=`. Removing an outlet's account leaves the default, and the reverse.
+- The audit key is `CASH` for a default and `CASH@STTSM` for an outlet's account.
+
+**Rejected**
+- An account per outlet only, with no default: every new outlet would block on every
+  method, QRIS included.
+- A separate outlet-override table: two tables to read for one lookup, and the same
+  columns twice.

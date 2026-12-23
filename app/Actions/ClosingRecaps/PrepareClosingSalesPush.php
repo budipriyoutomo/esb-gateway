@@ -243,8 +243,9 @@ class PrepareClosingSalesPush
             'editedBy' => self::CREATED_BY,
             'editedDate' => $at,
             'menu' => $menu,
-            'payment' => array_map(function (array $payment) use ($mappings): array {
-                $account = $mappings->payment((string) $payment['paymentMethod']);
+            'payment' => array_map(function (array $payment) use ($mappings, $recap): array {
+                // ADR-042: the outlet's own account, else the method's default.
+                $account = $mappings->payment((string) $payment['paymentMethod'], $recap->outlet_code);
                 assert($account !== null); // salesMissingFor() checked it.
 
                 return [

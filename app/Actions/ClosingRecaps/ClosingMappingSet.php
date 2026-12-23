@@ -20,7 +20,7 @@ final class ClosingMappingSet
      * @param  array<string, ClosingOutletMapping>  $outlets  By outlet code.
      * @param  array<string, ClosingItemMapping>  $items  By "source|key".
      * @param  array<string, ClosingPurposeMapping>  $purposes  By kind.
-     * @param  array<string, ClosingPaymentMapping>  $payments  By ClosingPaymentMapping::keyOf().
+     * @param  array<string, ClosingPaymentMapping>  $payments  By "keyOf()|outlet_code" ('' for the default).
      */
     private function __construct(
         private readonly array $outlets,
@@ -38,7 +38,7 @@ final class ClosingMappingSet
                 ->all(),
             ClosingPurposeMapping::query()->get()->keyBy('kind')->all(),
             ClosingPaymentMapping::query()->get()
-                ->keyBy(fn (ClosingPaymentMapping $m): string => ClosingPaymentMapping::keyOf($m->payment_method))
+                ->keyBy(fn (ClosingPaymentMapping $m): string => ClosingPaymentMapping::keyOf($m->payment_method).'|'.ClosingPaymentMapping::outletOf($m->outlet_code))
                 ->all(),
         );
     }
@@ -58,9 +58,17 @@ final class ClosingMappingSet
         return $this->purposes[$kind] ?? null;
     }
 
-    public function payment(string $paymentMethod): ?ClosingPaymentMapping
+    /**
+     * The account a payment method books to at an outlet: the outlet's own
+     * (ADR-042), else the method's default.
+     */
+    public function payment(string $paymentMethod, string $outletCode): ?ClosingPaymentMapping
     {
-        return $this->payments[ClosingPaymentMapping::keyOf($paymentMethod)] ?? null;
+        $method = ClosingPaymentMapping::keyOf($paymentMethod);
+
+        return $this->payments[$method.'|'.ClosingPaymentMapping::outletOf($outletCode)]
+            ?? $this->payments[$method.'|']
+            ?? null;
     }
 
     /**
@@ -92,9 +100,9 @@ final class ClosingMappingSet
                 $method = (string) $payment['paymentMethod'];
                 $key = ClosingPaymentMapping::keyOf($method);
 
-                if ($this->payment($method) === null && ! isset($methods[$key])) {
+                if ($this->payment($method, $recap->outlet_code) === null && ! isset($methods[$key])) {
                     $methods[$key] = true;
-                    $missing[] = self::gap('payment-method', $method, $method, "Payment method {$method} has no ERP account.");
+                    $missing[] = self::gap('payment-method', $method, $method, "Payment method {$method} has no ERP account for outlet {$recap->outlet_code}.");
                 }
             }
         }

@@ -77,16 +77,19 @@ class SaveClosingMapping
     }
 
     /**
+     * @param  string  $outletCode  '' for the method's default (ADR-042).
      * @param  array{coaNo: string, coaName: string|null, merchantDiscountRate: string}  $values
      */
-    public function payment(string $paymentMethod, array $values, ?int $userId): ClosingPaymentMapping
+    public function payment(string $paymentMethod, string $outletCode, array $values, ?int $userId): ClosingPaymentMapping
     {
-        $mapping = ClosingPaymentMapping::findFor($paymentMethod) ?? new ClosingPaymentMapping(['payment_method' => $paymentMethod]);
+        $outletCode = ClosingPaymentMapping::outletOf($outletCode);
+        $mapping = ClosingPaymentMapping::findFor($paymentMethod, $outletCode)
+            ?? new ClosingPaymentMapping(['payment_method' => $paymentMethod, 'outlet_code' => $outletCode]);
 
         return $this->save(
             $mapping,
             'payment',
-            ClosingPaymentMapping::keyOf($paymentMethod),
+            ClosingPaymentMapping::auditKey($paymentMethod, $outletCode),
             [
                 'coa_no' => $values['coaNo'],
                 'coa_name' => $values['coaName'],
