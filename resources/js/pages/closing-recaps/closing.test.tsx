@@ -332,6 +332,90 @@ describe('Closing mappings', () => {
         expect(kinds).not.toContain('menus');
     });
 
+    it("takes a closing menu's bill of material from the ESB menu", async () => {
+        const put = vi.spyOn(router, 'put').mockImplementation(() => {});
+        vi.spyOn(lookups, 'fetchLookup').mockResolvedValue({
+            options: [
+                {
+                    value: '188',
+                    label: 'Sushi Roll Salmon',
+                    code: 'SU001',
+                    meta: { bomId: 77, bomName: 'BOM Sushi Salmon' },
+                },
+                {
+                    value: '189',
+                    label: 'Sushi Plain',
+                    code: 'SU002',
+                    meta: { bomId: null, bomName: null },
+                },
+            ],
+            hasMore: false,
+        });
+        const user = userEvent.setup();
+        render(
+            <ClosingItemMappings
+                canManage
+                filters={{}}
+                items={paginator([
+                    {
+                        source: 'closing',
+                        key: '0b6f2c1e-8a2d-4c3b-9e7f-1a2b3c4d5e6f',
+                        code: 'SU-001',
+                        name: 'Sushi Roll Salmon',
+                        recaps: 1,
+                        needsBom: true,
+                        mapping: null,
+                    },
+                ])}
+            />,
+        );
+
+        await user.click(
+            screen.getByRole('button', { name: 'Map Sushi Roll Salmon' }),
+        );
+        const dialog = screen.getByRole('dialog');
+        const menu = within(dialog).getByRole('combobox', { name: 'ERP menu' });
+
+        await user.click(menu);
+        await user.click(
+            await screen.findByRole('option', { name: /Sushi Roll Salmon/ }),
+        );
+        expect(
+            within(dialog).getByRole('combobox', { name: 'Bill of material' }),
+        ).toHaveValue('BOM Sushi Salmon');
+        await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+        expect(put).toHaveBeenLastCalledWith(
+            expect.any(String),
+            expect.objectContaining({
+                esbMenuId: 188,
+                bomId: 77,
+                bomName: 'BOM Sushi Salmon',
+            }),
+            expect.anything(),
+        );
+
+        // A menu without a BOM in the ESB leaves it to be picked by hand.
+        await user.click(menu);
+        await user.click(
+            await screen.findByRole('option', { name: /Sushi Plain/ }),
+        );
+        expect(
+            within(dialog).getByText(
+                'This ESB menu has no bill of material: pick one.',
+            ),
+        ).toBeVisible();
+        await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+        expect(put).toHaveBeenLastCalledWith(
+            expect.any(String),
+            expect.objectContaining({
+                esbMenuId: 189,
+                bomId: null,
+                bomName: '',
+            }),
+            expect.anything(),
+        );
+    });
+
     it('lists the three closing quantities with their direction', () => {
         render(
             <ClosingPurposeMappings

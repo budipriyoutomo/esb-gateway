@@ -45,6 +45,7 @@ class MasterMenuMapper
             alternativeName: $this->nullableString($row['alternativeMenuName'] ?? null),
             categoryName: $this->nullableString($row['categoryDetail'] ?? null),
             bomName: $this->nullableString($row['bomName'] ?? null),
+            bomId: $this->nullableId($row['bomID'] ?? null),
             active: $this->flag($row['flagActive'] ?? null),
             taxLabel: $this->nullableString($row['flagTax'] ?? null),
             otherTax: $this->flag($row['flagOtherTax'] ?? null),

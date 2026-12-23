@@ -258,6 +258,7 @@ function ItemDialog({ row, onClose }: { row: ItemRow; onClose: () => void }) {
         bomId: row.mapping?.bomId ?? null,
         bomName: row.mapping?.bomName ?? '',
     });
+    const [menuHasNoBom, setMenuHasNoBom] = useState(false);
 
     function submit(event: FormEvent) {
         event.preventDefault();
@@ -283,7 +284,7 @@ function ItemDialog({ row, onClose }: { row: ItemRow; onClose: () => void }) {
                         <DialogTitle>Map {row.name ?? row.key}</DialogTitle>
                         <DialogDescription>
                             {row.needsBom
-                                ? 'The ERP menu receives its sales. Its waste, adjustment and compensation are expanded through the bill of material, one level deep.'
+                                ? "The ERP menu receives its sales. Its waste, adjustment and compensation are expanded through the bill of material, one level deep. The bill of material is the ESB menu's own, and can be changed here."
                                 : 'The ERP menu receives its sales. A POS product has no item journal.'}
                         </DialogDescription>
                     </DialogHeader>
@@ -305,6 +306,10 @@ function ItemDialog({ row, onClose }: { row: ItemRow; onClose: () => void }) {
                                         : form.data.esbMenuName
                                 }
                                 onChange={(option) => {
+                                    // ADR-040: a closing menu's BOM is the one
+                                    // set on the ESB menu; none there, none here.
+                                    const bomId = option?.meta.bomId;
+                                    const bomName = option?.meta.bomName;
                                     form.setData((data) => ({
                                         ...data,
                                         esbMenuId: option
@@ -312,7 +317,24 @@ function ItemDialog({ row, onClose }: { row: ItemRow; onClose: () => void }) {
                                             : null,
                                         esbMenuCode: option?.code ?? '',
                                         esbMenuName: option?.label ?? '',
+                                        ...(row.needsBom && option
+                                            ? {
+                                                  bomId:
+                                                      bomId == null
+                                                          ? null
+                                                          : Number(bomId),
+                                                  bomName:
+                                                      bomId == null
+                                                          ? ''
+                                                          : String(
+                                                                bomName ?? '',
+                                                            ),
+                                              }
+                                            : {}),
                                     }));
+                                    setMenuHasNoBom(
+                                        option != null && bomId == null,
+                                    );
                                 }}
                             />
                             <InputError
@@ -350,6 +372,12 @@ function ItemDialog({ row, onClose }: { row: ItemRow; onClose: () => void }) {
                                         }));
                                     }}
                                 />
+                                {menuHasNoBom && form.data.bomId === null && (
+                                    <p className="text-muted-foreground text-sm">
+                                        This ESB menu has no bill of material:
+                                        pick one.
+                                    </p>
+                                )}
                                 <InputError
                                     message={
                                         form.errors.bomId ?? form.errors.bomName

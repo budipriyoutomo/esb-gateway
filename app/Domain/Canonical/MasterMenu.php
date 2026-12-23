@@ -51,6 +51,8 @@ readonly class MasterMenu implements JsonSerializable
         public array $icons = [],
         public array $tags = [],
         public array $relatedMenus = [],
+        // The ESB sends 0 for a menu without a BOM; that is null here.
+        public ?int $bomId = null,
     ) {}
 
     /**

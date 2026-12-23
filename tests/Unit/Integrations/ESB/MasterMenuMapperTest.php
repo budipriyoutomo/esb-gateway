@@ -45,6 +45,17 @@ class MasterMenuMapperTest extends TestCase
     }
 
     #[Test]
+    public function it_maps_the_menus_bill_of_material_and_reads_zero_as_none(): void
+    {
+        $this->assertNull($this->map(OmsGetMenu::row())->bomId);
+
+        $menu = $this->map(OmsGetMenu::row(['bomID' => 77, 'bomName' => 'BOM Paket']));
+
+        $this->assertSame(77, $menu->bomId);
+        $this->assertSame('BOM Paket', $menu->bomName);
+    }
+
+    #[Test]
     public function it_maps_prices_per_template(): void
     {
         $templates = $this->map(OmsGetMenu::row())->templates;

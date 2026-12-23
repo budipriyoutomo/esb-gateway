@@ -1361,7 +1361,8 @@ Facts that shaped the design:
   - `waste`, `adjustment` and `compensation` go to item journals (`[ESB-035]`), each with
     its own purpose. Lines are **raw materials**: the menu is expanded through its bill of
     material, **one level** deep.
-  - The operator picks each menu's BOM. Outlet, menu and purpose are all mapped in the
+  - The operator picks each menu's BOM (amended by ADR-040: it now comes from the ESB
+    menu's own setting, and can be changed). Outlet, menu and purpose are all mapped in the
     gateway. `pos_only` items are identified by `productCode`.
   - Sending to the ESB is **manual**.
   - A revision of an item journal is **delete in the ESB, then create again**.
@@ -2413,3 +2414,48 @@ ESB OMS apiDoc (`https://developers.esb.co.id/esb-oms/api_data.json`), both read
   describes `GET /auth/refresh` with `Bearer {refreshToken}`, which is what
   `TokenManager` already sends. `POST /auth/refresh-token` also needs the current access
   token in `token`. No change.
+
+## ADR-040 — A Closing Menu Takes Its Bill of Material from the ESB Menu
+
+**Status:** Accepted, 2026-12-21. Amends ADR-032 ("the operator picks each menu's BOM",
+and the ERP menu picker).
+
+**Context**
+- ADR-032 had the operator pick each closing menu's BOM by hand. The ERP menu picker
+  read ESB Core `/menu/browse` (`[ESB-012]`), which carries no BOM. The only way to a BOM
+  from Core was menu → product → active BOM, which ADR-032 rejected as ambiguous.
+- A closing item's `menuID` goes to Push Sales Data on `fnb_backend` (`[ESB-011]`), so
+  the picker now reads the FnB master menu, `GET /corev1/master/get-menu` (`[ESB-013]`,
+  lookup kind `pos-menus`), instead of Core.
+- That FnB row carries the menu's own `bomID` and `bomName`, as set in the ESB menu
+  settings (vendor example: `tests/Fixtures/OmsGetMenu.php`). The BOM is already chosen
+  in the ESB, once per menu, so there is nothing ambiguous left to resolve.
+
+**Decision**
+- `MasterMenu` gains `bomId`. The ESB sends `0` for a menu without a BOM; that is `null`.
+- A `pos-menus` lookup option carries `meta.bomId` and `meta.bomName`.
+- On `/closing-mappings/items`, picking the ERP menu of a closing menu fills its BOM
+  from that menu. If the ESB menu has none, the BOM is cleared and the screen asks the
+  operator to pick one. The operator can still change the BOM by hand.
+- The mapping still **stores** `bom_id` and `bom_name`. Item journals and the readiness
+  check read the stored value, as before. A recap's journals do not change when a menu's
+  BOM is changed in the ESB later; the operator re-picks the menu to take the new one.
+- A `pos_only` product still has no BOM.
+
+**Consequences**
+- Existing item mappings hold Core menu IDs and hand-picked BOMs. They need the ERP menu
+  picked again from the FnB list, which also brings the menu's BOM.
+- The FnB list has no search parameter and a fixed page size. The picker searches only
+  the loaded page, as it does for promotions.
+
+**Rejected**
+- Reading the BOM from the ESB at prepare time, with no stored BOM. A BOM change in the
+  ESB would silently change what a re-prepared recap sends, and the readiness check
+  would need an ESB call per menu.
+- Dropping the hand-picked BOM entirely. A menu without a BOM in the ESB would then
+  block its recap until the ESB is changed.
+
+**Open**
+- Whether the FnB `bomID` is the same ID that Core `/product/bom/{bomID}` reads, which
+  `PrepareClosingItemJournals` uses for the recipe lines. Likely (one ESB database), not
+  yet confirmed. Check one menu on staging.

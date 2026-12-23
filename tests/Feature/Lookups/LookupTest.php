@@ -381,6 +381,24 @@ class LookupTest extends TestCase
         $this->assertSame('https://stg7.esb.co.id/api-fnb-backend-int/web/corev1/master/get-menu?page=2', $sent);
     }
 
+    /**
+     * ADR-032 revised (ADR-040): a closing item takes its BOM from the ESB
+     * menu's own setting, so the option carries it.
+     */
+    #[Test]
+    public function a_pos_menu_option_carries_the_menus_bill_of_material(): void
+    {
+        Http::fake(['*' => Http::response(OmsGetMenu::response([
+            OmsGetMenu::row(['bomID' => 77, 'bomName' => 'BOM Paket']),
+            OmsGetMenu::row(['menuID' => 5565, 'menuCode' => 'PS02']),
+        ], count: 2))]);
+
+        $this->lookup('pos-menus')
+            ->assertOk()
+            ->assertJsonPath('options.0.meta', ['bomId' => 77, 'bomName' => 'BOM Paket'])
+            ->assertJsonPath('options.1.meta', ['bomId' => null, 'bomName' => null]);
+    }
+
     // ------------------------------------------------------ ESB-paginated kinds
 
     #[Test]
