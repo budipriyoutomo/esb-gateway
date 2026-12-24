@@ -2541,3 +2541,74 @@ and the ERP menu picker).
   method, QRIS included.
 - A separate outlet-override table: two tables to read for one lookup, and the same
   columns twice.
+
+## ADR-043 — A Closing Menu's BOM Found by Name, and Missing BOMs Completed
+
+**Status:** Accepted, 2026-12-24. Adds to ADR-040 and ADR-041.
+
+**Context**
+- After ADR-040, closing menus mapped to an ESB menu that has a BOM still showed no BOM.
+  `/menus?source=oms` shows the BOM's **name** for those menus, read from the same FnB
+  `get-menu` row. The closing flow took a BOM only when the row also carried a
+  non-zero `bomID`, so a name with no ID was dropped. The real rows could not be read
+  from development (the FnB credential is refused there), so the exact shape is
+  unconfirmed.
+- Auto-map (ADR-041) skips mapped items, and the item dialog sets the BOM only when the
+  menu is picked again. Items mapped before ADR-040 kept no BOM.
+
+**Decision**
+- The FnB `bomID` is read as `bomID` or `bomId`. The `pos-menus` option carries the
+  BOM's name even when it has no ID.
+- A BOM the FnB row names without an ID is looked up in Core `/product/bom` by that name
+  (`FindBomByName`, and the same rule in the item dialog). It is taken only when exactly
+  one active BOM has that name, case and surrounding spaces ignored. Otherwise the
+  operator picks it, and the screen names the BOM it could not find. The Core ID is the
+  one the item journals read the recipe with.
+- Auto-map also lists **closing menus mapped to an ESB menu but to no BOM**
+  (`bomFills`), with their ESB menu's BOM, found by ID by the mapped menu's ID. Applying
+  sets the BOM only and keeps the mapped menu. A mapping that has a BOM is never
+  changed.
+- The preview lists the ESB BOM names no single Core BOM matches (`bomNotFound`).
+- The dialog's button counts both kinds of change ("Apply N changes").
+
+**Consequences**
+- A BOM looked up by name costs one Core request per distinct name in a preview.
+
+**Open**
+- The real FnB row's BOM fields, read on staging: whether `bomID` is ever filled, and
+  whether it is the Core ID.
+
+## ADR-044 — The OMS Menu List Filtered in the Gateway, from a Five-Minute Copy
+
+**Status:** Accepted, 2026-12-24. Adds to ADR-030.
+
+**Context**
+- `/menus?source=oms` could filter by code only: FnB Get Menu (`[ESB-013]`) documents
+  `page` and `menuCode` and nothing else, with a fixed page size.
+- Operators need to find menus by name, category, whether they have a BOM, and tax.
+  Filtering one ESB page at a time would show partial, misleading results.
+
+**Decision**
+- With no filter but the code, the ESB still pages the list, as before.
+- Any of `menuName`, `category`, `bom` (`with` | `without`) and `tax` (`No` |
+  `Yes, Tax` | `Yes, VAT`) makes the gateway read **every page** of Get Menu, keep the
+  list in the cache for **5 minutes** per ESB connection and environment
+  (`ListOmsMenus`), and filter and page it (20 a page). The code filter then also
+  matches anywhere in the code.
+- Text filters match anywhere, case ignored. The name filter also reads the short and
+  alternative names. "With BOM" means the row has a BOM ID or a BOM name (ADR-043).
+- The page says when the gateway filtered a list it read whole, how many menus, and
+  when it was read. "Read the ESB again" (`refresh=1`) drops the kept copy.
+- A list longer than `ListOmsMenus::MAX_PAGES` (200) pages is refused, not half read.
+- The table gains a BOM column.
+
+**Consequences**
+- A menu changed in the ESB shows in filtered results up to five minutes late, unless
+  the operator refreshes. The unfiltered list stays live.
+- The first filtered view reads one request per ESB page.
+
+**Rejected**
+- Filtering only the current ESB page: results would depend on where a menu falls in
+  the ESB's paging.
+- Reading the whole list on every filter or page change, with no copy kept: tens of ESB
+  requests per click.

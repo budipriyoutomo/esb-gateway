@@ -31,6 +31,13 @@ export type AutoMapPreview = {
     })[];
     ambiguous: (PreviewItem & { menus: EsbMenu[] })[];
     unmatched: PreviewItem[];
+    /** ADR-043: closing menus mapped without a BOM, and the BOM their ESB menu has. */
+    bomFills: (PreviewItem & {
+        menu: EsbMenu;
+        bom: { id: number; name: string | null };
+    })[];
+    /** ESB menus that name a BOM no single ERP BOM carries. */
+    bomNotFound: (PreviewItem & { esbBomName: string })[];
 };
 
 const GENERIC_ERROR = 'The ESB master menu could not be read. Try again.';
@@ -44,8 +51,14 @@ const plural = (count: number, one: string, many: string) =>
 const ROW_COLUMNS =
     'sm:grid-cols-[auto_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] sm:items-start';
 
-function bomLabel(item: AutoMapPreview['matched'][number]): string {
+function bomLabel(
+    item: AutoMapPreview['matched'][number],
+    unfoundName: string | undefined,
+): string {
     if (item.source !== 'closing') return 'Not used';
+    if (item.bom === null && unfoundName !== undefined) {
+        return `“${unfoundName}” not found in the ERP: pick by hand later`;
+    }
     if (item.bom === null) return 'None in the ESB: pick by hand later';
 
     return item.bom.name ?? `#${item.bom.id}`;
@@ -78,8 +91,9 @@ async function fetchPreview(signal: AbortSignal): Promise<AutoMapPreview> {
 
 /**
  * ADR-041: the unmapped items whose code is on exactly one FnB menu, for the
- * operator to keep or drop before they are mapped. The server matches again
- * on apply; only the kept items are sent.
+ * operator to keep or drop before they are mapped; ADR-043: and the mapped
+ * closing menus whose missing BOM their ESB menu supplies. The server
+ * matches again on apply; only the kept items are sent.
  */
 export function ClosingAutoMapDialog({ onClose }: { onClose: () => void }) {
     const [result, setResult] = useState<AutoMapPreview | null>(null);
@@ -93,7 +107,9 @@ export function ClosingAutoMapDialog({ onClose }: { onClose: () => void }) {
         fetchPreview(controller.signal)
             .then((body) => {
                 setResult(body);
-                setKept(new Set(body.matched.map(itemId)));
+                setKept(
+                    new Set([...body.matched, ...body.bomFills].map(itemId)),
+                );
             })
             .catch((reason: unknown) => {
                 if (controller.signal.aborted) return;
@@ -119,7 +135,7 @@ export function ClosingAutoMapDialog({ onClose }: { onClose: () => void }) {
 
     function submit() {
         if (!result) return;
-        const items = result.matched
+        const items = [...result.matched, ...result.bomFills]
             .filter((item) => kept.has(itemId(item)))
             .map(({ source, key }) => ({ source, key }));
 
@@ -149,8 +165,9 @@ export function ClosingAutoMapDialog({ onClose }: { onClose: () => void }) {
                     <DialogTitle>Auto-map by code</DialogTitle>
                     <DialogDescription>
                         Each unmapped item whose code is on exactly one ESB menu
-                        is mapped to it. A closing menu takes that menu's bill
-                        of material. Untick what should not be mapped.
+                        is mapped to it, and a mapped closing menu without a
+                        bill of material takes its ESB menu's. Untick what
+                        should not change.
                     </DialogDescription>
                 </DialogHeader>
 
@@ -247,8 +264,93 @@ export function ClosingAutoMapDialog({ onClose }: { onClose: () => void }) {
                                                     <span className="text-muted-foreground text-xs sm:hidden">
                                                         BOM:{' '}
                                                     </span>
-                                                    {bomLabel(item)}
+                                                    {bomLabel(
+                                                        item,
+                                                        result.bomNotFound.find(
+                                                            (other) =>
+                                                                itemId(
+                                                                    other,
+                                                                ) ===
+                                                                itemId(item),
+                                                        )?.esbBomName,
+                                                    )}
                                                 </div>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
+
+                            {result.bomFills.length > 0 && (
+                                <div className="grid gap-2 text-sm">
+                                    <p className="font-medium">
+                                        {plural(
+                                            result.bomFills.length,
+                                            'mapped menu has',
+                                            'mapped menus have',
+                                        )}{' '}
+                                        no bill of material; its ESB menu has
+                                        one.
+                                    </p>
+                                    <ul className="divide-y rounded-md border">
+                                        {result.bomFills.map((item) => (
+                                            <li
+                                                key={itemId(item)}
+                                                className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-[auto_minmax(0,1.2fr)_minmax(0,1fr)] sm:items-start"
+                                            >
+                                                <Checkbox
+                                                    className="row-span-2 mt-0.5 sm:row-span-1"
+                                                    aria-label={`Fill the BOM of ${itemLabel(item)}`}
+                                                    checked={kept.has(
+                                                        itemId(item),
+                                                    )}
+                                                    onCheckedChange={(
+                                                        checked,
+                                                    ) => {
+                                                        toggle(
+                                                            itemId(item),
+                                                            checked === true,
+                                                        );
+                                                    }}
+                                                />
+                                                <div className="grid min-w-0">
+                                                    <span className="font-medium break-words">
+                                                        {itemLabel(item)}
+                                                    </span>
+                                                    <span className="text-muted-foreground text-xs break-words">
+                                                        {item.menu.code} ·{' '}
+                                                        {item.menu.name}
+                                                    </span>
+                                                </div>
+                                                <div className="min-w-0 break-words">
+                                                    <span className="text-muted-foreground text-xs sm:hidden">
+                                                        BOM:{' '}
+                                                    </span>
+                                                    {item.bom.name ??
+                                                        `#${item.bom.id}`}
+                                                </div>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
+
+                            {result.bomNotFound.length > 0 && (
+                                <div className="text-sm">
+                                    <p className="font-medium">
+                                        {plural(
+                                            result.bomNotFound.length,
+                                            "ESB menu's bill of material is",
+                                            "ESB menus' bills of material are",
+                                        )}{' '}
+                                        not a single ERP bill of material by
+                                        that name: pick by hand.
+                                    </p>
+                                    <ul className="text-muted-foreground list-disc pl-5 break-words">
+                                        {result.bomNotFound.map((item) => (
+                                            <li key={itemId(item)}>
+                                                {itemLabel(item)}: “
+                                                {item.esbBomName}”
                                             </li>
                                         ))}
                                     </ul>
@@ -316,7 +418,7 @@ export function ClosingAutoMapDialog({ onClose }: { onClose: () => void }) {
                         disabled={!result || kept.size === 0 || processing}
                         onClick={submit}
                     >
-                        Map {plural(kept.size, 'item', 'items')}
+                        Apply {plural(kept.size, 'change', 'changes')}
                     </Button>
                 </DialogFooter>
             </DialogContent>

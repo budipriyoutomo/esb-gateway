@@ -998,7 +998,9 @@ Laravel Adapter: App\Integrations\ESB\Clients\MasterMenuClient (contract
                  MasterMenuTemplatePrice, MasterMenuPackageGroup, MasterMenuPackageItem,
                  MasterMenuExtra, MasterMenuReference, MasterMenuQuery, MasterMenuPage
 Routes:          GET /menus?source=oms (list, ADR-030; GET /master-menus redirects
-                 there, 301), GET /master-menus/{code}, GET /master-menus/extras
+                 there, 301), GET /master-menus/{code}, GET /master-menus/extras.
+                 Name, category, BOM and tax filters are applied by the gateway
+                 to the whole list, kept 5 minutes (ADR-044, ListOmsMenus)
 Permissions:     esb.invoke
 Tests:           tests/Feature/MasterMenus/MasterMenuTest.php,
                  tests/Unit/Integrations/ESB/MasterMenuMapperTest.php

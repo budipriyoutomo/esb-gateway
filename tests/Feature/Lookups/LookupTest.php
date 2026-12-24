@@ -391,12 +391,15 @@ class LookupTest extends TestCase
         Http::fake(['*' => Http::response(OmsGetMenu::response([
             OmsGetMenu::row(['bomID' => 77, 'bomName' => 'BOM Paket']),
             OmsGetMenu::row(['menuID' => 5565, 'menuCode' => 'PS02']),
-        ], count: 2))]);
+            // The ESB names a BOM without numbering it: the name still travels.
+            OmsGetMenu::row(['menuID' => 5566, 'menuCode' => 'PS03', 'bomID' => 0, 'bomName' => 'BOM Paket Besar']),
+        ], count: 3))]);
 
         $this->lookup('pos-menus')
             ->assertOk()
             ->assertJsonPath('options.0.meta', ['bomId' => 77, 'bomName' => 'BOM Paket'])
-            ->assertJsonPath('options.1.meta', ['bomId' => null, 'bomName' => null]);
+            ->assertJsonPath('options.1.meta', ['bomId' => null, 'bomName' => null])
+            ->assertJsonPath('options.2.meta', ['bomId' => null, 'bomName' => 'BOM Paket Besar']);
     }
 
     // ------------------------------------------------------ ESB-paginated kinds

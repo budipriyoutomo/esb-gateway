@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Menus;
 
 use App\Authorization\Permission;
+use App\Domain\Canonical\MasterMenuFilters;
 use App\Domain\Canonical\MasterMenuQuery;
 use App\Domain\Canonical\MenuQuery;
 use App\Http\Requests\BaseFormRequest;
@@ -12,8 +13,9 @@ use Illuminate\Validation\Rule;
  * Validates the menu list filters before they reach the ESB (ADR-030).
  *
  * The list has a source tab. Core ([ESB-012]) filters by name, code and
- * active flag; OMS Get Menu ([ESB-013]) documents only `page` and
- * `menuCode`, so nothing else is read for it.
+ * active flag. OMS Get Menu ([ESB-013]) documents only `page` and
+ * `menuCode`; its name, category, BOM and tax filters are applied by the
+ * gateway (ADR-044).
  */
 class ListMenusRequest extends BaseFormRequest
 {
@@ -37,9 +39,16 @@ class ListMenusRequest extends BaseFormRequest
         ];
 
         if ($this->input('source') === self::SOURCE_OMS) {
+            // ADR-044: only menuCode reaches the ESB; the rest are applied by
+            // the gateway to the whole list.
             return [
                 ...$rules,
                 'menuCode' => ['sometimes', 'nullable', 'string', 'max:'.MasterMenuQuery::CODE_MAX_LENGTH],
+                'menuName' => ['sometimes', 'nullable', 'string', 'max:'.MasterMenuFilters::TEXT_MAX_LENGTH],
+                'category' => ['sometimes', 'nullable', 'string', 'max:'.MasterMenuFilters::TEXT_MAX_LENGTH],
+                'bom' => ['sometimes', 'nullable', 'string', Rule::in(MasterMenuFilters::BOM_VALUES)],
+                'tax' => ['sometimes', 'nullable', 'string', Rule::in(MasterMenuFilters::TAX_LABELS)],
+                'refresh' => ['sometimes', 'nullable', 'boolean'],
             ];
         }
 
@@ -73,12 +82,24 @@ class ListMenusRequest extends BaseFormRequest
         );
     }
 
-    public function toOmsQuery(): MasterMenuQuery
+    public function toOmsFilters(): MasterMenuFilters
     {
-        return new MasterMenuQuery(
+        return new MasterMenuFilters(
             page: $this->validatedInt('page') ?? 1,
             code: $this->validatedString('menuCode'),
+            name: $this->validatedString('menuName'),
+            category: $this->validatedString('category'),
+            bom: $this->validatedString('bom'),
+            tax: $this->validatedString('tax'),
         );
+    }
+
+    /**
+     * Whether to read the OMS list again instead of the one kept (ADR-044).
+     */
+    public function refresh(): bool
+    {
+        return $this->boolean('refresh');
     }
 
     /**
@@ -90,12 +111,16 @@ class ListMenusRequest extends BaseFormRequest
     public function validatedFilters(): array
     {
         if ($this->source() === self::SOURCE_OMS) {
-            $query = $this->toOmsQuery();
+            $filters = $this->toOmsFilters();
 
             return array_filter([
                 'source' => self::SOURCE_OMS,
-                'page' => $query->page,
-                'menuCode' => $query->code,
+                'page' => $filters->page,
+                'menuCode' => $filters->code,
+                'menuName' => $filters->name,
+                'category' => $filters->category,
+                'bom' => $filters->bom,
+                'tax' => $filters->tax,
             ], static fn (mixed $value): bool => $value !== null);
         }
 

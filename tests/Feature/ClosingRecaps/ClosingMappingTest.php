@@ -226,6 +226,76 @@ class ClosingMappingTest extends TestCase
     }
 
     #[Test]
+    public function items_are_filtered_by_whether_they_have_a_bom(): void
+    {
+        $this->holdRecap();
+        $operator = $this->userWithRole(Role::IntegrationOperator);
+        $keys = function (array $filters) use ($operator): array {
+            $keys = [];
+            $this->actingAs($operator)->get(route('closing-mappings.items', $filters))
+                ->assertOk()
+                ->assertInertia(function (AssertableInertia $page) use (&$keys) {
+                    $keys = array_column($page->toArray()['props']['items']['data'], 'key');
+                });
+
+            return $keys;
+        };
+
+        // A closing menu with no mapping lacks its BOM; a POS product never needs one.
+        $this->assertSame([ClosingTotals::MENU_ID], $keys(['bom' => 'without']));
+        $this->assertSame([], $keys(['bom' => 'with']));
+
+        ClosingItemMapping::query()->create([
+            'source' => 'closing', 'item_key' => ClosingTotals::MENU_ID,
+            'esb_menu_id' => 188, 'esb_menu_code' => 'SU001', 'esb_menu_name' => 'Sushi Roll Salmon',
+            'bom_id' => 412, 'bom_name' => 'BOM Sushi Salmon',
+        ]);
+
+        $this->assertSame([ClosingTotals::MENU_ID], $keys(['bom' => 'with']));
+        $this->assertSame([], $keys(['bom' => 'without']));
+
+        $this->actingAs($operator)->get(route('closing-mappings.items', ['bom' => 'maybe']))
+            ->assertSessionHasErrors('bom');
+    }
+
+    #[Test]
+    public function items_are_filtered_by_their_erp_menu(): void
+    {
+        $this->holdRecap();
+        $operator = $this->userWithRole(Role::IntegrationOperator);
+        $keys = function (array $filters) use ($operator): array {
+            $keys = [];
+            $this->actingAs($operator)->get(route('closing-mappings.items', $filters))
+                ->assertOk()
+                ->assertInertia(function (AssertableInertia $page) use (&$keys) {
+                    $keys = array_column($page->toArray()['props']['items']['data'], 'key');
+                });
+
+            return $keys;
+        };
+
+        ClosingItemMapping::query()->create([
+            'source' => 'pos_only', 'item_key' => 'DRK-OCHA-01',
+            'esb_menu_id' => 190, 'esb_menu_code' => 'OCHA', 'esb_menu_name' => 'Ocha Dingin',
+        ]);
+        // Mapped for its BOM only: it still has no ERP menu for sales.
+        ClosingItemMapping::query()->create([
+            'source' => 'closing', 'item_key' => ClosingTotals::MENU_ID,
+            'bom_id' => 412, 'bom_name' => 'BOM Sushi Salmon',
+        ]);
+
+        $this->assertSame(['DRK-OCHA-01'], $keys(['menu' => 'with']));
+        $this->assertSame([ClosingTotals::MENU_ID], $keys(['menu' => 'without']));
+        // The ERP menu's code or name, anywhere, case ignored.
+        $this->assertSame(['DRK-OCHA-01'], $keys(['esbMenu' => 'och']));
+        $this->assertSame(['DRK-OCHA-01'], $keys(['esbMenu' => 'dingin']));
+        $this->assertSame([], $keys(['esbMenu' => 'salmon']));
+
+        $this->actingAs($operator)->get(route('closing-mappings.items', ['menu' => 'maybe', 'esbMenu' => str_repeat('x', 101)]))
+            ->assertSessionHasErrors(['menu', 'esbMenu']);
+    }
+
+    #[Test]
     public function a_menu_is_mapped_to_an_erp_menu_and_a_bill_of_material(): void
     {
         $operator = $this->userWithRole(Role::IntegrationOperator);

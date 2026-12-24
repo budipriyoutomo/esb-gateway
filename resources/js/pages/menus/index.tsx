@@ -5,11 +5,12 @@ import type { DataTableColumn } from '@/components/data-table';
 import { FilterBar } from '@/components/filter-bar';
 import { ListPagination } from '@/components/list-pagination';
 import { PageHeader } from '@/components/page-header';
+import { SelectFilterField } from '@/components/select-filter-field';
 import { StatusBadge } from '@/components/status-badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useFilterForm } from '@/hooks/use-filter-form';
-import { formatAmount } from '@/lib/format';
+import { formatAmount, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { show as masterMenuShow } from '@/routes/master-menus';
 import { index as menusIndex } from '@/routes/menus';
@@ -23,7 +24,18 @@ type CoreFilters = PagingFilters & {
     flagActive?: number;
 };
 
-type OmsFilters = { source?: 'oms'; page?: number; menuCode?: string };
+type OmsFilters = {
+    source?: 'oms';
+    page?: number;
+    menuCode?: string;
+    menuName?: string;
+    category?: string;
+    bom?: 'with' | 'without';
+    tax?: string;
+};
+
+/** Set when the gateway filtered an OMS list it read whole (ADR-044). */
+type ListInfo = { menusRead: number; readAt: string };
 
 type Props =
     | {
@@ -37,7 +49,19 @@ type Props =
           menus: MasterMenu[];
           pagination: Pagination | null;
           filters: OmsFilters;
+          listInfo?: ListInfo | null;
       };
+
+const BOM_OPTIONS = [
+    { value: 'with', label: 'With BOM' },
+    { value: 'without', label: 'Without BOM' },
+];
+
+/** The labels the ESB sends in flagTax. */
+const TAX_OPTIONS = ['No', 'Yes, Tax', 'Yes, VAT'].map((label) => ({
+    value: label,
+    label,
+}));
 
 const SOURCES = [
     { value: 'core', label: 'ESB Core', href: menusIndex().url },
@@ -124,6 +148,11 @@ const omsColumns: DataTableColumn<MasterMenu>[] = [
         key: 'category',
         header: 'Category',
         cell: (menu) => menu.categoryName ?? '—',
+    },
+    {
+        key: 'bom',
+        header: 'BOM',
+        cell: (menu) => menu.bomName ?? '—',
     },
     { key: 'tax', header: 'Tax', cell: (menu) => menu.taxLabel ?? '—' },
     {
@@ -248,32 +277,113 @@ function OmsMenus({
     menus,
     pagination,
     filters,
+    listInfo,
 }: {
     menus: MasterMenu[];
     pagination: Pagination | null;
     filters: OmsFilters;
+    listInfo: ListInfo | null;
 }) {
     // The tab is in the URL and kept on every submit, so a filter, a page or
     // a reset stays on the OMS tab.
     const form = useFilterForm(
         menusIndex({ query: { source: 'oms' } }).url,
         filters,
-        [{ key: 'menuCode', chip: (value) => `Code ${value}` }],
+        [
+            { key: 'menuName', chip: (value) => `“${value}”` },
+            { key: 'menuCode', chip: (value) => `Code ${value}` },
+            { key: 'category', chip: (value) => `Category ${value}` },
+            {
+                key: 'bom',
+                chip: (value) =>
+                    value === 'with' ? 'With BOM' : 'Without BOM',
+            },
+            { key: 'tax', chip: (value) => `Tax: ${value}` },
+        ],
         { keep: ['source'] },
     );
+
+    // A select applies at once, keeping the tab and the other filters.
+    function applySelect(key: 'bom' | 'tax', value: string) {
+        form.set(key, value);
+        form.apply({ source: 'oms', ...form.values, [key]: value });
+    }
 
     return (
         <>
             <FilterBar
                 id="oms-menus"
                 search={{
-                    label: 'Menu code',
-                    value: form.values.menuCode!,
-                    onChange: (value) => form.set('menuCode', value),
-                    placeholder: 'Menu code',
+                    label: 'Menu name',
+                    value: form.values.menuName!,
+                    onChange: (value) => form.set('menuName', value),
+                    placeholder: 'Menu name',
                 }}
                 {...form.bar}
-            />
+                defaultAdvancedOpen={Boolean(
+                    filters.menuCode ||
+                    filters.category ||
+                    filters.bom ||
+                    filters.tax,
+                )}
+            >
+                <div className="grid w-full gap-1.5 sm:w-44">
+                    <Label htmlFor="oms-menus-code">Menu code</Label>
+                    <Input
+                        id="oms-menus-code"
+                        value={form.values.menuCode}
+                        onChange={(event) => {
+                            form.set('menuCode', event.target.value);
+                        }}
+                    />
+                </div>
+                <div className="grid w-full gap-1.5 sm:w-44">
+                    <Label htmlFor="oms-menus-category">Category</Label>
+                    <Input
+                        id="oms-menus-category"
+                        value={form.values.category}
+                        onChange={(event) => {
+                            form.set('category', event.target.value);
+                        }}
+                    />
+                </div>
+                <SelectFilterField
+                    id="oms-menus-bom"
+                    label="BOM"
+                    anyLabel="Any BOM"
+                    options={BOM_OPTIONS}
+                    value={form.values.bom!}
+                    onChange={(value) => {
+                        applySelect('bom', value);
+                    }}
+                />
+                <SelectFilterField
+                    id="oms-menus-tax"
+                    label="Tax"
+                    anyLabel="Any tax"
+                    options={TAX_OPTIONS}
+                    value={form.values.tax!}
+                    onChange={(value) => {
+                        applySelect('tax', value);
+                    }}
+                />
+            </FilterBar>
+
+            {listInfo && (
+                <p className="text-muted-foreground text-sm">
+                    Filtered in the gateway from {listInfo.menusRead} ESB menus
+                    read at {formatDateTime(listInfo.readAt)}.{' '}
+                    <Link
+                        href={
+                            menusIndex({ query: { ...filters, refresh: 1 } })
+                                .url
+                        }
+                        className="text-foreground underline underline-offset-4"
+                    >
+                        Read the ESB again
+                    </Link>
+                </p>
+            )}
 
             <DataTable
                 caption="ESB OMS menus"
@@ -318,6 +428,7 @@ export default function MenusIndex(props: Props) {
                         menus={props.menus}
                         pagination={props.pagination}
                         filters={props.filters}
+                        listInfo={props.listInfo ?? null}
                     />
                 ) : (
                     <CoreMenus

@@ -11,6 +11,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Fixtures\ClosingTotals;
+use Tests\Fixtures\CoreLookup;
 use Tests\Fixtures\OmsGetMenu;
 use Tests\TestCase;
 
@@ -30,6 +31,33 @@ class AutoMapClosingItemsTest extends TestCase
 
         $this->seed(RolePermissionSeeder::class);
         $this->holdRecap();
+
+        config()->set('esb.environment', 'staging_int');
+        config()->set('esb.auth.mechanism', 'static_token');
+        config()->set('esb.auth.static_token', 'a-static-api-key');
+        config()->set('esb.retry.base_delay_ms', 0);
+    }
+
+    /**
+     * The FnB master menu, and the Core BOM list a BOM name is looked up in.
+     *
+     * @param  list<array<string, mixed>>  $menus
+     * @param  list<array<string, mixed>>  $boms
+     */
+    private function fakeMenusAndBoms(array $menus, array $boms): void
+    {
+        Http::fake([
+            '*get-menu*' => Http::response(OmsGetMenu::response($menus, count: count($menus))),
+            '*product/bom*' => Http::response(CoreLookup::pageResponse($boms, count($boms), path: '/product/bom')),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function bom(int $id, string $name): array
+    {
+        return ['bomID' => $id, 'bomCode' => 'BOM'.$id, 'bomName' => $name, 'flagActive' => 1];
     }
 
     /**
@@ -202,6 +230,109 @@ class AutoMapClosingItemsTest extends TestCase
 
         $this->assertSame('OLD', ClosingItemMapping::query()->where('source', 'closing')->sole()->esb_menu_code);
         $this->assertSame(0, ClosingItemMapping::query()->where('source', 'pos_only')->count());
+    }
+
+    // ------------------------------------------- BOM named but not numbered
+
+    /**
+     * ADR-043: the FnB list may carry the BOM's name with no ID. The ID is
+     * then looked up in Core by that exact name, which is also the ID the
+     * item journals read the recipe with.
+     */
+    #[Test]
+    public function a_bom_the_esb_menu_names_without_an_id_is_found_in_core_by_name(): void
+    {
+        $this->fakeMenusAndBoms(
+            [$this->menu(188, 'SU-001', 'Sushi Roll Salmon', 0, 'BOM Sushi Salmon')],
+            [self::bom(413, 'BOM Sushi Salmon Large'), self::bom(412, 'bom sushi salmon ')],
+        );
+
+        $this->actingAs($this->userWithRole(Role::IntegrationOperator))
+            ->getJson(route('closing-mappings.items.auto-map.preview'))
+            ->assertOk()
+            ->assertJsonPath('matched.0.key', ClosingTotals::MENU_ID)
+            ->assertJsonPath('matched.0.bom', ['id' => 412, 'name' => 'bom sushi salmon'])
+            ->assertJsonCount(0, 'bomNotFound');
+
+        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/product/bom')
+            && str_contains(urldecode($request->url()), 'bomName=BOM Sushi Salmon'));
+    }
+
+    #[Test]
+    public function a_bom_name_core_does_not_know_once_is_reported_not_guessed(): void
+    {
+        $this->fakeMenusAndBoms(
+            [$this->menu(188, 'SU-001', 'Sushi Roll Salmon', 0, 'BOM Sushi Salmon')],
+            [self::bom(413, 'BOM Sushi Salmon Large')],
+        );
+
+        $this->actingAs($this->userWithRole(Role::IntegrationOperator))
+            ->getJson(route('closing-mappings.items.auto-map.preview'))
+            ->assertOk()
+            ->assertJsonPath('matched.0.bom', null)
+            ->assertJsonPath('bomNotFound.0.key', ClosingTotals::MENU_ID)
+            ->assertJsonPath('bomNotFound.0.esbBomName', 'BOM Sushi Salmon');
+    }
+
+    // --------------------------------------- mapped items missing their BOM
+
+    #[Test]
+    public function a_mapped_closing_menu_without_a_bom_takes_its_esb_menus_bom(): void
+    {
+        ClosingItemMapping::query()->create([
+            'source' => 'closing', 'item_key' => ClosingTotals::MENU_ID,
+            'esb_menu_id' => 188, 'esb_menu_code' => 'SU001', 'esb_menu_name' => 'Sushi Roll Salmon',
+        ]);
+        ClosingItemMapping::query()->create([
+            'source' => 'pos_only', 'item_key' => 'DRK-OCHA-01',
+            'esb_menu_id' => 190, 'esb_menu_code' => 'OCHA', 'esb_menu_name' => 'Ocha Dingin',
+        ]);
+        $this->fakeMenusAndBoms([
+            // Matched by the mapped menu's ID, whatever its code.
+            $this->menu(188, 'SU-001-NEW', 'Sushi Roll Salmon', 77, 'BOM Sushi Salmon'),
+            $this->menu(190, 'OCHA', 'Ocha Dingin', 91, 'BOM Ocha'),
+        ], []);
+        $operator = $this->userWithRole(Role::IntegrationOperator);
+
+        $this->actingAs($operator)
+            ->getJson(route('closing-mappings.items.auto-map.preview'))
+            ->assertOk()
+            ->assertJsonCount(0, 'matched')
+            // A POS product needs no BOM, so it is not offered.
+            ->assertJsonCount(1, 'bomFills')
+            ->assertJsonPath('bomFills.0.key', ClosingTotals::MENU_ID)
+            ->assertJsonPath('bomFills.0.menu', ['id' => 188, 'code' => 'SU001', 'name' => 'Sushi Roll Salmon'])
+            ->assertJsonPath('bomFills.0.bom', ['id' => 77, 'name' => 'BOM Sushi Salmon']);
+
+        $this->actingAs($operator)
+            ->post(route('closing-mappings.items.auto-map.apply'), ['items' => [
+                ['source' => 'closing', 'key' => ClosingTotals::MENU_ID],
+            ]])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect();
+
+        $mapping = ClosingItemMapping::query()->where('source', 'closing')->sole();
+        $this->assertSame(77, $mapping->bom_id);
+        $this->assertSame('BOM Sushi Salmon', $mapping->bom_name);
+        // The menu the operator chose stays.
+        $this->assertSame('SU001', $mapping->esb_menu_code);
+        $this->assertSame($operator->id, $mapping->updated_by);
+    }
+
+    #[Test]
+    public function a_mapped_closing_menu_that_has_a_bom_is_left_alone(): void
+    {
+        ClosingItemMapping::query()->create([
+            'source' => 'closing', 'item_key' => ClosingTotals::MENU_ID,
+            'esb_menu_id' => 188, 'esb_menu_code' => 'SU001', 'esb_menu_name' => 'Sushi Roll Salmon',
+            'bom_id' => 5, 'bom_name' => 'Chosen by hand',
+        ]);
+        $this->fakeMenusAndBoms([$this->menu(188, 'SU-001', 'Sushi Roll Salmon', 77, 'BOM Sushi Salmon')], []);
+
+        $this->actingAs($this->userWithRole(Role::IntegrationOperator))
+            ->getJson(route('closing-mappings.items.auto-map.preview'))
+            ->assertOk()
+            ->assertJsonCount(0, 'bomFills');
     }
 
     #[Test]

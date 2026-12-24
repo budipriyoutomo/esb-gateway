@@ -165,15 +165,114 @@ class MenuTest extends TestCase
     {
         Http::fake([self::OMS_URL.'*' => Http::response(OmsGetMenu::response())]);
 
-        // Get Menu documents only page and menuCode; the Core filters are
-        // not sent to OMS.
+        // Get Menu documents only page and menuCode; a code alone is still
+        // paged by the ESB, and Core's flagActive means nothing here.
         $this->actingAs($this->operator())
-            ->get(route('menus.index', ['source' => 'oms', 'menuCode' => 'PS01', 'page' => 2, 'menuName' => 'Paket', 'flagActive' => 1]))
+            ->get(route('menus.index', ['source' => 'oms', 'menuCode' => 'PS01', 'page' => 2, 'flagActive' => 1]))
             ->assertOk()
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->where('filters', ['source' => 'oms', 'page' => 2, 'menuCode' => 'PS01']));
 
         Http::assertSent(fn (Request $request) => $request->url() === self::OMS_URL.'?page=2&menuCode=PS01');
+    }
+
+    /**
+     * Three OMS menus over two ESB pages of two.
+     */
+    private function fakeOmsPages(): void
+    {
+        $pages = [
+            1 => [
+                OmsGetMenu::row(['menuID' => 1, 'menuCode' => 'PS01', 'menuName' => 'Paket Separate', 'categoryDetail' => 'Food - RX - Snack', 'flagTax' => 'Yes, VAT']),
+                OmsGetMenu::row(['menuID' => 2, 'menuCode' => 'NS01', 'menuName' => 'Nasi Goreng', 'categoryDetail' => 'Food - Main', 'bomID' => 0, 'bomName' => 'BOM Nasi', 'flagTax' => 'Yes, VAT']),
+            ],
+            2 => [
+                OmsGetMenu::row(['menuID' => 3, 'menuCode' => 'ES01', 'menuName' => 'Es Teh', 'categoryDetail' => 'Drink', 'bomID' => 9, 'bomName' => 'BOM Teh', 'flagTax' => 'No']),
+            ],
+        ];
+
+        Http::fake(function (Request $request) use ($pages) {
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+            $page = (int) ($query['page'] ?? 1);
+            $response = OmsGetMenu::response($pages[$page] ?? [], count: 3);
+            $response['result']['page'] = (string) $page;
+            $response['result']['limit'] = 2;
+
+            return Http::response($response);
+        });
+    }
+
+    /**
+     * @param  array<string, string>  $filters
+     * @return list<string> The codes listed.
+     */
+    private function omsCodes(array $filters): array
+    {
+        $codes = [];
+
+        $this->actingAs($this->operator())
+            ->get(route('menus.index', ['source' => 'oms', ...$filters]))
+            ->assertOk()
+            ->assertInertia(function (AssertableInertia $page) use (&$codes) {
+                $codes = array_column($page->toArray()['props']['menus'], 'code');
+            });
+
+        return $codes;
+    }
+
+    /**
+     * ADR-044: Get Menu filters by code only, so the other filters read the
+     * whole list once, keep it five minutes, and filter and page it here.
+     */
+    #[Test]
+    public function the_oms_tab_filters_by_name_category_bom_and_tax_in_the_gateway(): void
+    {
+        $this->fakeOmsPages();
+
+        $this->actingAs($this->operator())
+            ->get(route('menus.index', ['source' => 'oms', 'menuName' => 'nasi']))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->has('menus', 1)
+                ->where('menus.0.code', 'NS01')
+                ->where('pagination.count', 1)
+                ->where('pagination.page', 1)
+                ->where('listInfo.menusRead', 3)
+                ->where('filters', ['source' => 'oms', 'page' => 1, 'menuName' => 'nasi']));
+        Http::assertSentCount(2);
+
+        $this->assertSame(['ES01'], $this->omsCodes(['category' => 'drink']));
+        $this->assertSame(['NS01', 'ES01'], $this->omsCodes(['bom' => 'with']));
+        $this->assertSame(['PS01'], $this->omsCodes(['bom' => 'without']));
+        $this->assertSame(['ES01'], $this->omsCodes(['tax' => 'No']));
+        $this->assertSame(['PS01', 'NS01'], $this->omsCodes(['tax' => 'Yes, VAT', 'menuCode' => '01']));
+        // Read once: every filter above came from the kept list.
+        Http::assertSentCount(2);
+
+        // Refresh reads the ESB again.
+        $this->assertSame(['ES01'], $this->omsCodes(['tax' => 'No', 'refresh' => '1']));
+        Http::assertSentCount(4);
+    }
+
+    #[Test]
+    public function gateway_filtered_oms_menus_are_paged_by_the_gateway(): void
+    {
+        $rows = array_map(
+            fn (int $i): array => OmsGetMenu::row(['menuID' => $i, 'menuCode' => sprintf('M%02d', $i), 'menuName' => "Menu {$i}", 'flagTax' => 'No']),
+            range(1, 25),
+        );
+        $response = OmsGetMenu::response($rows, count: 25);
+        $response['result']['limit'] = 25;
+        Http::fake([self::OMS_URL.'*' => Http::response($response)]);
+
+        $this->actingAs($this->operator())
+            ->get(route('menus.index', ['source' => 'oms', 'tax' => 'No', 'page' => 2]))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->has('menus', 5)
+                ->where('menus.0.code', 'M21')
+                ->where('pagination.count', 25)
+                ->where('pagination.lastPage', 2));
     }
 
     #[Test]
@@ -182,8 +281,8 @@ class MenuTest extends TestCase
         Http::fake();
 
         $this->actingAs($this->operator())
-            ->get(route('menus.index', ['source' => 'oms', 'page' => 0, 'menuCode' => str_repeat('x', 51)]))
-            ->assertSessionHasErrors(['page', 'menuCode']);
+            ->get(route('menus.index', ['source' => 'oms', 'page' => 0, 'menuCode' => str_repeat('x', 51), 'bom' => 'maybe', 'tax' => 'Sometimes']))
+            ->assertSessionHasErrors(['page', 'menuCode', 'bom', 'tax']);
 
         Http::assertNothingSent();
     }

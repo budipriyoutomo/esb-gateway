@@ -38,6 +38,7 @@ const omsMenu = {
     code: 'NG-01',
     name: 'Nasi Goreng Spesial',
     categoryName: 'Food',
+    bomName: 'BOM Nasi Goreng',
     taxLabel: 'PB1',
     active: true,
     templates: [],
@@ -89,8 +90,8 @@ describe('Menus (one list, two sources — ADR-030)', () => {
         expect(
             within(table).getByRole('link', { name: 'NG-01' }),
         ).toHaveAttribute('href', '/master-menus/NG-01');
-        // OMS filters by code only.
-        expect(screen.getByRole('searchbox')).toHaveAccessibleName('Menu code');
+        expect(within(table).getByText('BOM Nasi Goreng')).toBeVisible();
+        expect(screen.getByRole('searchbox')).toHaveAccessibleName('Menu name');
     });
 
     it('keeps the OMS tab when filtering it', async () => {
@@ -109,8 +110,71 @@ describe('Menus (one list, two sources — ADR-030)', () => {
         // The tab is in the URL too, so a reset stays on it.
         expect(get).toHaveBeenCalledExactlyOnceWith(
             '/menus?source=oms',
-            { source: 'oms', menuCode: 'NG' },
+            { source: 'oms', menuName: 'NG' },
             { preserveState: true, replace: true },
+        );
+    });
+
+    // ADR-044: the gateway filters the OMS list by more than its code.
+    it('filters OMS menus by code, category, BOM and tax', async () => {
+        const get = vi.spyOn(router, 'get').mockImplementation(() => {});
+        const user = userEvent.setup();
+        render(
+            <MenusIndex
+                source="oms"
+                menus={[omsMenu]}
+                pagination={pagination}
+                filters={{ source: 'oms', page: 1 }}
+            />,
+        );
+
+        await user.click(screen.getByRole('button', { name: /More filters/ }));
+        await user.type(screen.getByLabelText('Menu code'), 'NG');
+        await user.type(screen.getByLabelText('Category'), 'Food{Enter}');
+        expect(get).toHaveBeenLastCalledWith(
+            '/menus?source=oms',
+            { source: 'oms', menuCode: 'NG', category: 'Food' },
+            expect.anything(),
+        );
+
+        // A select applies at once.
+        await user.click(screen.getByRole('combobox', { name: 'BOM' }));
+        await user.click(screen.getByRole('option', { name: 'Without BOM' }));
+        expect(get).toHaveBeenLastCalledWith(
+            '/menus?source=oms',
+            expect.objectContaining({ bom: 'without' }),
+            expect.anything(),
+        );
+
+        await user.click(screen.getByRole('combobox', { name: 'Tax' }));
+        await user.click(screen.getByRole('option', { name: 'Yes, VAT' }));
+        expect(get).toHaveBeenLastCalledWith(
+            '/menus?source=oms',
+            expect.objectContaining({ tax: 'Yes, VAT' }),
+            expect.anything(),
+        );
+    });
+
+    it('says when the gateway filtered a list it read whole, with a refresh', () => {
+        render(
+            <MenusIndex
+                source="oms"
+                menus={[omsMenu]}
+                pagination={pagination}
+                filters={{ source: 'oms', page: 1, bom: 'with' }}
+                listInfo={{
+                    menusRead: 120,
+                    readAt: '2026-12-24T03:15:00+00:00',
+                }}
+            />,
+        );
+
+        expect(screen.getByText(/from 120 ESB menus read at/)).toBeVisible();
+        expect(
+            screen.getByRole('link', { name: 'Read the ESB again' }),
+        ).toHaveAttribute(
+            'href',
+            '/menus?source=oms&page=1&bom=with&refresh=1',
         );
     });
 });

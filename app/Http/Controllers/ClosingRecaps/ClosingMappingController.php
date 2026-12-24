@@ -18,6 +18,7 @@ use App\Models\ClosingPaymentMapping;
 use App\Models\ClosingPurposeMapping;
 use App\Models\ClosingRecap;
 use App\Models\ClosingRecapItem;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -98,6 +99,9 @@ class ClosingMappingController extends Controller
             'source' => ['sometimes', 'nullable', 'string', 'in:'.implode(',', ClosingRecapItem::SOURCES)],
             'search' => ['sometimes', 'nullable', 'string', 'max:100'],
             'unmapped' => ['sometimes', 'nullable', 'boolean'],
+            'bom' => ['sometimes', 'nullable', 'string', 'in:with,without'],
+            'menu' => ['sometimes', 'nullable', 'string', 'in:with,without'],
+            'esbMenu' => ['sometimes', 'nullable', 'string', 'max:100'],
         ]);
         $filters = array_filter(
             array_map(static fn (mixed $value): string => is_scalar($value) ? trim((string) $value) : '', $validated),
@@ -120,15 +124,23 @@ class ClosingMappingController extends Controller
                 DB::raw('COUNT(DISTINCT i.closing_recap_id) as recaps'),
             ])
             ->when($filters['source'] ?? null, fn ($query, string $source) => $query->where('i.source', $source))
-            ->when($filters['search'] ?? null, function ($query, string $search): void {
-                $like = '%'.mb_strtolower(str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search)).'%';
-                $query->where(function ($q) use ($like): void {
-                    foreach (['i.menu_code', 'i.menu_name', 'i.product_code', 'i.product_name'] as $column) {
-                        $q->orWhereRaw("LOWER({$column}) LIKE ?", [$like]);
-                    }
-                });
-            })
+            ->when($filters['search'] ?? null, fn ($query, string $search) => $this->whereAnyLike(
+                $query, ['i.menu_code', 'i.menu_name', 'i.product_code', 'i.product_name'], $search,
+            ))
             ->when(isset($filters['unmapped']), fn ($query) => $query->whereNull('m.id'))
+            // "without" is a closing menu still lacking its BOM: a POS product
+            // never takes one, so it is not missing it.
+            ->when(($filters['bom'] ?? null) === 'with', fn ($query) => $query->whereNotNull('m.bom_id'))
+            ->when(($filters['bom'] ?? null) === 'without', fn ($query) => $query
+                ->where('i.source', ClosingRecapItem::SOURCE_CLOSING)
+                ->whereNull('m.bom_id'))
+            // The ERP menu a sale is booked to: "without" counts every source,
+            // a mapping that holds a BOM only included.
+            ->when(($filters['menu'] ?? null) === 'with', fn ($query) => $query->whereNotNull('m.esb_menu_id'))
+            ->when(($filters['menu'] ?? null) === 'without', fn ($query) => $query->whereNull('m.esb_menu_id'))
+            ->when($filters['esbMenu'] ?? null, fn ($query, string $search) => $this->whereAnyLike(
+                $query, ['m.esb_menu_code', 'm.esb_menu_name'], $search,
+            ))
             ->groupBy('i.source', DB::raw($key))
             ->orderBy('i.source')
             ->orderByRaw('MAX(COALESCE(i.menu_name, i.product_name))')
@@ -211,11 +223,14 @@ class ClosingMappingController extends Controller
         }
 
         $this->toast('success', sprintf(
-            'Mapped %d %s.%s',
+            'Mapped %d %s.%s%s',
             $result['mapped'],
             $result['mapped'] === 1 ? 'item' : 'items',
+            $result['bomsFilled'] > 0
+                ? sprintf(' Filled %d %s.', $result['bomsFilled'], $result['bomsFilled'] === 1 ? 'BOM' : 'BOMs')
+                : '',
             $result['skipped'] > 0
-                ? sprintf(' %d skipped: mapped meanwhile or no longer a single match.', $result['skipped'])
+                ? sprintf(' %d skipped: changed meanwhile or no longer a single match.', $result['skipped'])
                 : '',
         ));
 
@@ -364,6 +379,23 @@ class ClosingMappingController extends Controller
     private function authorizeManage(Request $request): void
     {
         abort_unless($this->canManage($request), 403);
+    }
+
+    /**
+     * Any of the columns contains the text, case ignored; LIKE's wildcards in
+     * the text are taken literally.
+     *
+     * @param  list<string>  $columns
+     */
+    private function whereAnyLike(Builder $query, array $columns, string $search): Builder
+    {
+        $like = '%'.mb_strtolower(str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search)).'%';
+
+        return $query->where(function (Builder $q) use ($columns, $like): void {
+            foreach ($columns as $column) {
+                $q->orWhereRaw("LOWER({$column}) LIKE ?", [$like]);
+            }
+        });
     }
 
     private static function outletCode(string $value): string

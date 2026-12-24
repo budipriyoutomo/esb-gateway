@@ -53,6 +53,11 @@ class MasterMenuMapperTest extends TestCase
 
         $this->assertSame(77, $menu->bomId);
         $this->assertSame('BOM Paket', $menu->bomName);
+
+        // The vendor's field casing is not consistent across hosts.
+        $row = OmsGetMenu::row(['bomName' => 'BOM Paket']);
+        unset($row['bomID']);
+        $this->assertSame(78, $this->map([...$row, 'bomId' => '78'])->bomId);
     }
 
     #[Test]

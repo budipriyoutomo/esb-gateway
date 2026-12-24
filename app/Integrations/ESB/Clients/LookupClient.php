@@ -152,9 +152,10 @@ class LookupClient implements LookupSource
             foreach ($this->menus->fromRows($envelope->rows()) as $menu) {
                 if ($menu->id !== null) {
                     // ADR-040: the closing item mappings take the menu's own BOM.
+                    // ADR-043: a name without an ID still travels, to be found in Core.
                     $options[] = new LookupOption(value: (string) $menu->id, label: $menu->name, code: $menu->code, meta: [
                         'bomId' => $menu->bomId,
-                        'bomName' => $menu->bomId === null ? null : $menu->bomName,
+                        'bomName' => $menu->bomName,
                     ]);
                 }
             }

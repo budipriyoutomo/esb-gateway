@@ -416,6 +416,171 @@ describe('Closing mappings', () => {
         );
     });
 
+    it('finds a BOM the ESB menu names without an ID by its exact name', async () => {
+        const put = vi.spyOn(router, 'put').mockImplementation(() => {});
+        const fetchLookup = vi
+            .spyOn(lookups, 'fetchLookup')
+            .mockImplementation((kind) =>
+                Promise.resolve(
+                    kind === 'bills-of-material'
+                        ? {
+                              options: [
+                                  {
+                                      value: '413',
+                                      label: 'BOM Sushi Salmon Large',
+                                      code: null,
+                                      meta: {},
+                                  },
+                                  {
+                                      value: '412',
+                                      label: 'BOM Sushi Salmon',
+                                      code: null,
+                                      meta: {},
+                                  },
+                              ],
+                              hasMore: false,
+                          }
+                        : {
+                              options: [
+                                  {
+                                      value: '188',
+                                      label: 'Sushi Roll Salmon',
+                                      code: 'SU001',
+                                      meta: {
+                                          bomId: null,
+                                          bomName: 'BOM Sushi Salmon',
+                                      },
+                                  },
+                              ],
+                              hasMore: false,
+                          },
+                ),
+            );
+        const user = userEvent.setup();
+        render(
+            <ClosingItemMappings
+                canManage
+                filters={{}}
+                items={paginator([
+                    {
+                        source: 'closing',
+                        key: '0b6f2c1e-8a2d-4c3b-9e7f-1a2b3c4d5e6f',
+                        code: 'SU-001',
+                        name: 'Sushi Roll Salmon',
+                        recaps: 1,
+                        needsBom: true,
+                        mapping: null,
+                    },
+                ])}
+            />,
+        );
+
+        await user.click(
+            screen.getByRole('button', { name: 'Map Sushi Roll Salmon' }),
+        );
+        const dialog = screen.getByRole('dialog');
+        await user.click(
+            within(dialog).getByRole('combobox', { name: 'ERP menu' }),
+        );
+        await user.click(
+            await screen.findByRole('option', { name: /Sushi Roll Salmon/ }),
+        );
+
+        await vi.waitFor(() => {
+            expect(
+                within(dialog).getByRole('combobox', {
+                    name: 'Bill of material',
+                }),
+            ).toHaveValue('BOM Sushi Salmon');
+        });
+        expect(fetchLookup).toHaveBeenCalledWith(
+            'bills-of-material',
+            expect.objectContaining({ search: 'BOM Sushi Salmon' }),
+        );
+
+        await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+        expect(put).toHaveBeenLastCalledWith(
+            expect.any(String),
+            expect.objectContaining({
+                bomId: 412,
+                bomName: 'BOM Sushi Salmon',
+            }),
+            expect.anything(),
+        );
+    });
+
+    it('filters items by whether they have a BOM', async () => {
+        const get = vi.spyOn(router, 'get').mockImplementation(() => {});
+        const user = userEvent.setup();
+        render(
+            <ClosingItemMappings
+                canManage
+                filters={{ bom: 'with' }}
+                items={paginator([])}
+            />,
+        );
+
+        // The applied filter shows as a chip, and its field starts open.
+        expect(
+            screen.getByRole('button', { name: 'Remove filter: With BOM' }),
+        ).toBeVisible();
+
+        await user.click(screen.getByRole('combobox', { name: 'BOM' }));
+        await user.click(screen.getByRole('option', { name: 'Without BOM' }));
+
+        expect(get).toHaveBeenLastCalledWith(
+            '/closing-mappings/items',
+            expect.objectContaining({ bom: 'without' }),
+            expect.anything(),
+        );
+    });
+
+    it('filters items by their ERP menu', async () => {
+        const get = vi.spyOn(router, 'get').mockImplementation(() => {});
+        const user = userEvent.setup();
+        render(
+            <ClosingItemMappings
+                canManage
+                filters={{ menu: 'with', esbMenu: 'ocha' }}
+                items={paginator([])}
+            />,
+        );
+
+        // The applied filters show as chips, and their fields start open.
+        expect(
+            screen.getByRole('button', {
+                name: 'Remove filter: With ERP menu',
+            }),
+        ).toBeVisible();
+        expect(
+            screen.getByRole('button', {
+                name: 'Remove filter: ERP menu “ocha”',
+            }),
+        ).toBeVisible();
+        expect(screen.getByLabelText('ERP menu code or name')).toHaveValue(
+            'ocha',
+        );
+
+        await user.click(screen.getByRole('combobox', { name: 'ERP menu' }));
+        await user.click(
+            screen.getByRole('option', { name: 'Without ERP menu' }),
+        );
+        expect(get).toHaveBeenLastCalledWith(
+            '/closing-mappings/items',
+            expect.objectContaining({ menu: 'without', esbMenu: 'ocha' }),
+            expect.anything(),
+        );
+
+        const text = screen.getByLabelText('ERP menu code or name');
+        await user.clear(text);
+        await user.type(text, 'dingin{Enter}');
+        expect(get).toHaveBeenLastCalledWith(
+            '/closing-mappings/items',
+            expect.objectContaining({ esbMenu: 'dingin' }),
+            expect.anything(),
+        );
+    });
+
     describe('auto-map by code', () => {
         const preview = {
             menusRead: 120,
@@ -461,7 +626,78 @@ describe('Closing mappings', () => {
                     name: 'Sushi Baru',
                 },
             ],
+            bomFills: [],
+            bomNotFound: [],
         };
+
+        it('completes the BOM of menus mapped without one', async () => {
+            vi.spyOn(window, 'fetch').mockResolvedValue(
+                new Response(
+                    JSON.stringify({
+                        ...preview,
+                        matched: [],
+                        ambiguous: [],
+                        unmatched: [],
+                        bomFills: [
+                            {
+                                source: 'closing',
+                                key: '22222222-2222-3333-4444-555555555555',
+                                code: 'SU-002',
+                                name: 'Sushi Tuna',
+                                menu: { id: 189, code: 'SU002', name: 'Tuna' },
+                                bom: { id: 78, name: 'BOM Tuna' },
+                            },
+                        ],
+                        bomNotFound: [
+                            {
+                                source: 'closing',
+                                key: '33333333-2222-3333-4444-555555555555',
+                                code: 'SU-003',
+                                name: 'Sushi Ebi',
+                                esbBomName: 'BOM Ebi',
+                            },
+                        ],
+                    }),
+                    { status: 200 },
+                ),
+            );
+            const post = vi.spyOn(router, 'post').mockImplementation(() => {});
+            const user = userEvent.setup();
+            renderPage();
+
+            await user.click(
+                screen.getByRole('button', { name: 'Auto-map by code' }),
+            );
+            const dialog = await screen.findByRole('dialog', {
+                name: 'Auto-map by code',
+            });
+
+            expect(
+                await within(dialog).findByRole('checkbox', {
+                    name: 'Fill the BOM of Sushi Tuna',
+                }),
+            ).toBeChecked();
+            expect(within(dialog).getByText('BOM Tuna')).toBeVisible();
+            expect(
+                within(dialog).getByText(/Sushi Ebi.*BOM Ebi/),
+            ).toBeVisible();
+
+            await user.click(
+                within(dialog).getByRole('button', { name: 'Apply 1 change' }),
+            );
+            expect(post).toHaveBeenCalledWith(
+                '/closing-mappings/items/auto-map',
+                {
+                    items: [
+                        {
+                            source: 'closing',
+                            key: '22222222-2222-3333-4444-555555555555',
+                        },
+                    ],
+                },
+                expect.anything(),
+            );
+        });
 
         function renderPage(canManage = true) {
             render(
@@ -521,7 +757,7 @@ describe('Closing mappings', () => {
                 }),
             );
             await user.click(
-                within(dialog).getByRole('button', { name: 'Map 1 item' }),
+                within(dialog).getByRole('button', { name: 'Apply 1 change' }),
             );
 
             expect(post).toHaveBeenCalledWith(
