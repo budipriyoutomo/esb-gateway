@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-21 (see "Update 2026-12-21 (6)" at the end)
+2026-12-28 (see "Update 2026-12-28" at the end)
 
 ## Current Phase
 
@@ -4595,3 +4595,14 @@ in db_prod through a template."**
 **Next**
 - Fase 6 (butuh ESB): static token `fnb_backend` dari PIC, credential `pos`, dan
   verifikasi di staging.
+
+## Update 2026-12-28 — Simple manufacturing: hapus satuan dan bulk dari list (`[ESB-055]`)
+
+- List `/simple-manufacturing`: checkbox per baris dan "select all", "Delete selected (n)",
+  dan tombol Delete per baris, untuk pemegang `esb.invoke` + `simple-manufacturing.manage`.
+  Hanya status New dan Authorized yang bisa dipilih.
+- Route `POST /simple-manufacturing/bulk-delete` (maks. 100 nomor). Satu DELETE ke ESB per
+  nomor, masing-masing dengan lock dan audit; satu gagal tidak menghentikan sisanya.
+- Logika bulk delete Disbursements dipindah ke `Actions\Support\{BulkDelete,
+  BulkDeleteResult}`, `HandlesDocumentWrites::bulkDeleteOutcome()`, dan
+  `components/bulk-delete-dialog.tsx`, dipakai kedua modul. Perilaku Disbursements tetap.

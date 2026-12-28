@@ -679,6 +679,9 @@ Route::middleware('auth')->group(function () {
             ->name('simple-manufacturing.create');
         Route::post('simple-manufacturing', [SimpleManufacturingFormController::class, 'store'])
             ->name('simple-manufacturing.store');
+        // Authorized by the form request.
+        Route::post('simple-manufacturing/bulk-delete', [SimpleManufacturingWriteController::class, 'destroyMany'])
+            ->name('simple-manufacturing.bulk-destroy');
         Route::get('simple-manufacturing', [SimpleManufacturingController::class, 'index'])
             ->name('simple-manufacturing.index');
         Route::get('simple-manufacturing/{number}', [SimpleManufacturingController::class, 'show'])

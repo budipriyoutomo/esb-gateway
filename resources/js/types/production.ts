@@ -72,6 +72,12 @@ export const SIMPLE_MANUFACTURING_STATUS = {
     authorized: 3,
 } as const;
 
+/** The vendor deletes a new or an authorized entry (not one whose stock was used). */
+export const SIMPLE_MANUFACTURING_DELETABLE_STATUSES: number[] = [
+    SIMPLE_MANUFACTURING_STATUS.new,
+    SIMPLE_MANUFACTURING_STATUS.authorized,
+];
+
 /** Mirrors App\Domain\Canonical\SimpleManufacturingType. */
 export const SIMPLE_MANUFACTURING_TYPE = {
     assembly: 1,

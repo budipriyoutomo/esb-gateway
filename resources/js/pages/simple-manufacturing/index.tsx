@@ -1,5 +1,6 @@
 import { Head, Link } from '@inertiajs/react';
 import { useState } from 'react';
+import { BulkDeleteDialog } from '@/components/bulk-delete-dialog';
 import { DataTable } from '@/components/data-table';
 import type { DataTableColumn } from '@/components/data-table';
 import { DateRangeField } from '@/components/date-range-field';
@@ -12,12 +13,14 @@ import { LookupCombobox } from '@/components/lookup-combobox';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useListQuery } from '@/hooks/use-list-query';
 import { usePermissions } from '@/hooks/use-permissions';
 import { formatDate, formatQuantity } from '@/lib/format';
 import {
+    bulkDestroy as bulkDestroyRoute,
     create as createRoute,
     exportMethod as exportRoute,
     index as indexRoute,
@@ -25,6 +28,7 @@ import {
 } from '@/routes/simple-manufacturing';
 import type { Pagination } from '@/types/pagination';
 import type { SimpleManufacturingSummary } from '@/types/production';
+import { SIMPLE_MANUFACTURING_DELETABLE_STATUSES } from '@/types/production';
 
 type Filters = {
     page?: number;
@@ -52,7 +56,7 @@ type Props = {
 const selectClass =
     'border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-9 rounded-md border px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px]';
 
-const columns: DataTableColumn<SimpleManufacturingSummary>[] = [
+const baseColumns: DataTableColumn<SimpleManufacturingSummary>[] = [
     {
         key: 'number',
         header: 'Number',
@@ -100,10 +104,19 @@ const columns: DataTableColumn<SimpleManufacturingSummary>[] = [
     },
 ];
 
+function deletable(entry: SimpleManufacturingSummary): boolean {
+    return (
+        entry.statusId !== null &&
+        SIMPLE_MANUFACTURING_DELETABLE_STATUSES.includes(entry.statusId)
+    );
+}
+
 /**
  * Simple manufacturing ([ESB-054]): one-step assemblies and disassemblies
  * against a bill of material, searched by number, branch, type, BOM, status
  * and date, and exported as CSV with the same filters (ADR-031).
+ * Whoever manages it can delete one entry from its row, or pick several on
+ * the page and delete them together ([ESB-055]).
  */
 export default function SimpleManufacturingIndex({
     entries,
@@ -140,6 +153,84 @@ export default function SimpleManufacturingIndex({
         from: filters.dateFrom ?? '',
         to: filters.dateTo ?? '',
     });
+
+    const [selected, setSelected] = useState<string[]>([]);
+    const [confirming, setConfirming] = useState<string[] | null>(null);
+    const deletableRows = manage ? entries.filter(deletable) : [];
+    // Only rows still on this page count: a new page or filter drops the rest.
+    const picked = selected.filter((number) =>
+        deletableRows.some((row) => row.number === number),
+    );
+    const allPicked =
+        deletableRows.length > 0 && picked.length === deletableRows.length;
+
+    function toggle(number: string, on: boolean) {
+        setSelected(
+            on
+                ? [...picked, number]
+                : picked.filter((pickedNumber) => pickedNumber !== number),
+        );
+    }
+
+    const columns: DataTableColumn<SimpleManufacturingSummary>[] = manage
+        ? [
+              {
+                  key: 'select',
+                  header: (
+                      <Checkbox
+                          aria-label="Select all deletable simple manufacturing entries on this page"
+                          disabled={deletableRows.length === 0}
+                          checked={
+                              allPicked
+                                  ? true
+                                  : picked.length > 0
+                                    ? 'indeterminate'
+                                    : false
+                          }
+                          onCheckedChange={() => {
+                              setSelected(
+                                  allPicked
+                                      ? []
+                                      : deletableRows.map((row) => row.number),
+                              );
+                          }}
+                      />
+                  ),
+                  label: 'Select',
+                  className: 'w-8',
+                  cell: (row) =>
+                      deletable(row) ? (
+                          <Checkbox
+                              aria-label={`Select ${row.number}`}
+                              checked={picked.includes(row.number)}
+                              onCheckedChange={(checked) => {
+                                  toggle(row.number, checked === true);
+                              }}
+                          />
+                      ) : null,
+              },
+              ...baseColumns,
+              {
+                  key: 'actions',
+                  header: <span className="sr-only">Actions</span>,
+                  label: 'Actions',
+                  align: 'right',
+                  cell: (row) =>
+                      deletable(row) ? (
+                          <Button
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`Delete ${row.number}`}
+                              onClick={() => {
+                                  setConfirming([row.number]);
+                              }}
+                          >
+                              Delete
+                          </Button>
+                      ) : null,
+              },
+          ]
+        : baseColumns;
 
     const nameOf = (options: Option[], id: number) =>
         options.find((option) => option.id === id)?.name ?? `#${id}`;
@@ -348,6 +439,35 @@ export default function SimpleManufacturingIndex({
                     />
                 </FilterBar>
 
+                {picked.length > 0 && (
+                    <div className="bg-muted/50 flex items-center justify-between gap-4 rounded-md border px-4 py-2 text-sm">
+                        <span>
+                            {picked.length} simple manufacturing{' '}
+                            {picked.length === 1 ? 'entry' : 'entries'} selected
+                        </span>
+                        <div className="flex gap-2">
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                    setSelected([]);
+                                }}
+                            >
+                                Clear
+                            </Button>
+                            <Button
+                                size="sm"
+                                variant="destructive"
+                                onClick={() => {
+                                    setConfirming(picked);
+                                }}
+                            >
+                                Delete selected ({picked.length})
+                            </Button>
+                        </div>
+                    </div>
+                )}
+
                 <DataTable
                     caption="Simple manufacturing"
                     columns={columns}
@@ -363,6 +483,19 @@ export default function SimpleManufacturingIndex({
                     onPageChange={list.goToPage}
                 />
             </div>
+
+            <BulkDeleteDialog
+                url={bulkDestroyRoute().url}
+                singular="simple manufacturing entry"
+                plural="simple manufacturing entries"
+                numbers={confirming}
+                onClose={() => {
+                    setConfirming(null);
+                }}
+                onDeleted={() => {
+                    setSelected([]);
+                }}
+            />
         </>
     );
 }

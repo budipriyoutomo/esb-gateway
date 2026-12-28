@@ -35,17 +35,14 @@ import type {
     SimpleManufacturing,
     SimpleManufacturingItem,
 } from '@/types/production';
-import { SIMPLE_MANUFACTURING_STATUS } from '@/types/production';
+import {
+    SIMPLE_MANUFACTURING_DELETABLE_STATUSES,
+    SIMPLE_MANUFACTURING_STATUS,
+} from '@/types/production';
 
 type Props = {
     entry: SimpleManufacturing;
 };
-
-/** The vendor deletes a new or an authorized entry (not one whose stock was used). */
-const DELETABLE: number[] = [
-    SIMPLE_MANUFACTURING_STATUS.new,
-    SIMPLE_MANUFACTURING_STATUS.authorized,
-];
 
 function byline(name: string | null, at: string | null): string | null {
     const parts = [name, at === null ? null : formatDateTime(at)].filter(
@@ -88,7 +85,9 @@ function SimpleManufacturingActions({ entry }: Props) {
                 canDelete={
                     manage &&
                     entry.statusId !== null &&
-                    DELETABLE.includes(entry.statusId)
+                    SIMPLE_MANUFACTURING_DELETABLE_STATUSES.includes(
+                        entry.statusId,
+                    )
                 }
             />
         </>

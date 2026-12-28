@@ -3330,16 +3330,21 @@ Retry Policy:    writes -- exactly one attempt, never retried
 Idempotency:     none documented; an unknown outcome is audited as
                  simple-manufacturing.write-unconfirmed and the person re-reads the entry
 Laravel:         App\Actions\SimpleManufacturing\{SimpleManufacturings,
-                 DecideSimpleManufacturing, DeleteSimpleManufacturing} on DocumentWrites;
+                 DecideSimpleManufacturing, DeleteSimpleManufacturing,
+                 DeleteSimpleManufacturings (bulk)} on DocumentWrites;
                  Http\Controllers\Production\SimpleManufacturingWriteController;
-                 Http\Requests\Production\DecideSimpleManufacturingRequest
+                 Http\Requests\Production\{DecideSimpleManufacturingRequest,
+                 DeleteSimpleManufacturingsRequest}
 Routes:          POST /simple-manufacturing/{number}/decisions,
-                 DELETE /simple-manufacturing/{number}
+                 DELETE /simple-manufacturing/{number},
+                 POST /simple-manufacturing/bulk-delete { numbers: [...] }, max 100
 Permissions:     esb.invoke + simple-manufacturing.approve (decisions) /
                  simple-manufacturing.manage (delete) -- Super Admin only (docs/06)
 Audit:           simple-manufacturing.authorized / .rejected / .deleted;
                  simple-manufacturing.write-unconfirmed (operation, correlation id)
-Tests:           tests/Feature/Production/SimpleManufacturingWriteTest.php
+Tests:           tests/Feature/Production/SimpleManufacturingWriteTest.php,
+                 SimpleManufacturingBulkDeleteTest.php;
+                 pages/simple-manufacturing/index.test.tsx
 ```
 
 Decisions and open points:
@@ -3348,6 +3353,10 @@ Decisions and open points:
 - **What is offered follows the documented statuses**: decisions on New only; delete
   on New and Authorized (the ERP refuses an authorized one whose stock was used, and the
   page warns when the stock check says so).
+- **Bulk delete is a gateway feature**: the ESB deletes one entry per call, so the list's
+  bulk delete (and its row delete) sends one audited delete per number, one after another.
+  One failure does not stop the rest; the outcome is one toast. Shared with Disbursements
+  (`Actions\Support\BulkDelete`, `components/bulk-delete-dialog.tsx`).
 
 ### [ESB-056] Simple Manufacturing, S3 (create, update -- standard and actual costing)
 

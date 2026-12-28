@@ -1,11 +1,11 @@
 <?php
 
-namespace App\Actions\Disbursements;
+namespace App\Actions\Support;
 
 /**
- * What became of each number in a bulk delete (DeleteDisbursements).
+ * What became of each number in a bulk delete (BulkDelete).
  */
-final class DeletedDisbursements
+final class BulkDeleteResult
 {
     /** @var list<string> Confirmed deleted by the ERP. */
     public array $deleted = [];

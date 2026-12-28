@@ -1,6 +1,7 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import { ExportCsvButton, exportQuery } from '@/components/export-csv-button';
 import { useState } from 'react';
+import { BulkDeleteDialog } from '@/components/bulk-delete-dialog';
 import { DataTable } from '@/components/data-table';
 import type { DataTableColumn } from '@/components/data-table';
 import { DateRangeField } from '@/components/date-range-field';
@@ -13,14 +14,6 @@ import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useListQuery } from '@/hooks/use-list-query';
@@ -141,98 +134,6 @@ const baseColumns: DataTableColumn<DisbursementSummary>[] = [
 
 function deletable(row: DisbursementSummary): boolean {
     return row.statusId !== null && DELETABLE_STATUSES.includes(row.statusId);
-}
-
-/**
- * Confirms deleting one or several disbursements ([ESB-038]). The ESB
- * deletes them one call at a time; the outcome arrives as one toast.
- */
-function DeleteDialog({
-    numbers,
-    onClose,
-    onDeleted,
-}: {
-    numbers: string[] | null;
-    onClose: () => void;
-    onDeleted: () => void;
-}) {
-    const [processing, setProcessing] = useState(false);
-    const count = numbers?.length ?? 0;
-
-    function submit() {
-        if (numbers === null) {
-            return;
-        }
-
-        router.post(
-            bulkDestroyRoute().url,
-            { numbers },
-            {
-                preserveScroll: true,
-                onStart: () => {
-                    setProcessing(true);
-                },
-                onSuccess: onDeleted,
-                onFinish: () => {
-                    setProcessing(false);
-                    onClose();
-                },
-            },
-        );
-    }
-
-    return (
-        <Dialog
-            open={numbers !== null}
-            onOpenChange={(open) => {
-                if (!open && !processing) {
-                    onClose();
-                }
-            }}
-        >
-            <DialogContent>
-                <DialogHeader>
-                    <DialogTitle>
-                        {count === 1
-                            ? `Delete ${numbers?.[0] ?? ''}?`
-                            : `Delete ${String(count)} disbursements?`}
-                    </DialogTitle>
-                    <DialogDescription>
-                        {count === 1
-                            ? 'The disbursement is deleted in the ERP straight away. This cannot be undone from the gateway.'
-                            : 'Each disbursement is deleted in the ERP straight away, one after another. This cannot be undone from the gateway.'}
-                    </DialogDescription>
-                </DialogHeader>
-                {count > 1 && (
-                    <ul className="text-muted-foreground max-h-40 overflow-auto font-mono text-xs">
-                        {numbers?.map((number) => (
-                            <li key={number}>{number}</li>
-                        ))}
-                    </ul>
-                )}
-                <DialogFooter className="gap-2">
-                    <Button
-                        variant="outline"
-                        disabled={processing}
-                        onClick={onClose}
-                    >
-                        Cancel
-                    </Button>
-                    <Button
-                        variant="destructive"
-                        disabled={processing}
-                        onClick={submit}
-                    >
-                        {processing
-                            ? 'Deleting…'
-                            : count === 1
-                              ? 'Delete'
-                              : `Delete ${String(count)}`}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
-    );
 }
 
 /**
@@ -666,7 +567,10 @@ export default function DisbursementIndex({
                 />
             </div>
 
-            <DeleteDialog
+            <BulkDeleteDialog
+                url={bulkDestroyRoute().url}
+                singular="disbursement"
+                plural="disbursements"
                 numbers={confirming}
                 onClose={() => {
                     setConfirming(null);
