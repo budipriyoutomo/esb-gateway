@@ -2601,6 +2601,11 @@ and the ERP menu picker).
   when it was read. "Read the ESB again" (`refresh=1`) drops the kept copy.
 - A list longer than `ListOmsMenus::MAX_PAGES` (200) pages is refused, not half read.
 - The table gains a BOM column.
+- *Added 2026-12-29:* the `pos-menus` picker (closing item mappings, promotions) searches
+  this same whole list, by code or any name. It used to search one ESB page at a time, so
+  menus on later pages looked missing. Without a search text the ESB still pages it.
+- *Added 2026-12-29:* the list is cached as plain arrays (`MasterMenu::toArray()`), because
+  `config/cache.php` lets no class be unserialized.
 
 **Consequences**
 - A menu changed in the ESB shows in filtered results up to five minutes late, unless

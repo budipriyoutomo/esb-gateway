@@ -46,7 +46,8 @@ enum LookupKind: string
 
     /**
      * ESB OMS (fnb_backend), for promotions ([ESB-050]) and, PosMenus, for
-     * the closing item mappings (ADR-032): paged by the ESB, searched per page.
+     * the closing item mappings (ADR-032): paged by the ESB. The categories
+     * are searched per page, PosMenus in the whole list (ADR-044).
      */
     case MenuCategories = 'menu-categories';
     case MenuCategoryDetails = 'menu-category-details';

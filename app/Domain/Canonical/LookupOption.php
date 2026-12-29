@@ -22,6 +22,21 @@ readonly class LookupOption implements JsonSerializable
     ) {}
 
     /**
+     * A menu as a picker choice, or null when the ESB gave it no ID. It
+     * carries the menu's own BOM (ADR-040); a BOM name without an ID still
+     * travels, to be found in Core (ADR-043).
+     */
+    public static function fromMasterMenu(MasterMenu $menu): ?self
+    {
+        return $menu->id === null ? null : new self(
+            value: (string) $menu->id,
+            label: $menu->name,
+            code: $menu->code,
+            meta: ['bomId' => $menu->bomId, 'bomName' => $menu->bomName],
+        );
+    }
+
+    /**
      * Case-insensitive match on the label or the code.
      */
     public function matches(string $search): bool

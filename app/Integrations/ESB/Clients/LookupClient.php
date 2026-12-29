@@ -139,7 +139,9 @@ class LookupClient implements LookupSource
 
     /**
      * An ESB OMS list, paged by the ESB with a fixed page size and no
-     * search parameter: the page asked for is read and searched here.
+     * search parameter: the page asked for is read and searched here. A
+     * picker's search for PosMenus does not come here: LookupController
+     * searches the whole list (ADR-044).
      */
     private function oms(LookupKind $kind, LookupQuery $query): LookupPage
     {
@@ -150,13 +152,10 @@ class LookupClient implements LookupSource
 
         if ($kind === LookupKind::PosMenus) {
             foreach ($this->menus->fromRows($envelope->rows()) as $menu) {
-                if ($menu->id !== null) {
-                    // ADR-040: the closing item mappings take the menu's own BOM.
-                    // ADR-043: a name without an ID still travels, to be found in Core.
-                    $options[] = new LookupOption(value: (string) $menu->id, label: $menu->name, code: $menu->code, meta: [
-                        'bomId' => $menu->bomId,
-                        'bomName' => $menu->bomName,
-                    ]);
+                $option = LookupOption::fromMasterMenu($menu);
+
+                if ($option !== null) {
+                    $options[] = $option;
                 }
             }
         } else {

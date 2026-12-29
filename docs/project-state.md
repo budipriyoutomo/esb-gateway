@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-28 (see "Update 2026-12-28" at the end)
+2026-12-29 (see "Update 2026-12-29" at the end)
 
 ## Current Phase
 
@@ -4606,3 +4606,13 @@ in db_prod through a template."**
 - Logika bulk delete Disbursements dipindah ke `Actions\Support\{BulkDelete,
   BulkDeleteResult}`, `HandlesDocumentWrites::bulkDeleteOutcome()`, dan
   `components/bulk-delete-dialog.tsx`, dipakai kedua modul. Perilaku Disbursements tetap.
+
+## Update 2026-12-29 — Pencarian picker `pos-menus` di seluruh menu OMS (ADR-044)
+
+- Picker "ERP menu" di `/closing-mappings/items` (dan menu di form promotion) dulu mencari
+  hanya di satu halaman ESB. Sekarang `LookupController` memakai
+  `ListOmsMenus::searchOptions()`: seluruh daftar, cache 5 menit yang sama dengan
+  `/menus?source=oms`. Tanpa teks pencarian, daftar tetap dipaging ESB.
+- `ListOmsMenus` menyimpan cache sebagai array biasa (key `oms-menus:v2:*`). Sebelumnya
+  objek, yang tidak bisa dibaca kembali di store `file`/`redis`
+  (`serializable_classes => false`).

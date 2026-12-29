@@ -2,6 +2,8 @@
 
 namespace App\Actions\Menus;
 
+use App\Domain\Canonical\LookupOption;
+use App\Domain\Canonical\LookupPage;
 use App\Domain\Canonical\MasterMenu;
 use App\Domain\Canonical\MasterMenuFilters;
 use App\Domain\Canonical\MasterMenuQuery;
@@ -47,18 +49,7 @@ class ListOmsMenus
             return ['menus' => $page->menus, 'pagination' => $page->pagination, 'listInfo' => null];
         }
 
-        $key = $this->cacheKey();
-
-        if ($refresh) {
-            $this->cache->forget($key);
-        }
-
-        /** @var array{menus: list<MasterMenu>, readAt: string} $list */
-        $list = $this->cache->remember($key, self::CACHE_SECONDS, fn (): array => [
-            'menus' => $this->readAll(),
-            'readAt' => Carbon::now()->toIso8601String(),
-        ]);
-
+        $list = $this->wholeList($refresh);
         $matching = array_values(array_filter($list['menus'], $filters->matches(...)));
         $lastPage = max(1, (int) ceil(count($matching) / self::PAGE_SIZE));
         $page = min($filters->page, $lastPage);
@@ -68,6 +59,51 @@ class ListOmsMenus
             'pagination' => new Pagination(page: $page, limit: self::PAGE_SIZE, count: count($matching)),
             'listInfo' => ['menusRead' => count($list['menus']), 'readAt' => $list['readAt']],
         ];
+    }
+
+    /**
+     * Menu picker options whose code or name contains the text, from the same
+     * whole list: one ESB page alone would miss menus on the others.
+     *
+     * @throws EsbException
+     */
+    public function searchOptions(string $search, int $page, int $limit): LookupPage
+    {
+        $options = [];
+
+        foreach ($this->wholeList()['menus'] as $menu) {
+            $option = MasterMenuFilters::codeOrNameContains($menu, $search) ? LookupOption::fromMasterMenu($menu) : null;
+
+            if ($option !== null) {
+                $options[] = $option;
+            }
+        }
+
+        return LookupPage::fromAll($options, null, $page, $limit);
+    }
+
+    /**
+     * Kept as plain arrays: the cache unserializes no classes.
+     *
+     * @return array{menus: list<MasterMenu>, readAt: string}
+     *
+     * @throws EsbException
+     */
+    private function wholeList(bool $refresh = false): array
+    {
+        $key = $this->cacheKey();
+
+        if ($refresh) {
+            $this->cache->forget($key);
+        }
+
+        /** @var array{menus: list<array<string, mixed>>, readAt: string} $kept */
+        $kept = $this->cache->remember($key, self::CACHE_SECONDS, fn (): array => [
+            'menus' => array_map(static fn (MasterMenu $menu): array => $menu->toArray(), $this->readAll()),
+            'readAt' => Carbon::now()->toIso8601String(),
+        ]);
+
+        return ['menus' => array_map(MasterMenu::fromArray(...), $kept['menus']), 'readAt' => $kept['readAt']];
     }
 
     /**
@@ -97,10 +133,10 @@ class ListOmsMenus
 
     /**
      * Named ESB connections can point at different companies: each keeps
-     * its own list.
+     * its own list. v2: plain arrays; entries before it held objects.
      */
     private function cacheKey(): string
     {
-        return sprintf('oms-menus:%s:%s', $this->connections->connection(), $this->connections->configuredEnvironment()->value);
+        return sprintf('oms-menus:v2:%s:%s', $this->connections->connection(), $this->connections->configuredEnvironment()->value);
     }
 }

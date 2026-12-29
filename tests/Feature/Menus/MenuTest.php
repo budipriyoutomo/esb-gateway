@@ -34,6 +34,10 @@ class MenuTest extends TestCase
     {
         parent::setUp();
 
+        // As the real stores: serialized, with no classes allowed back.
+        config()->set('cache.stores.array.serialize', true);
+        Cache::forgetDriver();
+
         Cache::flush();
         $this->seed(RolePermissionSeeder::class);
 

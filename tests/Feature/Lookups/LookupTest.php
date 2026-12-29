@@ -29,6 +29,10 @@ class LookupTest extends TestCase
     {
         parent::setUp();
 
+        // As the real stores: serialized, with no classes allowed back.
+        config()->set('cache.stores.array.serialize', true);
+        Cache::forgetDriver();
+
         Cache::flush();
         $this->seed(RolePermissionSeeder::class);
 
@@ -400,6 +404,63 @@ class LookupTest extends TestCase
             ->assertJsonPath('options.0.meta', ['bomId' => 77, 'bomName' => 'BOM Paket'])
             ->assertJsonPath('options.1.meta', ['bomId' => null, 'bomName' => null])
             ->assertJsonPath('options.2.meta', ['bomId' => null, 'bomName' => 'BOM Paket Besar']);
+    }
+
+    /**
+     * ADR-044: Get Menu has no name search, so a searched menu is looked for
+     * in the whole list, the same one /menus?source=oms filters.
+     */
+    #[Test]
+    public function a_pos_menu_search_finds_menus_on_every_oms_page(): void
+    {
+        $pages = [];
+        Http::fake(function (Request $request) use (&$pages) {
+            $page = (int) self::sentQuery($request)['page'];
+            $pages[] = $page;
+
+            $response = OmsGetMenu::response([
+                $page === 3
+                    ? OmsGetMenu::row(['menuID' => 900, 'menuCode' => 'NG01', 'menuName' => 'Nasi Goreng', 'menuShortName' => 'Nasgor', 'bomID' => 77, 'bomName' => 'BOM Nasi'])
+                    : OmsGetMenu::row(['menuID' => 100 + $page]),
+            ], count: 45);
+            $response['result']['page'] = (string) $page;
+
+            return Http::response($response);
+        });
+
+        // By name, code and short name; page 1 of the answer has it already.
+        foreach (['nasi goreng', 'ng01', 'nasgor'] as $search) {
+            $this->lookup('pos-menus', ['search' => $search])
+                ->assertOk()
+                ->assertJsonCount(1, 'options')
+                ->assertJsonPath('options.0.value', '900')
+                ->assertJsonPath('options.0.label', 'Nasi Goreng')
+                ->assertJsonPath('options.0.meta', ['bomId' => 77, 'bomName' => 'BOM Nasi'])
+                ->assertJsonPath('hasMore', false);
+        }
+
+        // Read once, then searched from the kept copy.
+        $this->assertSame([1, 2, 3], $pages);
+    }
+
+    #[Test]
+    public function pos_menu_search_results_are_paged_by_the_gateway(): void
+    {
+        $rows = array_map(
+            static fn (int $i): array => OmsGetMenu::row(['menuID' => $i, 'menuCode' => "M{$i}", 'menuName' => "Paket {$i}"]),
+            range(1, 25),
+        );
+        $response = OmsGetMenu::response($rows, count: 25);
+        $response['result']['limit'] = 25;
+        Http::fake(['*' => Http::response($response)]);
+
+        $this->lookup('pos-menus', ['search' => 'paket'])
+            ->assertJsonCount(20, 'options')
+            ->assertJsonPath('hasMore', true);
+        $this->lookup('pos-menus', ['search' => 'paket', 'page' => 2])
+            ->assertJsonCount(5, 'options')
+            ->assertJsonPath('options.0.value', '21')
+            ->assertJsonPath('hasMore', false);
     }
 
     // ------------------------------------------------------ ESB-paginated kinds

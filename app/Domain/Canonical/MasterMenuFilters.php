@@ -54,10 +54,7 @@ readonly class MasterMenuFilters
             return false;
         }
 
-        if ($this->name !== null
-            && ! self::contains($menu->name, $this->name)
-            && ! self::contains($menu->shortName, $this->name)
-            && ! self::contains($menu->alternativeName, $this->name)) {
+        if ($this->name !== null && ! self::nameContains($menu, $this->name)) {
             return false;
         }
 
@@ -74,6 +71,21 @@ readonly class MasterMenuFilters
         }
 
         return $this->tax === null || mb_strtolower((string) $menu->taxLabel) === mb_strtolower($this->tax);
+    }
+
+    /**
+     * A picker's one search text: in the code or in any of the names.
+     */
+    public static function codeOrNameContains(MasterMenu $menu, string $search): bool
+    {
+        return self::contains($menu->code, $search) || self::nameContains($menu, $search);
+    }
+
+    private static function nameContains(MasterMenu $menu, string $name): bool
+    {
+        return self::contains($menu->name, $name)
+            || self::contains($menu->shortName, $name)
+            || self::contains($menu->alternativeName, $name);
     }
 
     private static function contains(?string $haystack, string $needle): bool

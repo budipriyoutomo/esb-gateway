@@ -62,4 +62,45 @@ readonly class MasterMenu implements JsonSerializable
     {
         return get_object_vars($this);
     }
+
+    /**
+     * Plain arrays all the way down, for the cache: config/cache.php allows
+     * no classes to be unserialized.
+     *
+     * @return array<string, mixed>
+     */
+    public function toArray(): array
+    {
+        $plain = static fn (JsonSerializable $entry): mixed => $entry->jsonSerialize();
+
+        return [
+            ...get_object_vars($this),
+            'templates' => array_map($plain, $this->templates),
+            'packageGroups' => array_map(static fn (MasterMenuPackageGroup $group): array => [
+                ...$group->jsonSerialize(),
+                'items' => array_map($plain, $group->items),
+            ], $this->packageGroups),
+            'extras' => array_map($plain, $this->extras),
+            'relatedMenus' => array_map($plain, $this->relatedMenus),
+        ];
+    }
+
+    /**
+     * Back from toArray().
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public static function fromArray(array $data): self
+    {
+        return new self(...[
+            ...$data,
+            'templates' => array_map(static fn (array $entry) => new MasterMenuTemplatePrice(...$entry), $data['templates']),
+            'packageGroups' => array_map(static fn (array $group) => new MasterMenuPackageGroup(...[
+                ...$group,
+                'items' => array_map(static fn (array $entry) => new MasterMenuPackageItem(...$entry), $group['items']),
+            ]), $data['packageGroups']),
+            'extras' => array_map(static fn (array $entry) => new MasterMenuExtra(...$entry), $data['extras']),
+            'relatedMenus' => array_map(static fn (array $entry) => new MasterMenuReference(...$entry), $data['relatedMenus']),
+        ]);
+    }
 }
