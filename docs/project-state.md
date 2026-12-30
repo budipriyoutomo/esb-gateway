@@ -4629,3 +4629,13 @@ in db_prod through a template."**
   `RolePermissionSeeder`.
 - Payment method dan outlet tidak bisa ditambahkan: ESB tidak punya endpoint-nya.
 - **Next:** coba satu `create-menu` di staging. Update menu tetap `[!]` (open-questions 5.1a).
+
+## Update 2026-12-30 (2) — POS masters: tab payment method, BOM untuk produk POS
+
+- `/pos-masters/payment-methods`: payment method dari closing recap, status akun ERP per
+  outlet, dan form "Add account" (akun COA + merchant discount rate). Disimpan di
+  `closing_payment_mappings`, **tidak** membuat payment method di ESB (tidak ada endpoint,
+  open-questions 2.7).
+- Pembacaan payment method dipindah ke `ListClosingPayments`, dipakai bersama
+  `/closing-mappings/payments`.
+- Form tambah menu: field BOM juga untuk produk POS (dikirim ke menu ESB, tidak ke mapping).

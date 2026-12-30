@@ -4,6 +4,7 @@ import type { DataTableColumn } from '@/components/data-table';
 import { FilterBar } from '@/components/filter-bar';
 import { ListPagination } from '@/components/list-pagination';
 import { PageHeader } from '@/components/page-header';
+import { PosMasterNav } from '@/components/pos-master-nav';
 import { SelectFilterField } from '@/components/select-filter-field';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,7 @@ import { useFilterForm } from '@/hooks/use-filter-form';
 import { formatDateTime } from '@/lib/format';
 import { fromPaginator } from '@/lib/pagination';
 import type { LaravelPaginator } from '@/lib/pagination';
-import { items as itemMappings, payments } from '@/routes/closing-mappings';
+import { items as itemMappings } from '@/routes/closing-mappings';
 import { create, index as indexRoute } from '@/routes/pos-masters';
 import { SOURCE_LABELS } from '@/types/closing';
 import type { PosMenuRow, PosMenuState } from '@/types/pos-master';
@@ -164,17 +165,7 @@ export default function PosMastersIndex({
                     description="Menus and products the POS sent in closing recaps, compared with the ESB's menus by code. Add the ones the ESB does not have."
                 />
 
-                <p className="text-muted-foreground text-sm">
-                    Payment methods cannot be added here: the ESB has no way to
-                    create them.{' '}
-                    <Link
-                        href={payments().url}
-                        className="text-foreground underline underline-offset-4"
-                    >
-                        Map each POS payment method to an ERP account
-                    </Link>{' '}
-                    instead.
-                </p>
+                <PosMasterNav current="menus" />
 
                 <FilterBar
                     id="pos-masters"

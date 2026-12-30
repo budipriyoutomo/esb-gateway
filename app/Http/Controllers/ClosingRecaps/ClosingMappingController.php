@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\ClosingRecaps;
 
 use App\Actions\ClosingRecaps\AutoMapClosingItems as AutoMap;
+use App\Actions\ClosingRecaps\ListClosingPayments;
 use App\Actions\ClosingRecaps\SaveClosingMapping;
 use App\Authorization\Permission;
 use App\Http\Controllers\Controller;
@@ -264,60 +265,25 @@ class ClosingMappingController extends Controller
 
     // =========================================================== payments
 
-    /**
-     * Payment methods seen in the recaps' sales, and those mapped ahead of
-     * any recap. The recaps are few per outlet and day, and only their sales
-     * column is read.
-     */
-    public function payments(Request $request): Response
+    public function payments(Request $request, ListClosingPayments $payments): Response
     {
-        /** @var array<string, array{paymentMethod: string, recaps: int}> $seen */
-        $seen = [];
-
-        foreach (ClosingRecap::query()->whereNotNull('sales')->select(['id', 'sales'])->lazyById(200) as $recap) {
-            $inRecap = [];
-
-            foreach ($recap->sales ?? [] as $sales) {
-                foreach ($sales['payments'] ?? [] as $payment) {
-                    $method = trim((string) ($payment['paymentMethod'] ?? ''));
-                    $key = ClosingPaymentMapping::keyOf($method);
-
-                    if ($method === '' || isset($inRecap[$key])) {
-                        continue;
-                    }
-
-                    $inRecap[$key] = true;
-                    $seen[$key] ??= ['paymentMethod' => $method, 'recaps' => 0];
-                    $seen[$key]['recaps']++;
-                }
-            }
-        }
-
-        // ADR-042: per method, its default and its accounts at single outlets.
-        $mapped = ClosingPaymentMapping::query()->orderBy('outlet_code')->get()
-            ->groupBy(fn (ClosingPaymentMapping $m): string => ClosingPaymentMapping::keyOf($m->payment_method));
-
-        foreach ($mapped as $key => $mappings) {
-            $seen[$key] ??= ['paymentMethod' => $mappings->first()->payment_method, 'recaps' => 0];
-        }
-
-        ksort($seen);
-
         return Inertia::render('closing-mappings/payments', [
             'canManage' => $this->canManage($request),
-            'payments' => array_values(array_map(function (array $row) use ($mapped): array {
-                $mappings = $mapped->get(ClosingPaymentMapping::keyOf($row['paymentMethod'])) ?? collect();
+            // ADR-042: per method, its default and its accounts at single outlets.
+            'payments' => array_map(static function (array $method): array {
+                $mappings = collect($method['mappings']);
 
                 return [
-                    ...$row,
+                    'paymentMethod' => $method['paymentMethod'],
+                    'recaps' => $method['recaps'],
                     'mapping' => $mappings->first(fn (ClosingPaymentMapping $m): bool => $m->isDefault())?->toView(),
                     'outletMappings' => $mappings->reject(fn (ClosingPaymentMapping $m): bool => $m->isDefault())
                         ->map(fn (ClosingPaymentMapping $m): array => $m->toView())
                         ->values()
                         ->all(),
                 ];
-            }, $seen)),
-            'outlets' => $this->knownOutlets(),
+            }, $payments->handle()),
+            'outlets' => $payments->outlets(),
         ]);
     }
 
@@ -350,26 +316,6 @@ class ClosingMappingController extends Controller
     }
 
     // ============================================================ helpers
-
-    /**
-     * The outlets a payment account can be set for: those seen in recaps or
-     * mapped to a branch, with the branch name when mapped.
-     *
-     * @return list<array{code: string, name: string|null}>
-     */
-    private function knownOutlets(): array
-    {
-        $names = ClosingOutletMapping::query()->pluck('branch_name', 'outlet_code');
-
-        return ClosingRecap::query()->distinct()->pluck('outlet_code')
-            ->merge($names->keys())
-            ->map(fn (string $code): string => self::outletCode($code))
-            ->unique()
-            ->sort()
-            ->map(fn (string $code): array => ['code' => $code, 'name' => $names->get($code)])
-            ->values()
-            ->all();
-    }
 
     private function canManage(Request $request): bool
     {

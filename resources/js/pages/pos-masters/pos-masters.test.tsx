@@ -4,7 +4,13 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import PosMenuForm from '@/pages/pos-masters/form';
 import PosMastersIndex from '@/pages/pos-masters/index';
+import PosPaymentForm from '@/pages/pos-masters/payment-form';
+import PosMasterPayments from '@/pages/pos-masters/payments';
 import type { PosMenuRow } from '@/types/pos-master';
+
+vi.mock('@/hooks/use-permissions', () => ({
+    usePermissions: () => ({ can: () => true }),
+}));
 
 afterEach(() => {
     vi.restoreAllMocks();
@@ -74,6 +80,29 @@ describe('POS masters list', () => {
 });
 
 describe('Add POS menu form', () => {
+    it.each(['closing', 'pos_only'] as const)(
+        'offers a bill of material for a %s item',
+        (source) => {
+            render(
+                <PosMenuForm
+                    item={{
+                        source,
+                        key: '110809',
+                        code: '110809',
+                        name: 'Ocha',
+                        prices: [],
+                    }}
+                    categories={[]}
+                    templates={[]}
+                />,
+            );
+
+            expect(
+                screen.getByLabelText('Bill of material (optional)'),
+            ).toBeTruthy();
+        },
+    );
+
     it('takes the accounts from the category and sends only priced templates', async () => {
         const user = userEvent.setup();
         const post = vi
@@ -126,6 +155,90 @@ describe('Add POS menu form', () => {
             tax: '2',
             otherTax: '1',
             templates: [{ id: 19, price: 17000 }],
+        });
+    });
+});
+
+describe('POS payment methods', () => {
+    it('offers an account only to a method that lacks one', () => {
+        render(
+            <PosMasterPayments
+                canAdd
+                filters={{}}
+                counts={{ new: 1, mapped: 1 }}
+                payments={[
+                    {
+                        paymentMethod: 'Debit/BCA',
+                        recaps: 3,
+                        state: 'new',
+                        missingOutlets: ['STTSM'],
+                        accounts: [],
+                    },
+                    {
+                        paymentMethod: 'Cash',
+                        recaps: 5,
+                        state: 'mapped',
+                        missingOutlets: [],
+                        accounts: [
+                            {
+                                paymentMethod: 'Cash',
+                                outletCode: null,
+                                coaNo: '1 1 01',
+                                coaName: 'Kas',
+                                merchantDiscountRate: '0',
+                            },
+                        ],
+                    },
+                ]}
+            />,
+        );
+
+        expect(
+            screen
+                .getByRole('link', { name: 'Add account for Debit/BCA' })
+                .getAttribute('href'),
+        ).toBe('/pos-masters/payment-methods/add/Debit%2FBCA');
+        expect(
+            screen.queryByRole('link', { name: 'Add account for Cash' }),
+        ).toBeNull();
+    });
+
+    it('sends the account for one outlet once the default exists', async () => {
+        const user = userEvent.setup();
+        const post = vi
+            .spyOn(router, 'post')
+            .mockImplementation(() => undefined);
+
+        render(
+            <PosPaymentForm
+                payment={{
+                    paymentMethod: 'Cash',
+                    recaps: 1,
+                    state: 'new',
+                    missingOutlets: [],
+                    accounts: [],
+                }}
+                hasDefault
+                outlets={[{ code: 'STTSM', name: 'Tunjungan' }]}
+            />,
+        );
+
+        expect(
+            screen.queryByRole('option', { name: 'All outlets (default)' }),
+        ).toBeNull();
+        await user.selectOptions(screen.getByLabelText('Outlet'), 'STTSM');
+        await user.type(
+            screen.getByLabelText('Merchant discount rate (%)'),
+            '0.7',
+        );
+        await user.click(screen.getByRole('button', { name: 'Add account' }));
+
+        expect(post.mock.calls[0]?.[0]).toContain(
+            '/pos-masters/payment-methods/Cash',
+        );
+        expect(post.mock.calls[0]?.[1]).toMatchObject({
+            outletCode: 'STTSM',
+            merchantDiscountRate: '0.7',
         });
     });
 });

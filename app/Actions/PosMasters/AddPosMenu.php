@@ -71,7 +71,8 @@ class AddPosMenu
             return null;
         }
 
-        // A POS product has no item journal, so no BOM (ADR-032). A BOM
+        // A POS product has no item journal, so its BOM is only on the ESB
+        // menu, not in the mapping (ADR-032). A closing menu's BOM
         // mapped earlier stays unless another was chosen.
         $isClosing = $item['source'] === ClosingRecapItem::SOURCE_CLOSING;
 

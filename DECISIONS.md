@@ -2643,6 +2643,12 @@ and the ERP menu picker).
 - A confirmed create with an id also saves the closing item mapping, so adding needs
   `menus.manage` **and** `closing-mappings.manage`.
 - Create only. `update-menu` stays blocked (open-questions 5.1a).
+- *Added 2026-12-30 (owner):* a second tab, `/pos-masters/payment-methods`, follows the
+  same steps for payment methods. The ESB has no create for them (OMS apiDoc checked again
+  that day; only `get-payment-method`), so what is added is the method's ERP account and
+  merchant discount rate in the gateway (ADR-042), which Push Sales sends with the name.
+  The page says so. A method is `new` while any outlet that used it has no account. An
+  existing account is never written over here. Needs `closing-mappings.manage` only.
 
 **Consequences**
 - Get Menu returns active menus only, so one inactive in the ESB shows as `new`; the page

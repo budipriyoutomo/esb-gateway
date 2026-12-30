@@ -225,34 +225,31 @@ export default function PosMenuForm({ item, categories, templates }: Props) {
                             <option value="0">No</option>
                         </select>
                     </RecordFormField>
-                    {item.source === 'closing' && (
-                        <div className="grid content-start gap-2">
-                            <LookupCombobox
-                                id="bomId"
-                                label="Bill of material (optional)"
-                                kind="bills-of-material"
-                                value={
-                                    data.bomId === null
-                                        ? null
-                                        : String(data.bomId)
-                                }
-                                selectedLabel={data.bomName || null}
-                                onChange={(option) =>
-                                    form.setData((current) => ({
-                                        ...current,
-                                        bomId: option
-                                            ? Number(option.value)
-                                            : null,
-                                        bomName: option?.label ?? '',
-                                    }))
-                                }
-                                placeholder="Search bills of material"
-                            />
-                            <InputError
-                                message={errors.bomId ?? errors.bomName}
-                            />
-                        </div>
-                    )}
+                    <div className="grid content-start gap-2">
+                        <LookupCombobox
+                            id="bomId"
+                            label="Bill of material (optional)"
+                            kind="bills-of-material"
+                            value={
+                                data.bomId === null ? null : String(data.bomId)
+                            }
+                            selectedLabel={data.bomName || null}
+                            onChange={(option) =>
+                                form.setData((current) => ({
+                                    ...current,
+                                    bomId: option ? Number(option.value) : null,
+                                    bomName: option?.label ?? '',
+                                }))
+                            }
+                            placeholder="Search bills of material"
+                        />
+                        <p className="text-muted-foreground text-sm">
+                            {item.source === 'closing'
+                                ? 'Set on the ESB menu and used for this item’s journals.'
+                                : 'Set on the ESB menu.'}
+                        </p>
+                        <InputError message={errors.bomId ?? errors.bomName} />
+                    </div>
                 </div>
 
                 <fieldset className="grid gap-3">

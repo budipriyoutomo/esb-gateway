@@ -57,6 +57,7 @@ use App\Http\Controllers\MenuCategories\MenuCategoryController;
 use App\Http\Controllers\MenuCategories\MenuCategoryFormController;
 use App\Http\Controllers\Menus\MenuController;
 use App\Http\Controllers\PosMasters\PosMasterController;
+use App\Http\Controllers\PosMasters\PosPaymentController;
 use App\Http\Controllers\Pricelists\PricelistController;
 use App\Http\Controllers\Pricelists\PricelistFormController;
 use App\Http\Controllers\Pricelists\PricelistPriceController;
@@ -1199,6 +1200,22 @@ Route::middleware('auth')->group(function () {
             Route::delete('payments/{paymentMethod}', 'destroyPayment')
                 ->where('paymentMethod', '.{1,100}')
                 ->name('payments.destroy');
+        });
+
+    // Payment methods the POS sent, given an ERP account in the gateway
+    // (ADR-045); no ESB call. The name may hold a slash, so it comes last.
+    Route::prefix('pos-masters/payment-methods')
+        ->middleware('can:'.Permission::ViewClosingRecaps->value)
+        ->controller(PosPaymentController::class)
+        ->group(function () {
+            Route::get('/', 'index')->name('pos-masters.payments');
+            Route::get('add/{paymentMethod}', 'create')
+                ->where('paymentMethod', '.{1,100}')
+                ->middleware('can:'.Permission::ManageClosingMappings->value)
+                ->name('pos-masters.payments.create');
+            Route::post('{paymentMethod}', 'store')
+                ->where('paymentMethod', '.{1,100}')
+                ->name('pos-masters.payments.store');
         });
 
     // Visit purposes kept in the gateway ([ESB-052]); no ESB call. Seeing

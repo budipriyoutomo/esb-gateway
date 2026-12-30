@@ -238,7 +238,7 @@ class PosMasterMenuTest extends TestCase
     }
 
     #[Test]
-    public function a_pos_product_takes_no_bom_in_its_mapping(): void
+    public function a_pos_products_bom_goes_to_the_esb_menu_but_not_to_its_mapping(): void
     {
         $this->fakeUpstream(create: OmsMenuCategory::saved([['menuID' => 180]]));
 
@@ -248,6 +248,7 @@ class PosMasterMenuTest extends TestCase
         $mapping = ClosingItemMapping::query()->sole();
         $this->assertSame(180, $mapping->esb_menu_id);
         $this->assertNull($mapping->bom_id);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'POST' && $request->data()[0]['bomID'] === 77);
     }
 
     #[Test]
