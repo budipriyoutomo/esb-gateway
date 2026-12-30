@@ -33,11 +33,13 @@ export type PosMenuCategoryOption = {
 };
 
 /** Mirrors App\Actions\PosMasters\PosPaymentMethods::STATES. */
-export type PosPaymentState = 'new' | 'mapped';
+export type PosPaymentState = 'new' | 'unnamed' | 'mapped';
 
 export type PosPaymentRow = {
     paymentMethod: string;
     recaps: number;
+    /** What the ESB calls it; Push Sales sends this (ADR-046). */
+    esbName: string | null;
     state: PosPaymentState;
     /** Outlets that used the method and have no ERP account for it. */
     missingOutlets: string[];

@@ -922,6 +922,9 @@ Decisions and open points for this operation:
 - **Empty strings.** Several attributes are "mandatory, but can contain empty string".
   `/api/*` is excluded from `TrimStrings` and `ConvertEmptyStringsToNull`, so `""` reaches
   the ESB as `""`.
+- **Names must exist in the ESB** (confirmed on staging, 2026-12-30): an unknown
+  `payment.paymentMethod` or `visitPurposeName` is refused, whatever `coaNo` says. Closing
+  recaps send the ESB's names (ADR-046).
 - **Order per salesNum.** Because the ESB keeps whatever arrives last, a push is marked
   `superseded` and never sent when a newer push of the same `salesNum` is queued or has
   succeeded. A newer push the ESB refused does not supersede an older one. Pushes of one
@@ -3159,7 +3162,8 @@ Auth (ESB):      Authorization: Basic base64(backend_username:backend_password)
 Response (ESB):  NOT the ESB envelope: a bare array [{visitPurposeID, visitPurposeName,
                  flagDineIn, flagQuickService, flagShowQueue, flagMaxOrder, flagActive,
                  createdBy, createdDate, editedBy, editedDate}]
-Gateway table:   visit_purposes (name, name_key unique = trimmed + upper-cased, notes,
+Gateway table:   visit_purposes (name, name_key unique = trimmed + upper-cased,
+                 esb_name = the ESB's name, sent by Push Sales (ADR-046), notes,
                  is_active, updated_by)
 Laravel:         Models\VisitPurpose; Actions\VisitPurposes\SaveVisitPurpose;
                  Http\Controllers\VisitPurposes\VisitPurposeController;

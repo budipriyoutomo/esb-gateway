@@ -8,10 +8,12 @@ use App\Jobs\PushSalesData;
 use App\Models\ClosingItemMapping;
 use App\Models\ClosingOutletMapping;
 use App\Models\ClosingPaymentMapping;
+use App\Models\ClosingPaymentName;
 use App\Models\ClosingRecap;
 use App\Models\ClosingSalesPush;
 use App\Models\SalesPush;
 use App\Models\User;
+use App\Models\VisitPurpose;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -66,6 +68,33 @@ class ClosingSalesPushTest extends TestCase
         ]);
         $this->mapPayment('Cash', '1 1 01 01', 0);
         $this->mapPayment('QRIS', '1 1 02 05', 0.7);
+        $this->nameInEsb('DINE IN', 'DINE IN');
+        $this->nameInEsb('TAKE AWAY', 'TAKE AWAY');
+        $this->namePayment('Cash', 'Cash');
+        $this->namePayment('QRIS', 'QRIS');
+    }
+
+    /** ADR-046: what the ESB calls a POS visit purpose. */
+    private function nameInEsb(string $purpose, ?string $esbName): void
+    {
+        VisitPurpose::query()->updateOrCreate(
+            ['name_key' => VisitPurpose::keyOf($purpose)],
+            ['name' => $purpose, 'esb_name' => $esbName, 'is_active' => true],
+        );
+    }
+
+    /** ADR-046: what the ESB calls a POS payment method. */
+    private function namePayment(string $method, string $esbName): void
+    {
+        ClosingPaymentName::query()->updateOrCreate(
+            ['method_key' => ClosingPaymentMapping::keyOf($method)],
+            ['payment_method' => $method, 'esb_name' => $esbName],
+        );
+    }
+
+    private function answer(string $salesNum, string $status): void
+    {
+        SalesPush::query()->where('sales_num', $salesNum)->update(['status' => $status]);
     }
 
     private function mapPayment(string $method, string $coaNo, int|float $rate): void
@@ -158,6 +187,7 @@ class ClosingSalesPushTest extends TestCase
         $recap = $this->holdRecap(ClosingTotals::revision3(['sales' => [ClosingTotals::sales([
             'payments' => [ClosingTotals::payment(['paymentMethod' => 'GoPay'])],
         ])]]));
+        $this->namePayment('GoPay', 'GOPAY');
 
         $this->prepare($recap)->assertSessionHasErrors([
             'sales' => 'Payment method GoPay has no ERP account for outlet STTSM.',
@@ -418,6 +448,92 @@ class ClosingSalesPushTest extends TestCase
         $this->send($recap)->assertSessionHasErrors('sales');
 
         Queue::assertNothingPushed();
+    }
+
+    // ===================================================== ESB names (ADR-046)
+
+    #[Test]
+    public function the_esbs_own_names_are_sent_for_purposes_and_payment_methods(): void
+    {
+        $this->mapSales();
+        $this->nameInEsb('dine in', 'DINE IN (Not Inclusive)');
+        $this->namePayment('cash', 'CASH Tunai');
+        $recap = $this->holdRecap(ClosingTotals::revision3());
+
+        $this->prepare($recap)->assertSessionHasNoErrors();
+
+        $draft = ClosingSalesPush::query()->sole();
+        $head = $draft->payload['salesHead'];
+        $this->assertSame('DINE IN (Not Inclusive)', $head['visitPurposeName']);
+        $this->assertSame('CASH Tunai', $head['payment'][0]['paymentMethod']);
+        // The gateway keeps the POS's name, which also fixes the sales number.
+        $this->assertSame('DINE IN', $draft->visit_purpose_name);
+        $this->assertSame('Closing STTSM 2026-10-12 DINE IN, sequence 2', $head['additionalInfo']);
+        $this->assertCount(2, $head['menu']);
+    }
+
+    #[Test]
+    public function sales_wait_for_the_esb_names_instead_of_being_refused(): void
+    {
+        $this->mapSales();
+        ClosingPaymentName::query()->delete();
+        $this->nameInEsb('DINE IN', null);
+        $recap = $this->holdRecap(ClosingTotals::revision3());
+
+        $this->prepare($recap)->assertSessionHasErrors('sales');
+        $this->actingAs($this->processor())->get(route('closing-recaps.show', $recap))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->has('sales.missing', 2)
+                ->where('sales.missing.0.type', 'visit-purpose-name')
+                ->where('sales.missing.0.message', 'Visit purpose DINE IN has no ESB name.')
+                ->where('sales.missing.1.type', 'payment-name')
+                ->where('sales.missing.1.message', 'Payment method Cash has no ESB name.')
+                ->where('actions.prepareSales', false));
+
+        $this->assertSame(0, ClosingSalesPush::query()->count());
+    }
+
+    #[Test]
+    public function only_the_refused_sales_are_prepared_and_sent_again(): void
+    {
+        $this->mapSales();
+        $recap = $this->holdRecap(ClosingTotals::twoPurposes());
+        $this->prepare($recap);
+        $this->send($recap);
+        $this->answer('CLSTTSM2610121', SalesPush::STATUS_REJECTED);
+        $this->answer('CLSTTSM2610122', SalesPush::STATUS_SUCCEEDED);
+        $this->namePayment('Cash', 'CASH Tunai');
+
+        $this->actingAs($this->processor())->get(route('closing-recaps.show', $recap))
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('actions.prepareSales', true));
+        $this->prepare($recap)->assertSessionHasNoErrors();
+
+        $this->assertSame(['DINE IN'], array_keys($this->prepared()));
+        $this->assertSame('CLSTTSM2610121', $this->prepared()['DINE IN']->sales_num);
+        $this->actingAs($this->processor())->get(route('closing-recaps.show', $recap))
+            ->assertInertia(fn (AssertableInertia $page) => $page->has('sales.drafts', 2));
+
+        $this->send($recap)->assertSessionHasNoErrors();
+
+        $pushes = SalesPush::query()->orderBy('id')->get();
+        $this->assertCount(3, $pushes);
+        $this->assertSame('CLSTTSM2610121', $pushes[2]->sales_num);
+        $this->assertSame('CASH Tunai', $pushes[2]->payload['salesHead']['payment'][0]['paymentMethod']);
+
+        // The new push is on its way: nothing is left to prepare.
+        $this->prepare($recap)->assertSessionHasErrors('sales');
+    }
+
+    #[Test]
+    public function sales_still_queued_are_not_prepared_again(): void
+    {
+        $this->mapSales();
+        $recap = $this->holdRecap(ClosingTotals::revision3());
+        $this->prepare($recap);
+        $this->send($recap);
+
+        $this->prepare($recap)->assertSessionHasErrors('sales');
+        $this->assertSame(1, ClosingSalesPush::query()->count());
     }
 
     // ================================================================ screen

@@ -116,6 +116,22 @@ class VisitPurposeTest extends TestCase
     // ============================================================ write
 
     #[Test]
+    public function a_visit_purpose_keeps_the_esbs_name_for_it(): void
+    {
+        $operator = $this->userWithRole(Role::IntegrationOperator);
+        $purpose = $this->purpose('SALEMODE 1');
+
+        $this->actingAs($operator)->put(route('visit-purposes.update', $purpose), $this->body(['name' => 'SALEMODE 1', 'esbName' => ' DINE IN ']))
+            ->assertSessionHasNoErrors();
+        $this->assertSame('DINE IN', $purpose->refresh()->esb_name);
+
+        $this->actingAs($operator)->put(route('visit-purposes.update', $purpose), $this->body(['name' => 'SALEMODE 1', 'esbName' => str_repeat('x', 51)]))
+            ->assertSessionHasErrors('esbName');
+        $this->actingAs($operator)->get(route('visit-purposes.index'))
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('visitPurposes.0.esbName', 'DINE IN'));
+    }
+
+    #[Test]
     public function an_operator_can_add_a_visit_purpose(): void
     {
         $operator = $this->userWithRole(Role::IntegrationOperator);

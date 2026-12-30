@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\ClosingItemMapping;
 use App\Models\ClosingOutletMapping;
 use App\Models\ClosingPaymentMapping;
+use App\Models\ClosingPaymentName;
 use App\Models\ClosingPurposeMapping;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -99,7 +100,35 @@ class SaveClosingMapping
         );
     }
 
-    public function delete(ClosingOutletMapping|ClosingItemMapping|ClosingPurposeMapping|ClosingPaymentMapping $mapping, string $type, string $key): void
+    /**
+     * What the ESB calls a payment method (ADR-046); null forgets it.
+     * Unchanged is not written.
+     *
+     * @return bool Whether anything changed.
+     */
+    public function paymentName(string $paymentMethod, ?string $esbName, ?int $userId): bool
+    {
+        $key = ClosingPaymentMapping::keyOf($paymentMethod);
+        $name = ClosingPaymentName::query()->firstOrNew(['method_key' => $key]);
+
+        if ($esbName === ($name->exists ? $name->esb_name : null)) {
+            return false;
+        }
+
+        if ($esbName === null) {
+            $this->delete($name, 'payment-name', $key);
+        } else {
+            $this->save($name, 'payment-name', $key, [
+                'payment_method' => $paymentMethod,
+                'esb_name' => $esbName,
+                'updated_by' => $userId,
+            ]);
+        }
+
+        return true;
+    }
+
+    public function delete(ClosingOutletMapping|ClosingItemMapping|ClosingPurposeMapping|ClosingPaymentMapping|ClosingPaymentName $mapping, string $type, string $key): void
     {
         DB::transaction(function () use ($mapping, $type, $key): void {
             $before = $mapping->toView();
@@ -114,7 +143,7 @@ class SaveClosingMapping
     }
 
     /**
-     * @template TMapping of ClosingOutletMapping|ClosingItemMapping|ClosingPurposeMapping|ClosingPaymentMapping
+     * @template TMapping of ClosingOutletMapping|ClosingItemMapping|ClosingPurposeMapping|ClosingPaymentMapping|ClosingPaymentName
      *
      * @param  TMapping  $mapping
      * @param  array<string, mixed>  $attributes

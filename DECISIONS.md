@@ -2661,3 +2661,40 @@ and the ERP menu picker).
   records (ADR-036); the POS is neither, and its records are incomplete.
 - Adding many at once with default tax and accounts: a wrong default would book every sale
   of those menus wrongly.
+
+## ADR-046 — Push Sales Sends the ESB's Own Payment Method and Visit Purpose Names
+
+**Status:** Accepted, 2026-12-30 (owner). Amends ADR-032 and ADR-045.
+
+**Context**
+- Staging refused two closing transactions: "Payment Method not found:
+  saleshead.payment[n].paymentMethod" and "Visit Purpose not found:
+  salesHead.visitPurposeName". An ERP account (`coaNo`) is not enough: both names must
+  exist in the ESB.
+- The POS sends its own names (`SALEMODE 1`, some 47 payment methods and vouchers). The
+  ESB documents no create for either, and its lists need a POS backend credential the
+  gateway does not hold (`[ESB-028]`, `[ESB-052]`).
+- A version already handed over could not be prepared again, even when refused.
+
+**Decision**
+- A person says what the ESB calls each: `closing_payment_names` (one per method, for every
+  outlet) and `visit_purposes.esb_name`. Several POS names may share one ESB name.
+- Push Sales sends the ESB names. The POS names stay on the draft, in `additionalInfo` and
+  in the sales number's slot.
+- A missing name holds the sales in the gateway (gaps `payment-name`,
+  `visit-purpose-name`), so a payment method new in the POS waits until it is given an
+  account and an ESB name, on one form in `/pos-masters/payment-methods`. All names can be
+  edited together in `/pos-masters/payment-methods/esb-names`.
+- Of a version already sent, the transactions the ESB refused, or that ran out of
+  attempts, can be prepared and sent again (`ClosingRecap::salesToPrepare()`). The others
+  are left alone. The ESB overwrites by `salesNum`.
+
+**Consequences**
+- Names are typed, not picked: a misspelt one is still refused by the ESB.
+- Sales pushed through `/api/v1/sales-data` are not renamed (ADR-022: forwarded as sent).
+
+**Rejected**
+- Sending the POS name when none is set: the ESB refuses it, which is what happened.
+- A catch-all ESB method and account for unknown methods: it would book money nobody
+  looked at.
+- Creating payment methods in the ESB: no endpoint is documented (open-questions 2.7).

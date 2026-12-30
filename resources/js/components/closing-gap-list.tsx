@@ -1,5 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { items, outlets, payments, purposes } from '@/routes/closing-mappings';
+import { index as visitPurposes } from '@/routes/visit-purposes';
+import { names as paymentNames } from '@/routes/pos-masters/payments';
 import type { ClosingGap } from '@/types/closing';
 
 /**
@@ -14,6 +16,10 @@ function gapHref(gap: ClosingGap): string | null {
             return purposes().url;
         case 'payment-method':
             return payments().url;
+        case 'payment-name':
+            return paymentNames().url;
+        case 'visit-purpose-name':
+            return visitPurposes().url;
         case 'sales-payments':
             return null;
         default:

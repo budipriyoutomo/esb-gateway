@@ -25,6 +25,7 @@ export default function PosPaymentForm({
     outlets,
 }: Props) {
     const form = useForm({
+        esbName: payment.esbName ?? '',
         outletCode: '',
         coaNo: '',
         coaName: '',
@@ -55,7 +56,7 @@ export default function PosPaymentForm({
 
             <RecordForm
                 title={title}
-                description="Push Sales sends this payment method's name, account and rate to the ESB."
+                description="Push Sales sends the ESB name, account and rate for this payment method."
                 back={{ href: paymentsRoute(), label: 'POS payment methods' }}
                 cancelHref={paymentsRoute()}
                 submitLabel="Add account"
@@ -65,6 +66,22 @@ export default function PosPaymentForm({
                 formError={errors.form}
             >
                 <div className="grid gap-4 sm:grid-cols-2">
+                    <RecordFormField
+                        id="esbName"
+                        label="ESB payment method name"
+                        error={errors.esbName}
+                        hint="Exactly as it is named in the ESB, which refuses a name it does not have."
+                    >
+                        <Input
+                            id="esbName"
+                            required
+                            maxLength={100}
+                            value={data.esbName}
+                            onChange={(event) =>
+                                form.setData('esbName', event.target.value)
+                            }
+                        />
+                    </RecordFormField>
                     <RecordFormField
                         id="outletCode"
                         label="Outlet"

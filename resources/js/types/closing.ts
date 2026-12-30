@@ -23,7 +23,9 @@ export type ClosingGap = {
         | 'item-bom'
         | 'purpose'
         | 'sales-payments'
-        | 'payment-method';
+        | 'payment-method'
+        | 'payment-name'
+        | 'visit-purpose-name';
     key: string;
     label: string;
     message: string;

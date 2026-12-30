@@ -5,6 +5,7 @@ namespace Tests\Feature\PosMasters;
 use App\Authorization\Role;
 use App\Models\AuditLog;
 use App\Models\ClosingPaymentMapping;
+use App\Models\ClosingPaymentName;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -47,6 +48,21 @@ class PosMasterPaymentTest extends TestCase
         ]);
     }
 
+    private function nameInEsb(string $method, string $esbName): void
+    {
+        ClosingPaymentName::query()->create([
+            'method_key' => ClosingPaymentMapping::keyOf($method), 'payment_method' => $method, 'esb_name' => $esbName,
+        ]);
+    }
+
+    /**
+     * @param  list<array{paymentMethod: string, esbName: string|null}>  $names
+     */
+    private function saveNames(array $names, ?User $user = null): TestResponse
+    {
+        return $this->actingAs($user ?? $this->operator())->put(route('pos-masters.payments.names.update'), ['names' => $names]);
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      */
@@ -54,7 +70,7 @@ class PosMasterPaymentTest extends TestCase
     {
         return $this->actingAs($user ?? $this->operator())->post(
             route('pos-masters.payments.store', $method),
-            ['outletCode' => null, 'coaNo' => '1 1 02 05', 'coaName' => 'Bank QRIS', 'merchantDiscountRate' => 0.7, ...$overrides],
+            ['esbName' => 'QRIS', 'outletCode' => null, 'coaNo' => '1 1 02 05', 'coaName' => 'Bank QRIS', 'merchantDiscountRate' => 0.7, ...$overrides],
         );
     }
 
@@ -69,18 +85,21 @@ class PosMasterPaymentTest extends TestCase
             ->assertInertia(fn (AssertableInertia $page) => $page->where('canAdd', false));
         $this->actingAs($itAdmin)->get(route('pos-masters.payments.create', 'Cash'))->assertForbidden();
         $this->store('Cash', user: $itAdmin)->assertForbidden();
+        $this->actingAs($itAdmin)->get(route('pos-masters.payments.names'))->assertForbidden();
+        $this->saveNames([['paymentMethod' => 'Cash', 'esbName' => 'CASH']], $itAdmin)->assertForbidden();
     }
 
     #[Test]
     public function the_list_says_which_methods_have_no_account_and_where(): void
     {
         $this->map('CASH');
+        $this->nameInEsb('cash', 'CASH Tunai');
 
         $this->actingAs($this->operator())->get(route('pos-masters.payments'))
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->component('pos-masters/payments')
                 ->where('canAdd', true)
-                ->where('counts', ['new' => 1, 'mapped' => 1])
+                ->where('counts', ['new' => 1, 'unnamed' => 0, 'mapped' => 1])
                 ->has('payments', 2)
                 ->where('payments.0.paymentMethod', 'QRIS')
                 ->where('payments.0.state', 'new')
@@ -88,6 +107,7 @@ class PosMasterPaymentTest extends TestCase
                 ->where('payments.0.recaps', 1)
                 ->where('payments.1.paymentMethod', 'Cash')
                 ->where('payments.1.state', 'mapped')
+                ->where('payments.1.esbName', 'CASH Tunai')
                 ->where('payments.1.accounts.0.coaNo', '1 1 01 01'));
 
         Http::assertNothingSent();
@@ -101,7 +121,7 @@ class PosMasterPaymentTest extends TestCase
 
         $this->actingAs($this->operator())->get(route('pos-masters.payments', ['state' => 'new', 'search' => 'cas']))
             ->assertInertia(fn (AssertableInertia $page) => $page
-                ->where('counts', ['new' => 2, 'mapped' => 0])
+                ->where('counts', ['new' => 2, 'unnamed' => 0, 'mapped' => 0])
                 ->has('payments', 1)
                 ->where('payments.0.missingOutlets', ['JKT01']));
     }
@@ -131,7 +151,9 @@ class PosMasterPaymentTest extends TestCase
         $this->assertSame('QRIS', $mapping->payment_method);
         $this->assertSame('', $mapping->outlet_code);
         $this->assertSame('1 1 02 05', $mapping->coa_no);
-        $this->assertSame(1, AuditLog::query()->where('action', 'closing-mapping.saved')->count());
+        // Both halves of what Push Sales needs, each audited.
+        $this->assertSame('QRIS', ClosingPaymentName::query()->sole()->esb_name);
+        $this->assertSame(2, AuditLog::query()->where('action', 'closing-mapping.saved')->count());
         Http::assertNothingSent();
     }
 
@@ -152,9 +174,64 @@ class PosMasterPaymentTest extends TestCase
         $this->actingAs($this->operator())->get(route('pos-masters.payments.create', 'Gold'))->assertNotFound();
         $this->store('Gold')->assertNotFound();
         $this->store('Cash', ['coaNo' => ''])->assertSessionHasErrors('coaNo');
+        $this->store('Cash', ['esbName' => ' '])->assertSessionHasErrors('esbName');
         $this->store('Cash', ['merchantDiscountRate' => ''])->assertSessionHasErrors('merchantDiscountRate');
 
         $this->assertSame(0, ClosingPaymentMapping::query()->count());
+    }
+
+    #[Test]
+    public function an_account_without_an_esb_name_is_its_own_status(): void
+    {
+        $this->map('Cash');
+
+        $this->actingAs($this->operator())->get(route('pos-masters.payments', ['state' => 'unnamed']))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('counts', ['new' => 1, 'unnamed' => 1, 'mapped' => 0])
+                ->has('payments', 1)
+                ->where('payments.0.paymentMethod', 'Cash')
+                ->where('payments.0.esbName', null));
+    }
+
+    #[Test]
+    public function many_esb_names_are_saved_at_once(): void
+    {
+        $this->nameInEsb('Cash', 'OLD');
+
+        $this->actingAs($this->operator())->get(route('pos-masters.payments.names'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->component('pos-masters/payment-names')
+                ->where('names', [
+                    ['paymentMethod' => 'Cash', 'esbName' => 'OLD', 'recaps' => 1],
+                    ['paymentMethod' => 'QRIS', 'esbName' => null, 'recaps' => 1],
+                ]));
+
+        $this->saveNames([
+            ['paymentMethod' => 'Cash', 'esbName' => ' CASH Tunai '],
+            ['paymentMethod' => 'QRIS', 'esbName' => 'QRIS'],
+        ])->assertSessionHasNoErrors()->assertRedirect(route('pos-masters.payments'));
+        $this->assertSame(['CASH Tunai', 'QRIS'], ClosingPaymentName::query()->orderBy('method_key')->pluck('esb_name')->all());
+        $this->assertSame(2, AuditLog::query()->count());
+
+        // Unchanged is not written; blank removes.
+        $this->saveNames([
+            ['paymentMethod' => 'Cash', 'esbName' => 'CASH Tunai'],
+            ['paymentMethod' => 'QRIS', 'esbName' => null],
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('CASH', ClosingPaymentName::query()->sole()->method_key);
+        $this->assertSame(3, AuditLog::query()->count());
+        Http::assertNothingSent();
+    }
+
+    #[Test]
+    public function names_are_checked_before_any_is_saved(): void
+    {
+        $this->saveNames([['paymentMethod' => 'Cash', 'esbName' => 'CASH'], ['paymentMethod' => 'Gold', 'esbName' => 'GOLD']])
+            ->assertSessionHasErrors('names.1.esbName');
+        $this->saveNames([['paymentMethod' => 'Cash', 'esbName' => str_repeat('x', 101)]])
+            ->assertSessionHasErrors('names.0.esbName');
+
+        $this->assertSame(0, ClosingPaymentName::query()->count());
     }
 
     #[Test]

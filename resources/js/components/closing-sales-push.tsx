@@ -73,6 +73,12 @@ export function ClosingSalesPush({
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
 
+    const refused = sales.drafts.some(
+        (draft) =>
+            draft.current &&
+            ['rejected', 'failed'].includes(draft.push?.status ?? ''),
+    );
+
     function post(url: string) {
         router.post(
             url,
@@ -163,6 +169,14 @@ export function ClosingSalesPush({
                             title="Before the sales can be prepared"
                             gaps={sales.missing}
                         />
+                    )}
+
+                    {refused && (
+                        <p className="text-muted-foreground text-sm">
+                            Sales the ERP refused can be corrected here: fix the
+                            mapping the error names, then prepare and send them
+                            again. Sales already accepted are left alone.
+                        </p>
                     )}
 
                     {sales.drafts.length === 0 ? (

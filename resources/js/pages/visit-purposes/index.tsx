@@ -6,6 +6,7 @@ import type { DataTableColumn } from '@/components/data-table';
 import InputError from '@/components/input-error';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -47,6 +48,12 @@ export default function VisitPurposesIndex({
             header: 'Name',
             className: 'font-medium',
             cell: (row) => row.name,
+        },
+        {
+            key: 'esbName',
+            header: 'ESB name',
+            cell: (row) =>
+                row.esbName ?? <Badge variant="destructive">Not set</Badge>,
         },
         {
             key: 'notes',
@@ -210,6 +217,7 @@ function VisitPurposeDialog({
 }) {
     const form = useForm({
         name: purpose.name,
+        esbName: purpose.esbName ?? '',
         notes: purpose.notes ?? '',
         active: purpose.active ?? true,
     });
@@ -259,6 +267,30 @@ function VisitPurposeDialog({
                                 }}
                             />
                             <InputError message={form.errors.name} />
+                        </div>
+
+                        <div className="grid gap-2">
+                            <Label htmlFor="visit-purpose-esb-name">
+                                ESB name
+                            </Label>
+                            <Input
+                                id="visit-purpose-esb-name"
+                                value={form.data.esbName}
+                                maxLength={50}
+                                aria-describedby="visit-purpose-esb-name-hint"
+                                onChange={(event) => {
+                                    form.setData('esbName', event.target.value);
+                                }}
+                            />
+                            <p
+                                id="visit-purpose-esb-name-hint"
+                                className="text-muted-foreground text-xs"
+                            >
+                                Exactly as the visit purpose is named in the
+                                ESB. Push Sales sends this name, and waits until
+                                it is set.
+                            </p>
+                            <InputError message={form.errors.esbName} />
                         </div>
 
                         <div className="grid gap-2">

@@ -7,19 +7,21 @@ use App\Actions\ClosingRecaps\SaveClosingMapping;
 use App\Actions\PosMasters\PosPaymentMethods;
 use App\Authorization\Permission;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\ClosingRecaps\SaveClosingPaymentMappingRequest;
+use App\Http\Requests\PosMasters\SavePosPaymentNamesRequest;
+use App\Http\Requests\PosMasters\StorePosPaymentRequest;
 use App\Models\ClosingPaymentMapping;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Payment methods the POS sent, given an ERP account (ADR-045). The ESB has
- * no create for payment methods, so what is added is the gateway's mapping,
- * which Push Sales sends with the method's name. Never calls the ESB.
+ * Payment methods the POS sent, given an ERP account (ADR-045) and the ESB's
+ * name for each (ADR-046). The ESB has no create for payment methods, so a
+ * new one is pushed under a name the ESB already has. Never calls the ESB.
  */
 class PosPaymentController extends Controller
 {
@@ -70,7 +72,7 @@ class PosPaymentController extends Controller
     /**
      * Adds an account; one already there is changed on the closing mappings.
      */
-    public function store(SaveClosingPaymentMappingRequest $request, string $paymentMethod, PosPaymentMethods $methods, SaveClosingMapping $save): RedirectResponse
+    public function store(StorePosPaymentRequest $request, string $paymentMethod, PosPaymentMethods $methods, SaveClosingMapping $save): RedirectResponse
     {
         $payment = $methods->find($paymentMethod);
         abort_if($payment === null, 404);
@@ -83,9 +85,45 @@ class PosPaymentController extends Controller
             ]);
         }
 
-        $save->payment($name, $request->outletCode(), $request->values(), $request->user()?->id);
+        DB::transaction(function () use ($save, $name, $request): void {
+            $save->payment($name, $request->outletCode(), $request->values(), $request->user()?->id);
+            $save->paymentName($name, $request->esbName(), $request->user()?->id);
+        });
 
-        $this->toast('success', sprintf('ERP account added for %s.', $name));
+        $this->toast('success', sprintf('%s can be sent to the ESB as %s.', $name, $request->esbName()));
+
+        return redirect()->route('pos-masters.payments');
+    }
+
+    /**
+     * Every method with the ESB's name for it, to fill in together.
+     */
+    public function names(PosPaymentMethods $methods): Response
+    {
+        $rows = array_map(static fn (array $row): array => [
+            'paymentMethod' => $row['paymentMethod'],
+            'esbName' => $row['esbName'],
+            'recaps' => $row['recaps'],
+        ], $methods->all());
+
+        usort($rows, static fn (array $a, array $b): int => strcasecmp($a['paymentMethod'], $b['paymentMethod']));
+
+        return Inertia::render('pos-masters/payment-names', ['names' => $rows]);
+    }
+
+    public function updateNames(SavePosPaymentNamesRequest $request, SaveClosingMapping $save): RedirectResponse
+    {
+        $changed = DB::transaction(function () use ($request, $save): int {
+            $changed = 0;
+
+            foreach ($request->names() as $row) {
+                $changed += $save->paymentName($row['paymentMethod'], $row['esbName'], $request->user()?->id) ? 1 : 0;
+            }
+
+            return $changed;
+        });
+
+        $this->toast('success', sprintf('%d ESB %s changed.', $changed, $changed === 1 ? 'name' : 'names'));
 
         return redirect()->route('pos-masters.payments');
     }

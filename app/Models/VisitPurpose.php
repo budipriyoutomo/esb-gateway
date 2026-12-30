@@ -14,6 +14,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property string $name
  * @property string $name_key
+ * @property string|null $esb_name What the ESB calls it; Push Sales sends this (ADR-046).
  * @property string|null $notes
  * @property bool $is_active
  * @property int|null $updated_by
@@ -44,13 +45,14 @@ class VisitPurpose extends Model
     }
 
     /**
-     * @return array{id: int, name: string, notes: string|null, active: bool}
+     * @return array{id: int, name: string, esbName: string|null, notes: string|null, active: bool}
      */
     public function toView(): array
     {
         return [
             'id' => $this->id,
             'name' => $this->name,
+            'esbName' => $this->esb_name,
             'notes' => $this->notes,
             'active' => $this->is_active,
         ];

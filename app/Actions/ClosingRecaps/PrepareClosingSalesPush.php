@@ -15,10 +15,13 @@ use Illuminate\Support\Facades\DB;
  * P29-P30): one per visit purpose, as sync-api splits its sales (contract
  * revision 3, TBD). The figures are sync-api's, forwarded as given: the
  * gateway does not recompute tax. Each payment's ERP account and merchant
- * discount rate come from the gateway's payment method mapping.
+ * discount rate come from the gateway's payment method mapping, and the
+ * names of payment methods and visit purposes are the ESB's own (ADR-046).
  *
  * The salesNum is fixed per outlet, date and visit purpose, so a revision
- * overwrites the earlier transaction in the ESB. Nothing is sent here.
+ * overwrites the earlier transaction in the ESB. Of a version already sent,
+ * only the transactions the ESB refused are prepared again. Nothing is sent
+ * here.
  */
 class PrepareClosingSalesPush
 {
@@ -62,20 +65,15 @@ class PrepareClosingSalesPush
             throw new ClosingRecapNotReady($gaps[0]['message'].(count($gaps) > 1 ? ' (and '.(count($gaps) - 1).' more)' : ''));
         }
 
-        $alreadySent = $recap->salesPushes()
-            ->where('recap_sequence', $recap->sequence)
-            ->where('status', ClosingSalesPush::STATUS_SENT)
-            ->exists();
+        $sales = $recap->salesToPrepare();
 
-        if ($alreadySent) {
+        if ($sales === []) {
             throw new ClosingRecapNotReady('The sales of this version are already sent. A revision from sync-api can be prepared anew.');
         }
 
         $outlet = $mappings->outlet($recap->outlet_code);
         assert($outlet !== null); // checked above
 
-        /** @var list<array<string, mixed>> $sales */
-        $sales = $recap->sales;
         $slots = $this->slots($recap, $sales);
 
         $drafts = [];
@@ -96,6 +94,13 @@ class PrepareClosingSalesPush
         return DB::transaction(function () use ($recap, $drafts, $userId): array {
             $recap->salesPushes()
                 ->where('status', ClosingSalesPush::STATUS_PREPARED)
+                ->update(['status' => ClosingSalesPush::STATUS_SUPERSEDED]);
+
+            // The refused ones these replace.
+            $recap->salesPushes()
+                ->where('recap_sequence', $recap->sequence)
+                ->where('status', ClosingSalesPush::STATUS_SENT)
+                ->whereIn('slot', array_column($drafts, 'slot'))
                 ->update(['status' => ClosingSalesPush::STATUS_SUPERSEDED]);
 
             $created = array_map(fn (array $draft): ClosingSalesPush => ClosingSalesPush::query()->create([
@@ -226,7 +231,8 @@ class PrepareClosingSalesPush
             'branchCode' => $branchCode,
             'memberCode' => '',
             'customerName' => '',
-            'visitPurposeName' => $purpose,
+            // Checked by salesMissingFor().
+            'visitPurposeName' => (string) $mappings->esbVisitPurposeName($purpose),
         ];
 
         foreach (ClosingRecap::SALES_TOTALS as $field) {
@@ -249,7 +255,7 @@ class PrepareClosingSalesPush
                 assert($account !== null); // salesMissingFor() checked it.
 
                 return [
-                    'paymentMethod' => (string) $payment['paymentMethod'],
+                    'paymentMethod' => (string) $mappings->esbPaymentName((string) $payment['paymentMethod']),
                     'coaNo' => $account->coa_no,
                     'voucherCode' => '',
                     'notes' => (string) ($payment['notes'] ?? ''),

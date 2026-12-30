@@ -1209,6 +1209,12 @@ Route::middleware('auth')->group(function () {
         ->controller(PosPaymentController::class)
         ->group(function () {
             Route::get('/', 'index')->name('pos-masters.payments');
+            // ADR-046: what the ESB calls each of them.
+            Route::get('esb-names', 'names')
+                ->middleware('can:'.Permission::ManageClosingMappings->value)
+                ->name('pos-masters.payments.names');
+            Route::put('esb-names', 'updateNames')
+                ->name('pos-masters.payments.names.update');
             Route::get('add/{paymentMethod}', 'create')
                 ->where('paymentMethod', '.{1,100}')
                 ->middleware('can:'.Permission::ManageClosingMappings->value)

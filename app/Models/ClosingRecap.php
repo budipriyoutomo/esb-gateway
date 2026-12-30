@@ -132,6 +132,36 @@ class ClosingRecap extends Model
     }
 
     /**
+     * The current version's sales that can be prepared: all but those handed
+     * to the ESB and not refused. One the ESB refused, or that ran out of
+     * attempts, may be prepared again with corrected mappings (ADR-046); the
+     * ESB overwrites by salesNum.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function salesToPrepare(): array
+    {
+        $settled = [];
+
+        $sent = $this->salesPushes()
+            ->with('salesPush')
+            ->where('recap_sequence', $this->sequence)
+            ->where('status', ClosingSalesPush::STATUS_SENT)
+            ->get();
+
+        foreach ($sent as $draft) {
+            if (! in_array($draft->salesPush?->status, [SalesPush::STATUS_REJECTED, SalesPush::STATUS_FAILED], true)) {
+                $settled[self::purposeKey($draft->visit_purpose_name)] = true;
+            }
+        }
+
+        return array_values(array_filter(
+            $this->sales ?? [],
+            static fn (array $sales): bool => ! isset($settled[self::purposeKey((string) $sales['visitPurposeName'])]),
+        ));
+    }
+
+    /**
      * @return HasMany<ClosingItemJournal, $this>
      */
     public function itemJournals(): HasMany

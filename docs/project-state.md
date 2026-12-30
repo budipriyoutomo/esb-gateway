@@ -4639,3 +4639,15 @@ in db_prod through a template."**
 - Pembacaan payment method dipindah ke `ListClosingPayments`, dipakai bersama
   `/closing-mappings/payments`.
 - Form tambah menu: field BOM juga untuk produk POS (dikirim ke menu ESB, tidak ke mapping).
+
+## Update 2026-12-30 (3) — Nama ESB untuk Push Sales (ADR-046)
+
+- Staging menolak Push Sales karena nama payment method dan visit purpose dari POS tidak
+  ada di ESB. Sekarang gateway mengirim nama ESB: `closing_payment_names` dan
+  `visit_purposes.esb_name`. Nama yang belum diisi menahan sales di gateway.
+- Halaman baru `/pos-masters/payment-methods/esb-names` (isi semua sekaligus); form "Add
+  account" juga meminta nama ESB; dialog `/visit-purposes` punya field "ESB name".
+- Transaksi yang ditolak ESB bisa disiapkan dan dikirim ulang per visit purpose.
+- **Deploy:** jalankan migrasi. Setelah itu semua nama kosong, jadi Prepare sales tertahan
+  sampai nama ESB diisi.
+- **Next:** isi nama dari ERP staging, siapkan ulang dua transaksi yang ditolak.

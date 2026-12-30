@@ -65,6 +65,8 @@ export const APPLY_DISCOUNT_TO = {
 export type VisitPurpose = {
     id: number;
     name: string;
+    /** What the ESB calls it; Push Sales sends this (ADR-046). */
+    esbName: string | null;
     notes: string | null;
     active: boolean;
     /** Closing recaps that name it. */

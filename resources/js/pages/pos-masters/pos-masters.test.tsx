@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import PosMenuForm from '@/pages/pos-masters/form';
 import PosMastersIndex from '@/pages/pos-masters/index';
 import PosPaymentForm from '@/pages/pos-masters/payment-form';
+import PosPaymentNames from '@/pages/pos-masters/payment-names';
 import PosMasterPayments from '@/pages/pos-masters/payments';
 import type { PosMenuRow } from '@/types/pos-master';
 
@@ -165,11 +166,12 @@ describe('POS payment methods', () => {
             <PosMasterPayments
                 canAdd
                 filters={{}}
-                counts={{ new: 1, mapped: 1 }}
+                counts={{ new: 1, unnamed: 0, mapped: 1 }}
                 payments={[
                     {
                         paymentMethod: 'Debit/BCA',
                         recaps: 3,
+                        esbName: null,
                         state: 'new',
                         missingOutlets: ['STTSM'],
                         accounts: [],
@@ -177,6 +179,7 @@ describe('POS payment methods', () => {
                     {
                         paymentMethod: 'Cash',
                         recaps: 5,
+                        esbName: 'CASH',
                         state: 'mapped',
                         missingOutlets: [],
                         accounts: [
@@ -214,6 +217,7 @@ describe('POS payment methods', () => {
                 payment={{
                     paymentMethod: 'Cash',
                     recaps: 1,
+                    esbName: 'CASH',
                     state: 'new',
                     missingOutlets: [],
                     accounts: [],
@@ -237,8 +241,35 @@ describe('POS payment methods', () => {
             '/pos-masters/payment-methods/Cash',
         );
         expect(post.mock.calls[0]?.[1]).toMatchObject({
+            esbName: 'CASH',
             outletCode: 'STTSM',
             merchantDiscountRate: '0.7',
+        });
+    });
+});
+
+describe('ESB payment method names', () => {
+    it('sends every name together', async () => {
+        const user = userEvent.setup();
+        const put = vi.spyOn(router, 'put').mockImplementation(() => undefined);
+
+        render(
+            <PosPaymentNames
+                names={[
+                    { paymentMethod: 'Cash', esbName: null, recaps: 2 },
+                    { paymentMethod: 'QRIS', esbName: 'QRIS', recaps: 1 },
+                ]}
+            />,
+        );
+
+        await user.type(screen.getByLabelText('ESB name of Cash'), 'CASH');
+        await user.click(screen.getByRole('button', { name: 'Save names' }));
+
+        expect(put.mock.calls[0]?.[1]).toEqual({
+            names: [
+                { paymentMethod: 'Cash', esbName: 'CASH' },
+                { paymentMethod: 'QRIS', esbName: 'QRIS' },
+            ],
         });
     });
 });

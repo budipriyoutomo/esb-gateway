@@ -81,7 +81,6 @@ class ClosingRecapController extends Controller
         $shownSequence = $salesDrafts->max('recap_sequence');
         $shownDrafts = $salesDrafts->where('recap_sequence', $shownSequence)->values();
         $currentDrafts = $shownDrafts->where('recap_sequence', $closingRecap->sequence);
-        $salesSent = $currentDrafts->contains('status', ClosingSalesPush::STATUS_SENT);
         $salesGaps = $closingRecap->hasSalesData() ? $mappings->salesMissingFor($closingRecap) : [];
 
         $journals = $closingRecap->itemJournals()
@@ -131,7 +130,7 @@ class ClosingRecapController extends Controller
             'actions' => [
                 'prepare' => $canProcess && $missing === [] && ! $unsettled && ! $closingRecap->hasCreatedJournalForCurrentVersion(),
                 'send' => $canProcess && ! $unsettled && $closingRecap->hasJournalsToSend(),
-                'prepareSales' => $canProcess && $closingRecap->hasSalesData() && $salesGaps === [] && ! $salesSent,
+                'prepareSales' => $canProcess && $closingRecap->hasSalesData() && $salesGaps === [] && $closingRecap->salesToPrepare() !== [],
                 'sendSales' => $canProcess && $currentDrafts->contains('status', ClosingSalesPush::STATUS_PREPARED),
             ],
             'sales' => [

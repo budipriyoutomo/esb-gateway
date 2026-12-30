@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 class SaveVisitPurpose
 {
     /**
-     * @param  array{name: string, notes: string|null, active: bool}  $values
+     * @param  array{name: string, esbName: string|null, notes: string|null, active: bool}  $values
      */
     public function save(VisitPurpose $purpose, array $values, ?int $userId): VisitPurpose
     {
@@ -24,6 +24,7 @@ class SaveVisitPurpose
             $purpose->fill([
                 'name' => $values['name'],
                 'name_key' => VisitPurpose::keyOf($values['name']),
+                'esb_name' => $values['esbName'],
                 'notes' => $values['notes'],
                 'is_active' => $values['active'],
                 'updated_by' => $userId,

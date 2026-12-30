@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { useFilterForm } from '@/hooks/use-filter-form';
 import { payments as accountMappings } from '@/routes/closing-mappings';
 import { payments as paymentsRoute } from '@/routes/pos-masters';
-import { create } from '@/routes/pos-masters/payments';
+import { create, names } from '@/routes/pos-masters/payments';
 import type { PosPaymentRow, PosPaymentState } from '@/types/pos-master';
 
 type Props = {
@@ -22,6 +22,7 @@ type Props = {
 
 const STATE_LABELS: Record<PosPaymentState, string> = {
     new: 'No ERP account',
+    unnamed: 'No ESB name',
     mapped: 'Mapped',
 };
 
@@ -58,7 +59,7 @@ export default function PosMasterPayments({
                 <div className="grid justify-items-start gap-1">
                     <Badge
                         variant={
-                            row.state === 'new' ? 'destructive' : 'secondary'
+                            row.state === 'mapped' ? 'secondary' : 'destructive'
                         }
                     >
                         {STATE_LABELS[row.state]}
@@ -70,6 +71,11 @@ export default function PosMasterPayments({
                     )}
                 </div>
             ),
+        },
+        {
+            key: 'esbName',
+            header: 'ESB name',
+            cell: (row) => row.esbName ?? 'Not set',
         },
         {
             key: 'accounts',
@@ -119,6 +125,15 @@ export default function PosMasterPayments({
                             Add account
                         </Link>
                     </Button>
+                ) : row.state === 'unnamed' ? (
+                    <Button size="sm" variant="outline" asChild>
+                        <Link
+                            href={names().url}
+                            aria-label={`Set the ESB name of ${row.paymentMethod}`}
+                        >
+                            Set ESB name
+                        </Link>
+                    </Button>
                 ) : (
                     <Button size="sm" variant="ghost" asChild>
                         <Link
@@ -139,15 +154,23 @@ export default function PosMasterPayments({
             <div className="flex h-full flex-1 flex-col gap-6 p-4">
                 <PageHeader
                     title="POS masters"
-                    description="Payment methods the POS sent in closing recaps. Give each an ERP account, so Push Sales can send its payments to the ESB."
+                    description="Payment methods the POS sent in closing recaps. Give each an ERP account and its ESB name, so Push Sales can send its payments to the ESB."
+                    actions={
+                        canAdd ? (
+                            <Button variant="outline" asChild>
+                                <Link href={names().url}>Edit ESB names</Link>
+                            </Button>
+                        ) : undefined
+                    }
                 />
 
                 <PosMasterNav current="payments" />
 
                 <p className="text-muted-foreground text-sm">
-                    This does not create the payment method in the ESB, which
-                    offers no way to do that. If the ESB needs it, create it in
-                    the ERP with the same name as in the POS.
+                    The ESB refuses a payment method name it does not have, and
+                    offers no way to create one from here. Send a new POS method
+                    under a name the ESB already has, or create it in the ERP
+                    first. Until it is set, sales using it wait in the gateway.
                 </p>
 
                 <FilterBar
@@ -165,10 +188,12 @@ export default function PosMasterPayments({
                         id="pos-payments-state"
                         label="Status"
                         anyLabel="Any status"
-                        options={(['new', 'mapped'] as const).map((state) => ({
-                            value: state,
-                            label: `${STATE_LABELS[state]} (${counts[state]})`,
-                        }))}
+                        options={(['new', 'unnamed', 'mapped'] as const).map(
+                            (state) => ({
+                                value: state,
+                                label: `${STATE_LABELS[state]} (${counts[state]})`,
+                            }),
+                        )}
                         value={form.values.state ?? ''}
                         onChange={(state) => {
                             form.set('state', state);

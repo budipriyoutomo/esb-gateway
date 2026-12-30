@@ -84,6 +84,10 @@ sampingnya.
 - Apakah ada endpoint create/update payment method (Core atau OMS)?
 - Endpoint list memakai HTTP Basic `backend_username:backend_password`. Mohon kredensial untuk
   staging dan production, serta host staging untuk family `pos`.
+- Push Sales menolak nama yang tidak dikenal (staging, 2026-12-30: "Payment Method not found",
+  "Visit Purpose not found"). Mohon daftar nama persis keduanya, dan apakah bisa dibuat lewat API.
+*Sementara (ADR-046, keputusan owner):* nama ESB diisi manual di gateway per payment method dan
+visit purpose; sales dengan nama yang belum diisi ditahan.
 
 **2.8 [B] Supplier — create/update.**
 - `greetingID` (PIC) wajib, tetapi tidak ada endpoint daftar greeting. Dari mana nilainya?

@@ -33,6 +33,8 @@ class SaveVisitPurposeRequest extends FormRequest
         return [
             // As long as the closing-totals API accepts a visitPurposeName.
             'name' => ['required', 'string', 'max:100'],
+            // The vendor's size of salesHead.visitPurposeName (ADR-046).
+            'esbName' => ['nullable', 'string', 'max:50'],
             'notes' => ['nullable', 'string', 'max:255'],
             'active' => ['required', 'boolean'],
         ];
@@ -64,14 +66,16 @@ class SaveVisitPurposeRequest extends FormRequest
     }
 
     /**
-     * @return array{name: string, notes: string|null, active: bool}
+     * @return array{name: string, esbName: string|null, notes: string|null, active: bool}
      */
     public function values(): array
     {
+        $esbName = trim($this->string('esbName')->value());
         $notes = trim($this->string('notes')->value());
 
         return [
             'name' => $this->string('name')->value(),
+            'esbName' => $esbName === '' ? null : $esbName,
             'notes' => $notes === '' ? null : $notes,
             'active' => $this->boolean('active'),
         ];
