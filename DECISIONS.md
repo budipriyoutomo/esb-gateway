@@ -2617,3 +2617,41 @@ and the ERP menu picker).
   the ESB's paging.
 - Reading the whole list on every filter or page change, with no copy kept: tens of ESB
   requests per click.
+
+## ADR-045 — Menus the POS Sent Are Added to the ESB, One at a Time, by a Person
+
+**Status:** Accepted, 2026-12-30 (owner asked for a master sync whose source is the POS).
+
+**Context**
+- Closing recaps (ADR-032) name menus and products the ESB may not have. Until now a
+  person had to create each in the ERP before it could be mapped.
+- Of what the POS sends (outlets, menus, products, visit purposes, payment methods), the
+  ESB documents a create only for menus: OMS `create-menu` (`[ESB-077]`). There is none for
+  payment methods (`[ESB-028]`) or branches (`[ESB-051]`).
+- `create-menu` needs values the POS does not send: category detail, sales / COGS /
+  discount accounts, tax and other tax.
+
+**Decision**
+- `/pos-masters` lists every item the recaps carried and compares it with the whole OMS
+  menu list (`ListOmsMenus`, ADR-044) by code, case and spaces ignored: `new`, `in-esb`,
+  `ambiguous` or `mapped`.
+- A `new` item can be added on its own form. The POS fills code, name and short name and
+  shows its newest price; the category fills the accounts it has in the ESB. **Tax, other
+  tax, category and template prices are never guessed**: they start empty.
+- Before the write, the code is looked up in a fresh ESB list. The write is made once
+  (`RecordWrites`), audited as `menu.created` or `menu.write-unconfirmed`.
+- A confirmed create with an id also saves the closing item mapping, so adding needs
+  `menus.manage` **and** `closing-mappings.manage`.
+- Create only. `update-menu` stays blocked (open-questions 5.1a).
+
+**Consequences**
+- Get Menu returns active menus only, so one inactive in the ESB shows as `new`; the page
+  says so. The ESB refuses a code already taken.
+- Templates are those the ESB's menus are priced on; one with no menu yet is not offered.
+- Packages, extras, icons, checkers and stations are set in the ERP afterwards.
+
+**Rejected**
+- A type in `/master-sync`: that compares two named ESB connections and copies complete
+  records (ADR-036); the POS is neither, and its records are incomplete.
+- Adding many at once with default tax and accounts: a wrong default would book every sale
+  of those menus wrongly.

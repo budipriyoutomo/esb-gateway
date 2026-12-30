@@ -191,6 +191,8 @@ Rules that the implementation enforces:
   (`closing-sales.prepared` / `.sent`). That transaction then appears on the sales push
   screen with no client. These are audited as `closing-recap.prepared` / `.sent`,
   `closing-item-journal.resolved` and `item-journal.write-unconfirmed`.
+- `menus.manage` creates a menu the POS sent in the ESB (`/pos-masters`, ADR-045), together
+  with `closing-mappings.manage`, because the item is mapped to it. Super Admin only.
 
 ### API clients
 

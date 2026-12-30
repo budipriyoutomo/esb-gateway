@@ -200,7 +200,7 @@ class AutoMapClosingItems
      * The key ClosingItemMapping::keyFor() gives a recap item, as on the
      * items page.
      */
-    private const ITEM_KEY = "CASE WHEN i.source = 'closing' THEN CAST(i.menu_id AS VARCHAR(50)) ELSE UPPER(i.product_code) END";
+    public const ITEM_KEY = "CASE WHEN i.source = 'closing' THEN CAST(i.menu_id AS VARCHAR(50)) ELSE UPPER(i.product_code) END";
 
     /**
      * The closing items no mapping names, one row per item.

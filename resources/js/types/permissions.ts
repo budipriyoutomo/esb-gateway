@@ -57,6 +57,7 @@ export type Permission =
     | 'intercash.approve'
     | 'intercash.manage'
     | 'menu-categories.manage'
+    | 'menus.manage'
     | 'promotions.manage'
     | 'sales-pushes.view'
     | 'sales-pushes.retry'

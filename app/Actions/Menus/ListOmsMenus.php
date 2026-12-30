@@ -83,6 +83,24 @@ class ListOmsMenus
     }
 
     /**
+     * Every menu, from the kept copy or, with $refresh, a new read.
+     *
+     * @return array{menus: list<MasterMenu>, readAt: string}
+     *
+     * @throws EsbException
+     */
+    public function all(bool $refresh = false): array
+    {
+        return $this->wholeList($refresh);
+    }
+
+    /** Drop the kept copy, after a write that may have changed the list. */
+    public function forget(): void
+    {
+        $this->cache->forget($this->cacheKey());
+    }
+
+    /**
      * Kept as plain arrays: the cache unserializes no classes.
      *
      * @return array{menus: list<MasterMenu>, readAt: string}

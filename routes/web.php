@@ -56,6 +56,7 @@ use App\Http\Controllers\MasterSync\MasterSyncController;
 use App\Http\Controllers\MenuCategories\MenuCategoryController;
 use App\Http\Controllers\MenuCategories\MenuCategoryFormController;
 use App\Http\Controllers\Menus\MenuController;
+use App\Http\Controllers\PosMasters\PosMasterController;
 use App\Http\Controllers\Pricelists\PricelistController;
 use App\Http\Controllers\Pricelists\PricelistFormController;
 use App\Http\Controllers\Pricelists\PricelistPriceController;
@@ -221,6 +222,28 @@ Route::middleware('auth')->group(function () {
         Route::put('menu-categories/{id}', [MenuCategoryFormController::class, 'update'])
             ->where('id', '[1-9][0-9]{0,9}')
             ->name('menu-categories.update');
+
+        // Menus the POS sent in closing recaps, added to the ESB (ADR-045,
+        // [ESB-077]). Adding one also maps the item, hence both permissions.
+        Route::get('pos-masters', [PosMasterController::class, 'index'])
+            ->name('pos-masters.index');
+        Route::controller(PosMasterController::class)
+            ->middleware([
+                'can:'.Permission::InvokeEsbOperations->value,
+                'can:'.Permission::ViewClosingRecaps->value,
+                'can:'.Permission::ManageMenus->value,
+                'can:'.Permission::ManageClosingMappings->value,
+            ])
+            ->group(function () {
+                Route::get('pos-masters/{source}/{key}/add', 'create')
+                    ->whereIn('source', ClosingRecapItem::SOURCES)
+                    ->where('key', '[^/]{1,50}')
+                    ->name('pos-masters.create');
+                Route::post('pos-masters/{source}/{key}', 'store')
+                    ->whereIn('source', ClosingRecapItem::SOURCES)
+                    ->where('key', '[^/]{1,50}')
+                    ->name('pos-masters.store');
+            });
 
         // POS promotions, ESB OMS ([ESB-049], [ESB-050]). Reading needs
         // esb.invoke (on the form request); create needs promotions.manage.

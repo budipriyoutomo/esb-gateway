@@ -4616,3 +4616,16 @@ in db_prod through a template."**
 - `ListOmsMenus` menyimpan cache sebagai array biasa (key `oms-menus:v2:*`). Sebelumnya
   objek, yang tidak bisa dibaca kembali di store `file`/`redis`
   (`serializable_classes => false`).
+
+## Update 2026-12-30 — POS masters: menu dari POS ditambahkan ke ESB (ADR-045, `[ESB-077]`)
+
+- Halaman `/pos-masters` (sidebar "POS masters"): menu dan produk dari closing recap
+  dibandingkan dengan menu OMS menurut kode (Not in ESB / In ESB, not mapped / Several ESB
+  menus / Mapped).
+- Form "Add to ESB" per item (`create-menu`, sekali kirim). Kategori, pajak, dan harga per
+  template dipilih operator; akun terisi dari kategori. Sukses → mapping closing item
+  tersimpan otomatis.
+- Permission baru `menus.manage` (Super Admin saja). **Deploy:** jalankan
+  `RolePermissionSeeder`.
+- Payment method dan outlet tidak bisa ditambahkan: ESB tidak punya endpoint-nya.
+- **Next:** coba satu `create-menu` di staging. Update menu tetap `[!]` (open-questions 5.1a).

@@ -4359,6 +4359,41 @@ Decisions and open points (owner, 2026-12-09):
   neither); `bankName` is sent instead, which the vendor accepts when no template is
   given. Attachments are not copied.
 
+### [ESB-077] Master Menu, ESB OMS, create
+
+```
+Purpose:         Create a menu the POS sent in closing recaps (ADR-045).
+Method / Path:   POST {{base_url}}/corev1/master/create-menu
+Family:          FnB backend (ESB OMS group Master_Menu)
+Request Body:    an ARRAY of menus; one is sent: menuCategoryDetailID*, bomID,
+                 menuName* (100), menuCode* (50), menuShortName* (50), flagTax* (0 no,
+                 1 tax, 2 VAT), flagOtherTax*, zeroValueText* (12), salesAccount*,
+                 cogsAccount*, discountAccount* (account descriptions, 20),
+                 flagOpenPrice*, printZeroValue*, flagSeparatePrintPackage*,
+                 flagSeparateTaxCalculation*, menuTemplates[] {menuTemplateID*, price*},
+                 updateCheckerAndStation*, menuPackages[]*, menuExtras[]*
+Response:        code "EC011200"; result[0].menuID
+Errors:          EC0110 with per-field errors as JSON in message (e.g. menuCode already
+                 taken); 401
+Retry Policy:    write -- exactly one attempt
+Idempotency:     none documented; the ESB refuses a code already taken
+Laravel:         MasterMenuSource::createMenu(), MasterMenuDraft, MasterMenuClient;
+                 App\Actions\PosMasters\{PosMenuItems, PosMenuFormOptions, AddPosMenu}
+Routes:          GET /pos-masters, GET /pos-masters/{source}/{key}/add,
+                 POST /pos-masters/{source}/{key}
+Permissions:     list: esb.invoke + closing-recaps.view; add: also menus.manage +
+                 closing-mappings.manage
+Log operation:   master-menu.create
+Tests:           tests/Feature/PosMasters/PosMasterMenuTest.php
+```
+
+- **Source.** Transcribed 2026-12-30 from the vendor's apiDoc (`esb-oms/api_data.json`).
+  Not yet tried on staging: `TBD`.
+- **Fixed values.** Open price, print zero value, both separate flags and
+  updateCheckerAndStation go as false; packages and extras as `[]`.
+- **Accounts** are taken from the category or the chart of accounts, as descriptions.
+  Which are valid is the ERP's to say (open-questions 5.1a).
+
 ## Integration Principles
 
 - Laravel is the only component that communicates with the ESB (ADR-006).

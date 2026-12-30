@@ -67,6 +67,7 @@ describe('mainNavigation', () => {
             'Sales pushes',
             'Closing recaps',
             'Closing mappings',
+            'POS masters',
         ]);
     });
 

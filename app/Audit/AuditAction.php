@@ -533,6 +533,14 @@ enum AuditAction: string
     case MenuCategoryWriteUnconfirmed = 'menu-category.write-unconfirmed';
 
     /**
+     * A menu the POS sent was created in the ERP ([ESB-077]); the metadata
+     * carries its id (when the ERP gave one), code, name and POS item.
+     */
+    case MenuCreated = 'menu.created';
+
+    case MenuWriteUnconfirmed = 'menu.write-unconfirmed';
+
+    /**
      * A POS promotion was created through the gateway ([ESB-050]); the
      * metadata carries its id (when the ERP gave one), type, code and notes.
      */

@@ -90,6 +90,7 @@ import { index as pricelistsIndex } from '@/routes/pricelists';
 import { index as customerPricelistsIndex } from '@/routes/customer-pricelists';
 import { index as customersIndex } from '@/routes/customers';
 import { show as tempPricelistShow } from '@/routes/pricelists/temp';
+import { index as posMastersIndex } from '@/routes/pos-masters';
 import { index as promotionsIndex } from '@/routes/promotions';
 import { index as visitPurposesIndex } from '@/routes/visit-purposes';
 import { index as productCategoriesIndex } from '@/routes/product-categories';
@@ -458,6 +459,13 @@ export const mainNavigation: GatedNavEntry[] = [
                 href: closingMappingsOutlets(),
                 icon: Link2,
                 permission: 'closing-recaps.view',
+            },
+            {
+                title: 'POS masters',
+                href: posMastersIndex(),
+                icon: CirclePlus,
+                // The page also needs closing-recaps.view.
+                permission: 'esb.invoke',
             },
         ],
     },

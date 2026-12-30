@@ -1306,6 +1306,9 @@ Master Menu (token FnB, parsing `EC0110`).
       dan akun penjualan/HPP/diskon hanya "Account Description" tanpa daftar. Tanya ESB
       (`docs/esb/open-questions.md` 5.1a). Saat dibangun: di tab OMS (ADR-030).
 
+- [x] Create OMS dari data POS (2026-12-30, ADR-045, `[ESB-077]`): `/pos-masters`, satu menu
+      per form, hanya create. Belum dicoba di staging.
+
 ### 6.3 Menu Extra
 
 - [!] Tidak ada endpoint khusus di katalog. Body `create-menu` / `update-menu` memuat

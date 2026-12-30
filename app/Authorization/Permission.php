@@ -301,6 +301,12 @@ enum Permission: string
     case ManageMenuCategories = 'menu-categories.manage';
 
     /**
+     * Permission to create POS menus in the ERP from what the POS sent
+     * (ADR-045). No role holds it yet (docs/06).
+     */
+    case ManageMenus = 'menus.manage';
+
+    /**
      * Permission to create POS promotions in the ERP (§6.5, S3). A
      * promotion changes what customers pay, so it is its own permission.
      * No role holds it yet (docs/06).
