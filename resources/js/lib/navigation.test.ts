@@ -134,6 +134,11 @@ describe('mainNavigation', () => {
             group: 'POS',
             href: '/visit-purposes',
         });
+        expect(links).toContainEqual({
+            title: 'Payment methods',
+            group: 'POS',
+            href: '/payment-methods',
+        });
     });
 
     it('gives every group an icon', () => {

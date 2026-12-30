@@ -15,6 +15,7 @@ use App\Integrations\ESB\Exceptions\EsbValidationException;
 use App\Models\IntegrationLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -334,6 +335,48 @@ class EsbClientTest extends TestCase
         $this->expectException(EsbMalformedResponseException::class);
 
         $this->client()->getBareList(EsbFamily::FnbBackend, '/extv1/promotion', operation: 'promotions.list');
+    }
+
+    #[Test]
+    public function documented_groups_are_read_in_order_and_retried_like_a_read(): void
+    {
+        // ADR-047: the POS masters answer groups keyed "1", "2", no envelope.
+        Http::fake(['*' => Http::sequence()->pushFailedConnection()->push([
+            1 => ['items' => [['id' => 1]]],
+            2 => ['items' => []],
+        ])]);
+
+        $this->assertSame(
+            [['items' => [['id' => 1]]], ['items' => []]],
+            $this->client()->postReadGroups(EsbFamily::FnbBackend, '/groups', [], 'items', 'groups.list'),
+        );
+        Http::assertSentCount(2);
+    }
+
+    #[Test]
+    public function a_body_that_is_not_the_documented_groups_is_malformed(): void
+    {
+        foreach ([['message' => 'hello'], [['other' => []]], ['1' => ['items' => 'x']], [['name' => 'Error', 'status' => 500]]] as $body) {
+            Http::swap(new Factory);
+            Http::fake(['*' => Http::response($body)]);
+
+            try {
+                $this->client()->postReadGroups(EsbFamily::FnbBackend, '/groups', [], 'items', 'groups.list');
+                $this->fail('Expected EsbMalformedResponseException.');
+            } catch (EsbMalformedResponseException) {
+                Http::assertSentCount(1);
+            }
+        }
+    }
+
+    #[Test]
+    public function a_groups_read_still_classifies_an_envelope_by_its_code(): void
+    {
+        Http::fake(['*' => Http::response(['code' => 400, 'message' => 'bad', 'data' => []], 400)]);
+
+        $this->expectException(EsbValidationException::class);
+
+        $this->client()->postReadGroups(EsbFamily::FnbBackend, '/groups', [], 'items', 'groups.list');
     }
 
     #[Test]

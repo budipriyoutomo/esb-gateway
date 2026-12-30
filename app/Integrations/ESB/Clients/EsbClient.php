@@ -16,6 +16,7 @@ use App\Integrations\ESB\Exceptions\EsbTimeoutException;
 use App\Integrations\ESB\Exceptions\EsbUpstreamException;
 use App\Integrations\ESB\Exceptions\EsbValidationException;
 use App\Integrations\ESB\Responses\EsbEnvelope;
+use App\Integrations\ESB\Responses\GroupsResponse;
 use App\Models\IntegrationLog;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Http\Client\ConnectionException;
@@ -101,6 +102,21 @@ class EsbClient
     }
 
     /**
+     * A POST read of the POS host, whose documented answer is groups without
+     * an envelope (ADR-047) -- opted into per operation, never guessed. The
+     * groups, each holding a list under $groupKey.
+     *
+     * @param  array<string, mixed>  $body
+     * @return list<array<string, mixed>>
+     *
+     * @throws EsbException
+     */
+    public function postReadGroups(EsbFamily $family, string $path, array $body, string $groupKey, string $operation = ''): array
+    {
+        return $this->send('POST', $family, $path, $operation, body: $body, read: true, groupKey: $groupKey)->rows();
+    }
+
+    /**
      * @param  array<string, mixed>  $body
      */
     public function put(EsbFamily $family, string $path, array $body = [], string $operation = ''): EsbEnvelope
@@ -176,6 +192,7 @@ class EsbClient
      * @param  list<array{name: string, contents: string, filename: string}>  $files
      * @param  bool  $read  apply the read retry policy to a non-GET (ADR-025)
      * @param  bool  $bareList  accept a bare JSON array as success (ADR-027)
+     * @param  string|null  $groupKey  accept groups holding this key (ADR-047)
      *
      * @throws EsbException
      */
@@ -189,6 +206,7 @@ class EsbClient
         array $files = [],
         bool $read = false,
         bool $bareList = false,
+        ?string $groupKey = null,
     ): EsbEnvelope {
         $method = strtoupper($method);
 
@@ -205,7 +223,7 @@ class EsbClient
         $startedAtMicro = microtime(true);
 
         try {
-            [$envelope, $attempts, $httpStatus] = $this->attempt($method, $family, $path, $query, $body, $files, $context, $read, $bareList);
+            [$envelope, $attempts, $httpStatus] = $this->attempt($method, $family, $path, $query, $body, $files, $context, $read, $bareList, $groupKey);
         } catch (EsbException $exception) {
             $this->record(
                 $exception->context->withTiming($this->elapsedMs($startedAtMicro)),
@@ -250,6 +268,7 @@ class EsbClient
         EsbContext $context,
         bool $read = false,
         bool $bareList = false,
+        ?string $groupKey = null,
     ): array {
         $isRead = $method === 'GET' || $read;
 
@@ -290,7 +309,7 @@ class EsbClient
 
             $attemptContext = $context->withRetryCount($attempt - 1)->withTiming(0, $response->status());
 
-            $envelope = $this->parse($response, $attemptContext, $bareList);
+            $envelope = $this->parse($response, $attemptContext, $bareList, $groupKey);
 
             if ($envelope->isSuccessful()) {
                 return [$envelope, $attempt, $response->status()];
@@ -379,7 +398,7 @@ class EsbClient
             : $request->send($method, $url, ['json' => $body]);
     }
 
-    private function parse(Response $response, EsbContext $context, bool $bareList = false): EsbEnvelope
+    private function parse(Response $response, EsbContext $context, bool $bareList = false, ?string $groupKey = null): EsbEnvelope
     {
         $decoded = $response->json();
 
@@ -389,7 +408,8 @@ class EsbClient
             return new EsbEnvelope(code: ErrorCode::HTTP_SUCCESS, result: ['data' => $decoded]);
         }
 
-        $envelope = is_array($decoded) ? EsbEnvelope::tryFromArray($decoded) : null;
+        $envelope = $groupKey !== null ? GroupsResponse::tryEnvelope($response, $groupKey) : null;
+        $envelope ??= is_array($decoded) ? EsbEnvelope::tryFromArray($decoded) : null;
 
         if ($envelope !== null) {
             return $envelope;

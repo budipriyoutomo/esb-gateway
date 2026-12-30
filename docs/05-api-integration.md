@@ -1819,7 +1819,7 @@ Decisions and open points:
   branch names (`SPECIFIC`). Any other type is unknown (null).
 - **Temporary → active flow** (authorize / reject) is S2 and `[!]` in TODO §2.5.
 
-### [ESB-028] Payment Method (OMS Master POS) — documented, NOT built
+### [ESB-028] Payment Method (OMS Master POS), read-only
 
 ```
 Purpose:         List the payment methods configured for one branch.
@@ -1837,25 +1837,27 @@ Response:        NOT the ESB envelope. A top-level object keyed "1", "2", ...:
                             "paymentMethodName": "CASH" } ] } }
 Errors:          validation: {"errors": {"branchCode": ["..."]}} (documented under
                  "success"); auth: [{"name": "Unauthorized", "status": 401, ...}]
-Retry Policy:    would be a read via POST (ADR-025) once built
+Retry Policy:    read via POST (ADR-025); groups without an envelope (ADR-047)
+Laravel:         Integrations\ESB\Clients\PaymentMethodClient (PaymentMethodSource);
+                 Mappers\PaymentMethodMapper; Responses\GroupsResponse;
+                 Http\Controllers\PaymentMethods\PaymentMethodController
+Route:           GET /payment-methods?branchCode=&search= (search is the gateway's own)
+Permission:      esb.invoke
+Tests:           tests/Feature/PaymentMethods/PaymentMethodTest.php
 Source:          vendor apiDoc esb-oms/api_data.json, group Master_POS, downloaded
                  2026-10-19
 ```
 
-Why it is not built (`TODO-modules.md` §2.8, `[!]`):
+Built 2026-12-30; **not yet verified against the ESB**:
 
-- **Different credentials.** HTTP Basic with a "backend" username and password. The
-  gateway holds one ESB service credential used to obtain a bearer token (ADR-009,
-  ADR-018); it has no POS backend credential, and how such a second credential would
-  be stored and rotated is an architecture decision (ADR needed), and the credential
-  itself must come from the ESB team / business.
-- **No envelope.** `EsbClient` and `ErrorClassifier` classify responses by the
-  envelope's `code` (`TODO-modules.md` §0.3); this response has none, and its
-  validation error is shaped differently again. Reading it needs its own, explicitly
-  designed response handling — part of the same ADR.
-- **No staging-int host** for the POS family (`config/esb.php`).
-- Open: whether payment methods are also exposed by ESB Core (none found in the
-  2026-10-19 OpenAPI under that name).
+- It needs the `pos` family's own Basic credential, set under ESB connections or as
+  `ESB_AUTH_POS_MECHANISM=basic`, `ESB_AUTH_POS_USERNAME`, `ESB_AUTH_POS_PASSWORD`. The
+  credential is TBD with the ESB team. Without it, or without a base URL, the ESB is not
+  called and the page says so.
+- **No staging-int host** for the POS family (`config/esb.php`); set `ESB_BASE_URL_POS` or
+  the connection's base URL.
+- A row without `paymentMethodName` is dropped: the name is what Push Sales matches.
+- There is no create, update or delete in Core or OMS.
 
 ### [ESB-029] Master Data Writes, S2 (delete / deactivate / restore / decide)
 

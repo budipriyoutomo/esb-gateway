@@ -4,7 +4,7 @@
 
 ## Last Updated
 
-2026-12-29 (see "Update 2026-12-29" at the end)
+2026-12-30 (see "Update 2026-12-30" at the end)
 
 ## Current Phase
 
@@ -4651,3 +4651,15 @@ in db_prod through a template."**
 - **Deploy:** jalankan migrasi. Setelah itu semua nama kosong, jadi Prepare sales tertahan
   sampai nama ESB diisi.
 - **Next:** isi nama dari ERP staging, siapkan ulang dua transaksi yang ditolak.
+
+## Update 2026-12-30 (4) — Module Payment methods, read-only (`[ESB-028]`, ADR-047)
+
+- `/payment-methods` (sidebar POS → Payment methods, permission `esb.invoke`): payment method
+  ESB per cabang dari `POST /external/general/get-payment-method`, dengan pencarian nama,
+  kode, atau tipe. Tidak ada tambah/ubah/hapus karena ESB hanya punya endpoint baca.
+- `EsbClient::postReadGroups()` + `GroupsResponse` membaca respons host `pos` yang tanpa
+  envelope. Tidak ada migrasi atau permission baru.
+- **Belum diuji ke ESB asli.** Family `pos` butuh base URL dan username/password backend
+  (Basic auth) di ESB connections; sebelum itu halaman hanya menampilkan pesan setup.
+- **Next:** isi credential `pos`, coba satu cabang di staging, lalu pertimbangkan memakai
+  daftar ini sebagai pilihan nama ESB di `/pos-masters/payment-methods` (ADR-046).

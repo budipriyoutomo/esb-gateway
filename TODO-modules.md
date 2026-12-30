@@ -978,12 +978,10 @@ Dikerjakan sebelum Inventory/Finance karena menyuplai picker.
 
 ### 2.8 Payment Method
 
-- [!] S1 **tidak dibangun** (2026-10-19), kontrak dicatat di `[ESB-028]`:
-      - auth HTTP Basic `backend_username:backend_password`, bukan bearer token
-        bersama (ADR-009) → butuh kredensial POS dari ESB/bisnis + ADR penyimpanannya;
-      - respons bukan envelope ESB (objek ber-key "1", "2", tanpa `code`) → butuh ADR
-        penanganan respons non-envelope;
-      - `filterBranchCode` wajib; host staging-int family `pos` belum ada.
+- [x] S1 (2026-12-30, `[ESB-028]`, ADR-047): list read-only per cabang di
+      `/payment-methods` (menu POS → Payment methods), pencarian di gateway.
+- [!] Belum diverifikasi ke ESB: menunggu username/password backend `pos` (Basic auth), dan
+      host staging-int family `pos` belum ada.
 - [!] Tidak ada create/update di katalog Core maupun OMS. Tanya ESB.
 - [x] POST-as-read diputuskan ADR-025 (`postRead()`), dipakai saat endpoint ini dibangun.
 

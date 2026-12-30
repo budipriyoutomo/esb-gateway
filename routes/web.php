@@ -56,6 +56,7 @@ use App\Http\Controllers\MasterSync\MasterSyncController;
 use App\Http\Controllers\MenuCategories\MenuCategoryController;
 use App\Http\Controllers\MenuCategories\MenuCategoryFormController;
 use App\Http\Controllers\Menus\MenuController;
+use App\Http\Controllers\PaymentMethods\PaymentMethodController;
 use App\Http\Controllers\PosMasters\PosMasterController;
 use App\Http\Controllers\PosMasters\PosPaymentController;
 use App\Http\Controllers\Pricelists\PricelistController;
@@ -245,6 +246,11 @@ Route::middleware('auth')->group(function () {
                     ->where('key', '[^/]{1,50}')
                     ->name('pos-masters.store');
             });
+
+        // A branch's payment methods, ESB OMS, read-only ([ESB-028]). Needs
+        // esb.invoke (on the form request).
+        Route::get('payment-methods', [PaymentMethodController::class, 'index'])
+            ->name('payment-methods.index');
 
         // POS promotions, ESB OMS ([ESB-049], [ESB-050]). Reading needs
         // esb.invoke (on the form request); create needs promotions.manage.

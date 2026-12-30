@@ -2698,3 +2698,37 @@ and the ERP menu picker).
 - A catch-all ESB method and account for unknown methods: it would book money nobody
   looked at.
 - Creating payment methods in the ESB: no endpoint is documented (open-questions 2.7).
+
+## ADR-047 — The POS Host's Reads Answer Groups Without an Envelope
+
+**Status:** Accepted, 2026-12-30 (owner asked for the payment method module). Extends
+ADR-027 to the `pos` family.
+
+**Context**
+- `POST /external/general/get-payment-method` (`[ESB-028]`) is the only payment method
+  operation the ESB documents: a read of one branch. It takes HTTP Basic, which ADR-039
+  supports, but answers `{"1": {paymentMethodType, paymentMethods: [...]}, ...}` with no
+  `code`, which `EsbClient` calls malformed.
+- Its refusals differ too: `{"errors": {field: [message]}}`, documented under "success",
+  and `[{"name": "Unauthorized", "status": 401}]`.
+
+**Decision**
+- `EsbClient::postReadGroups()` sends a POST with the read retry policy (ADR-025) and takes
+  as success only an HTTP 2xx whose every entry holds a list under the named key. Opt-in per
+  operation.
+- `GroupsResponse` turns the documented shapes into an envelope with the HTTP-style codes
+  `200`, `400` and `401`, so classifying and logging stay in one place. A body with a `code`
+  is classified by it; anything else is malformed.
+- `PaymentMethodClient` never calls the host with an inherited credential: the Core token
+  is not what it takes, and a refusal would end the shared Core session. The page says the
+  connection is not set up instead.
+
+**Consequences**
+- Until the `pos` family has a base URL and a backend username and password, the page shows
+  only that message. `staging_int` has no documented host.
+- The list is not yet used to pick ESB names (ADR-046), which are still typed.
+- `get-visit-purpose` (`[ESB-052]`) is on the same host and could be read the same way.
+
+**Rejected**
+- Reading any 2xx body without a code as success (see ADR-027).
+- Keeping a copy in the gateway: the ESB owns the list and offers no write.
